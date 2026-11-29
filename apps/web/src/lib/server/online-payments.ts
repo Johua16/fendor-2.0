@@ -61,6 +61,32 @@ async function insertVerifiedReceipt(tx: Sql, attempt: Attempt, verified: Verifi
     ON CONFLICT(provider,provider_payment_id) WHERE provider_payment_id IS NOT NULL DO NOTHING RETURNING id`,
   [id, attempt.order_id, `${attempt.provider.toUpperCase()}:${verified.providerPaymentId}`, receivedKobo, `Verified automatically with ${attempt.provider}.`, attempt.provider, verified.providerPaymentId])).rows[0];
 }
+async function providerPaymentOwner(tx: Sql, attempt: Attempt, providerPaymentId: string) {
+  const attemptOwner = (await tx.query<{ order_id: string }>(
+    'SELECT order_id FROM payment_attempts WHERE provider=$1 AND provider_payment_id=$2 AND id<>$3 LIMIT 1',
+    [attempt.provider, providerPaymentId, attempt.id],
+  )).rows[0];
+  if (attemptOwner) return attemptOwner.order_id;
+  return (await tx.query<{ order_id: string }>(
+    'SELECT order_id FROM payment_records WHERE provider=$1 AND provider_payment_id=$2 LIMIT 1',
+    [attempt.provider, providerPaymentId],
+  )).rows[0]?.order_id ?? null;
+}
+async function holdForProviderConflict(tx: Sql, row: OrderRow, attempt: Attempt, verified: VerifiedPayment, ownerOrderId: string) {
+  await tx.query("UPDATE payment_attempts SET status='succeeded',failure_reason=$2,last_checked_at=now(),updated_at=now() WHERE id=$1", [
+    attempt.id,
+    `Provider payment identifier is already linked to order ${ownerOrderId}.`,
+  ]);
+  if (ownerOrderId === row.id && row.payment_verified) {
+    return { orderId: row.id, status: row.financial_hold ? 'review' as const : 'succeeded' as const };
+  }
+  await tx.query('UPDATE order_requests SET financial_hold=true,version=version+1 WHERE id=$1', [row.id]);
+  await tx.query("INSERT INTO order_events(id,order_id,actor_id,from_state,to_state,order_version,event_type,review_note) VALUES($1,$2,NULL,$3,$3,$4,'online_payment_review_required',$5)", [
+    randomUUID(), row.id, row.state, row.version + 1,
+    'A verified provider payment identifier was already attached to another protected payment record. Do not fulfil until Fendora reconciles both orders.',
+  ]);
+  return { orderId: row.id, status: 'review' as const };
+}
 
 export function onlinePayments(db: Database, origin: string) {
   async function complete(provider: PaymentProvider, reference: string, externalId?: string, capture = true) {
@@ -77,8 +103,23 @@ export function onlinePayments(db: Database, origin: string) {
       fail(409, 'PAYMENT_MISMATCH', 'Provider payment reference does not match this order.');
     }
     if (verified.status !== 'succeeded') {
-      await db.query('UPDATE payment_attempts SET status=$2,provider_payment_id=$3,last_checked_at=now(),updated_at=now() WHERE id=$1', [attempt.id, verified.status, verified.providerPaymentId]);
-      return { orderId: attempt.order_id, status: verified.status };
+      return db.transaction(async tx => {
+        const lockedAttempt = (await tx.query<Attempt>('SELECT * FROM payment_attempts WHERE id=$1 FOR UPDATE', [attempt.id])).rows[0];
+        const order = (await tx.query<OrderRow>('SELECT * FROM order_requests WHERE id=$1 FOR UPDATE', [attempt.order_id])).rows[0];
+        if (lockedAttempt.status === 'succeeded') {
+          return { orderId: order.id, status: order.payment_verified && !order.financial_hold ? 'succeeded' as const : 'review' as const };
+        }
+        const owner = await providerPaymentOwner(tx, lockedAttempt, verified.providerPaymentId);
+        await tx.query('UPDATE payment_attempts SET status=$2,provider_payment_id=CASE WHEN $3::boolean THEN provider_payment_id ELSE $4 END,last_checked_at=now(),updated_at=now() WHERE id=$1', [attempt.id, verified.status, Boolean(owner), verified.providerPaymentId]);
+        if (verified.status === 'failed' && lockedAttempt.status !== 'failed') {
+          await tx.query('UPDATE order_requests SET version=version+1 WHERE id=$1', [order.id]);
+          await tx.query("INSERT INTO order_events(id,order_id,actor_id,from_state,to_state,order_version,event_type,review_note) VALUES($1,$2,NULL,$3,$3,$4,'online_payment_failed',$5)", [
+            randomUUID(), order.id, order.state, order.version + 1,
+            'The provider did not confirm this checkout attempt. No order confirmation or stock allocation occurred.',
+          ]);
+        }
+        return { orderId: attempt.order_id, status: verified.status };
+      });
     }
     if (!exactPayment(attempt, verified)) {
       return db.transaction(async tx => {
@@ -87,6 +128,8 @@ export function onlinePayments(db: Database, origin: string) {
         await tx.query('SELECT id FROM product_variants WHERE id=$1 FOR UPDATE',[initial.product_variant_id]);
         const row=(await tx.query<OrderRow>('SELECT * FROM order_requests WHERE id=$1 FOR UPDATE',[attempt.order_id])).rows[0];
         if(lockedAttempt.status==='succeeded')return {orderId:row.id,status:'review'};
+        const owner = await providerPaymentOwner(tx, lockedAttempt, verified.providerPaymentId);
+        if (owner) return holdForProviderConflict(tx, row, lockedAttempt, verified, owner);
         const actual=verified.providerCurrency==='NGN'&&/^\d+$/.test(verified.providerAmount)?Number(verified.providerAmount):NaN;
         if(Number.isSafeInteger(actual)&&actual>0)await insertVerifiedReceipt(tx,lockedAttempt,verified,actual);
         await tx.query("UPDATE payment_attempts SET status='succeeded',provider_payment_id=$2,provider_amount=$3,provider_currency=$4,failure_reason='Successful provider charge did not match the accepted order amount or currency.',last_checked_at=now(),updated_at=now() WHERE id=$1",[lockedAttempt.id,verified.providerPaymentId,verified.providerAmount,verified.providerCurrency]);
@@ -101,6 +144,8 @@ export function onlinePayments(db: Database, origin: string) {
       await tx.query('SELECT id FROM product_variants WHERE id=$1 FOR UPDATE', [initial.product_variant_id]);
       const row = (await tx.query<OrderRow>('SELECT * FROM order_requests WHERE id=$1 FOR UPDATE', [attempt.order_id])).rows[0];
       if (lockedAttempt.status === 'succeeded') return { orderId: row.id, status: row.payment_verified && !row.financial_hold ? 'succeeded' : 'review' };
+      const owner = await providerPaymentOwner(tx, lockedAttempt, verified.providerPaymentId);
+      if (owner) return holdForProviderConflict(tx, row, lockedAttempt, verified, owner);
       const receipt = await insertVerifiedReceipt(tx, lockedAttempt, verified);
       await tx.query("UPDATE payment_attempts SET status='succeeded',provider_payment_id=$2,last_checked_at=now(),updated_at=now() WHERE id=$1", [lockedAttempt.id, verified.providerPaymentId]);
       if (!receipt) return { orderId: row.id, status: row.payment_verified && !row.financial_hold ? 'succeeded' : 'review' };

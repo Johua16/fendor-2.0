@@ -1,6 +1,7 @@
 import { database } from '@/lib/server/database';
 import { checkDatabase } from '@/lib/server/migrations';
 import { config } from '@/lib/server/config';
+import { assertPaymentConfiguration } from '@/lib/server/payment-providers';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 function diagnostic(error: unknown) {
@@ -12,7 +13,7 @@ export async function GET() {
   const headers = { 'Cache-Control': 'no-store' };
   const db = database();
   try {
-    config(); await checkDatabase(db);
+    config(); assertPaymentConfiguration(); await checkDatabase(db);
     const minutes=Number(process.env.RESERVATION_MINUTES);
     if(!Number.isInteger(minutes)||minutes<1||minutes>1440) throw Error('Reservation policy required');
     const responseMinutes=Number(process.env.VENDOR_RESPONSE_MINUTES);

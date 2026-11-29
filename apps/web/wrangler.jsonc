@@ -19,6 +19,7 @@
   "vars": {
     "DATABASE_PROVIDER": "cloudflare_hyperdrive",
     "PUBLIC_CHECKOUT_ENABLED": "false",
+    "ALLOW_SANDBOX_PAYMENTS": "false",
     "RESERVATION_MINUTES": "60",
     "VENDOR_RESPONSE_MINUTES": "60"
   },
@@ -47,6 +48,7 @@
     "vars": {
       "DATABASE_PROVIDER": "cloudflare_hyperdrive",
       "PUBLIC_CHECKOUT_ENABLED": "false",
+      "ALLOW_SANDBOX_PAYMENTS": "false",
       "RESERVATION_MINUTES": "60",
       "VENDOR_RESPONSE_MINUTES": "60"
     }
