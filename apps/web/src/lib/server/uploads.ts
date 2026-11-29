@@ -122,7 +122,11 @@ export function uploads(db:Database,key:string,origin:string) {
    const live=row.purpose==='product'&&row.status==='approved'&&(await db.query("SELECT p.id FROM products p JOIN vendor_applications a ON a.user_id=p.vendor_user_id WHERE p.image_path=$1 AND p.status='approved' AND a.status='approved'",[`/api/media/${id}`])).rows.length>0;
    if(!live){const u=await user(secret);const customerProof=row.purpose==='proof'&&(await db.query('SELECT d.order_id FROM order_deliveries d JOIN order_requests o ON o.id=d.order_id WHERE d.proof_id=$1 AND o.customer_id=$2',[id,u.id])).rows.length>0;
     if(!u.roles.includes('admin')&&u.id!==row.owner_id&&!customerProof) fail(404,'NOT_FOUND','Image not found.');}
-   return Buffer.from(unseal(row.payload,key) as string,'base64');
+   try {
+    return Buffer.from(unseal(row.payload,key) as string,'base64');
+   } catch {
+    fail(410,'UPLOAD_REUPLOAD_REQUIRED','This historical upload is unavailable. Please upload a new copy.');
+   }
   }
  };
 }
