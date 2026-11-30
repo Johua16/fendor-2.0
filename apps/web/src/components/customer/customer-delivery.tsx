@@ -79,7 +79,7 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
       setNotice('Gift and delivery details saved. Once stock is confirmed, continue to checkout.');
       setReload((value) => value + 1);
     } catch (reason) {
-      setNotice(giftSaved ? 'Gift details were saved, but delivery details were not. Your entries are still here; try saving again.' : reason instanceof MarketplaceApiError && reason.code === 'STALE_VERSION' ? 'This request changed. Reload before saving; your unsaved entries may be lost.' : reason instanceof Error ? reason.message : 'Fendora could not save these details.');
+      setNotice(giftSaved ? `Gift details were saved, but delivery details were not: ${!form.zoneId ? 'choose a delivery area from the suggestions.' : reason instanceof Error ? reason.message : 'please try again.'} Your entries are still here.` : reason instanceof MarketplaceApiError && reason.code === 'STALE_VERSION' ? 'This request changed. Reload before saving; your unsaved entries may be lost.' : reason instanceof Error ? reason.message : 'Fendora could not save these details.');
     } finally { setSaving(false); }
   }
 
@@ -102,7 +102,9 @@ function DeliveryForm({ order, grouped, form, setForm, gift,setGift,packaging,ed
   useEffect(() => { setArea(selected ? areaLabel(selected) : ''); }, [form.zoneId]);
   function chooseArea(value: string) {
     setArea(value);
-    const matches = zones.filter(zone => areaLabel(zone).toLowerCase() === value.trim().toLowerCase() || zone.city.toLowerCase() === value.trim().toLowerCase());
+    const typed = value.trim().toLowerCase();
+    const exact = zones.filter(zone => areaLabel(zone).toLowerCase() === typed || zone.city.toLowerCase() === typed || zone.name.toLowerCase() === typed);
+    const matches = exact.length ? exact : zones.filter(zone => zone.state.toLowerCase() === typed);
     setForm({...form, zoneId: matches.length === 1 ? matches[0].id : ''});
   }
   return <form className={styles.form} onSubmit={save}><div className={styles.formHead}><div><h2>Gift and recipient details</h2><p>Save your gift and delivery details together. Your recipient’s phone and street address stay private from the vendor.</p></div>{editable && <button disabled={saving}>{saving ? 'Saving…' : 'Save details'}</button>}</div>{order.quoteId && editable && <div className={styles.quoteWarning}><b>Changing details removes the current total.</b><span>Calculate and review the updated total before paying.</span></div>}<div className={styles.fields}>
