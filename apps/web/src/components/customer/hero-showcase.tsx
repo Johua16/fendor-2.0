@@ -11,6 +11,8 @@ type Slide = {
   eyebrow: string;
   title: string;
   copy: string;
+  image: string;
+  alt: string;
   position: string;
   accent: string;
   glow: string;
@@ -22,19 +24,22 @@ const slides: Slide[] = [
   {
     label: 'Curated', eyebrow: 'Curated for meaningful moments', title: 'Find Your Next Favourite Thing',
     copy: 'Discover thoughtful products from approved Nigerian vendors, brought together in one coordinated marketplace.',
-    position: '50% 48%', accent: '#fd7a49', glow: '#ffb38f', badge: 'Made with care',
+    image: '/images/home/hero-curated.webp', alt: 'Colourful handmade African souvenirs on a rustic table',
+    position: '50% 50%', accent: '#fd7a49', glow: '#ffb38f', badge: 'Made with care',
     chips: [['shield-check', 'Verified vendor'], ['package', 'Stock confirmed first']],
   },
   {
     label: 'Gifting', eyebrow: 'Gifts with more meaning', title: 'Make Every Gift Feel Personal',
     copy: 'Choose a product, add the recipient details, and let Fendora guide the order from confirmation to fulfilment.',
-    position: '24% 52%', accent: '#ef5b7f', glow: '#ffa3bb', badge: 'Gift beautifully',
+    image: '/images/home/hero-gifting.webp', alt: 'A brown gift box tied with a pink ribbon',
+    position: '50% 50%', accent: '#ef5b7f', glow: '#ffa3bb', badge: 'Gift beautifully',
     chips: [['message-circle', 'Gift note added'], ['sparkles', 'Premium packaging']],
   },
   {
     label: 'Vendors', eyebrow: 'Local makers, closer to you', title: 'Discover Trusted Nigerian Vendors',
     copy: 'Explore independent stores and distinctive products, with Fendora coordinating every confirmed order.',
-    position: '78% 50%', accent: '#f0a92e', glow: '#ffd98a', badge: 'Shop local',
+    image: '/images/home/hero-vendors.webp', alt: 'A smiling woman in a green dress at a busy outdoor market',
+    position: '50% 30%', accent: '#f0a92e', glow: '#ffd98a', badge: 'Shop local',
     chips: [['truck', 'Coordinated delivery'], ['shield-check', 'Trusted makers']],
   },
 ];
@@ -146,7 +151,7 @@ export function HeroShowcase() {
             onClick={() => offset !== 0 && go(index)}
           >
             <div className={styles.media}>
-              <Image src="/images/home/hero-pottery.png" fill sizes="(max-width: 720px) 90vw, 40vw" alt={offset === 0 ? 'A curated handmade pottery collection' : ''} priority={index === 0} style={{ objectPosition: item.position }} draggable={false} />
+              <Image src={item.image} fill sizes="(max-width: 720px) 90vw, 40vw" alt={offset === 0 ? item.alt : ''} priority={index === 0} style={{ objectPosition: item.position }} draggable={false} />
             </div>
             <div className={styles.tint} />
             <div className={styles.glare} />
