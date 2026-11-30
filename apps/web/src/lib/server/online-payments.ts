@@ -24,7 +24,7 @@ type OrderRow = Record<string, unknown> & {
   product_snapshot: { productVersion?: number };
 };
 type Eligibility = { vendor_status: string | null; product_status: string | null; product_version: number | null; delivery_active: boolean; remedy_open: boolean };
-type WebhookRow = { id: string; provider: PaymentProvider; reference: string; provider_payment_id: string | null; status: string; attempts: number };
+type WebhookRow = { id: string; provider: PaymentProvider; event_type: string; reference: string; provider_payment_id: string | null; status: string; attempts: number };
 
 async function attemptBy(db: Database | Sql, provider: PaymentProvider, reference: string, externalId?: string) {
   return (await db.query<Attempt>(reference ? 'SELECT * FROM payment_attempts WHERE provider=$1 AND reference=$2' : 'SELECT * FROM payment_attempts WHERE provider=$1 AND provider_payment_id=$2', [provider, reference || externalId])).rows[0];
@@ -234,11 +234,12 @@ export function onlinePayments(db: Database, origin: string) {
     uuid(id);
     const claimed = (await db.query<WebhookRow>(`UPDATE payment_webhook_events SET status='processing',attempts=attempts+1,next_attempt_at=now()+interval '5 minutes',last_error=NULL
       WHERE id=$1 AND ((status IN ('pending','failed') AND next_attempt_at<=now()) OR (status='processing' AND next_attempt_at<=now()))
-      RETURNING id,provider,reference,provider_payment_id,status,attempts`, [id])).rows[0];
+      RETURNING id,provider,event_type,reference,provider_payment_id,status,attempts`, [id])).rows[0];
     if (!claimed) return { processed: false };
     try {
       const outcome = await complete(claimed.provider, claimed.reference, claimed.provider_payment_id ?? undefined, false);
-      if (outcome.status !== 'succeeded' && outcome.status !== 'review') {
+      const expectedFailure = claimed.event_type === 'charge.failed' && outcome.status === 'failed';
+      if (outcome.status !== 'succeeded' && outcome.status !== 'review' && !expectedFailure) {
         throw new Error(`Provider verification has not confirmed the signed ${claimed.provider} webhook yet.`);
       }
       await db.query("UPDATE payment_webhook_events SET status='processed',processed_at=now(),next_attempt_at='infinity'::timestamptz,last_error=NULL WHERE id=$1", [id]);

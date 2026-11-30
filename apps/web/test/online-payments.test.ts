@@ -98,6 +98,9 @@ test('provider webhooks reject unsigned requests and accept authentic payment ev
     await assert.rejects(verifyWebhook('paystack', paystackBody, new Headers()), /signature/i);
     const paystackHeaders = new Headers({ 'x-paystack-signature': createHmac('sha512', 'paystack-test').update(paystackBody).digest('hex') });
     assert.deepEqual(await verifyWebhook('paystack', paystackBody, paystackHeaders), { eventType:'charge.success',reference: 'REF-HOOK', externalId: '99', capture: false });
+    const failedBody = JSON.stringify({ event: 'charge.failed', data: { reference: 'REF-FAILED', id: 100 } });
+    const failedHeaders = new Headers({ 'x-paystack-signature': createHmac('sha512', 'paystack-test').update(failedBody).digest('hex') });
+    assert.deepEqual(await verifyWebhook('paystack', failedBody, failedHeaders), { eventType:'charge.failed',reference:'REF-FAILED',externalId:'100',capture:false });
     process.env.PAYSTACK_WEBHOOK_SECRET = paystackWebhookSecret;
     const timestamp = String(Math.floor(Date.now()/1000));
     const paystackModernSignature = createHmac('sha512',paystackWebhookSecret).update(`${timestamp}.${paystackBody}`).digest('hex');
@@ -202,6 +205,19 @@ test('webhook and callback race records one receipt and allocates stock once', {
     assert.equal((await f.db.query("SELECT id FROM order_events WHERE order_id=$1 AND event_type='online_payment_verified'",[f.orderId])).rows.length,1);
     assert.equal(Number((await f.db.query<{stock_quantity:number}>('SELECT stock_quantity FROM product_variants WHERE id=$1',[f.variantId])).rows[0].stock_quantity),0);
     assert.equal((await f.db.query<{status:string}>('SELECT status FROM payment_webhook_events WHERE id=$1',[eventId])).rows[0].status,'processed');
+  } finally {await f.db.close();restore();}
+});
+
+test('signed Paystack failure webhook closes the attempt without retrying forever', { concurrency: false }, async () => {
+  process.env.PUBLIC_CHECKOUT_ENABLED='true';process.env.PAYSTACK_SECRET_KEY='paystack-test';const f=await payable();let reference='';
+  globalThis.fetch=(async(input,init)=>{const url=String(input);if(url.endsWith('/transaction/initialize')){reference=JSON.parse(String(init?.body)).reference;return paystackCheckout(reference);}return response({data:{reference,id:802,amount:13000,currency:'NGN',status:'failed'}});}) as typeof fetch;
+  try {
+    const payments=onlinePayments(f.db,origin);await payments.start(f.customer.secret,f.orderId,'paystack');
+    const eventId=await payments.acceptWebhook('paystack',{eventType:'charge.failed',reference,externalId:'802',capture:false});
+    assert.deepEqual(await payments.processWebhook(eventId!),{processed:true});
+    assert.equal((await f.db.query<{status:string}>('SELECT status FROM payment_webhook_events WHERE id=$1',[eventId])).rows[0].status,'processed');
+    assert.equal((await f.db.query<{status:string}>('SELECT status FROM payment_attempts WHERE reference=$1',[reference])).rows[0].status,'failed');
+    assert.equal((await f.db.query("SELECT id FROM order_events WHERE order_id=$1 AND event_type='online_payment_failed'",[f.orderId])).rows.length,1);
   } finally {await f.db.close();restore();}
 });
 
