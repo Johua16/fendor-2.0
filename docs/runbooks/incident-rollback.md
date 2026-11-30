@@ -47,6 +47,8 @@ migrations.
 - After website switch (§5): remove Worker custom domains; recreate
   `@ A 75.2.60.5` and `www CNAME fendor-beta.netlify.app` (DNS only, TTL 300).
   Minutes. Revert Paystack and Brevo webhook URLs to the previous values
-  recorded in the release log.
+  recorded in the release log
+  (`docs/releases/production-launch-2026-11-30.md`: Brevo → pilot workers.dev
+  path; Paystack live URLs → empty).
 - Netlify stays deployed and untouched until the observation period ends and
   the founder approves decommissioning.
