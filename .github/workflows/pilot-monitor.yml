@@ -1,0 +1,52 @@
+name: Pilot health monitor
+
+# External, free observer for the protected Cloudflare pilot.  A failed run
+# triggers GitHub's standard failure notification to the repository owner.
+# Runs every three hours (~240 Actions minutes/month) and skips cleanly until
+# the monitor secrets are configured, so it never fails on missing setup.
+on:
+  schedule:
+    - cron: '23 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_URL: ${{ secrets.MONITOR_BASE_URL }}
+      CF_ACCESS_CLIENT_ID: ${{ secrets.MONITOR_CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.MONITOR_CF_ACCESS_CLIENT_SECRET }}
+      MONITOR_TOKEN: ${{ secrets.MONITOR_TOKEN }}
+    steps:
+      - name: Skip until configured
+        id: gate
+        run: |
+          if [ -z "$BASE_URL" ] || [ -z "$CF_ACCESS_CLIENT_ID" ] || [ -z "$CF_ACCESS_CLIENT_SECRET" ] || [ -z "$MONITOR_TOKEN" ]; then
+            echo "::notice::Monitor secrets are not configured; see docs/runbooks/monitoring-backup-recovery.md"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Probe health, readiness, operations signals and webhook authentication
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          set -eu
+          access() { curl -sS -o "$2" -w '%{http_code}' --max-time 20 \
+            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" "$BASE_URL$1"; }
+          failed=0
+          code="$(access /api/health /tmp/health.json)"; echo "health: $code"; [ "$code" = 200 ] || failed=1
+          code="$(access /api/ready /tmp/ready.json)"; echo "ready: $code"; [ "$code" = 200 ] || failed=1
+          code="$(curl -sS -o /tmp/ops.json -w '%{http_code}' --max-time 20 \
+            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+            -H "Authorization: Bearer $MONITOR_TOKEN" "$BASE_URL/api/internal/ops-status")"
+          echo "ops-status: $code"; jq -c '.signals[]? | select(.breached)' /tmp/ops.json || true
+          [ "$code" = 200 ] || failed=1
+          # An unsigned webhook must be rejected by the application (401), never accepted.
+          code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST -H 'Content-Type: application/json' \
+            --data '{"event":"monitor.probe"}' "$BASE_URL/api/payments/webhooks/paystack")"
+          echo "unsigned paystack webhook: $code"; [ "$code" = 401 ] || failed=1
+          exit "$failed"
