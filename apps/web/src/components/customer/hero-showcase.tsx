@@ -1,0 +1,182 @@
+'use client';
+
+import Image from 'next/image';
+import Link from 'next/link';
+import { CSSProperties, KeyboardEvent, PointerEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { Icon, type IconName } from '../ui/icon';
+import styles from './hero-showcase.module.css';
+
+type Slide = {
+  label: string;
+  eyebrow: string;
+  title: string;
+  copy: string;
+  position: string;
+  accent: string;
+  glow: string;
+  badge: string;
+  chips: [IconName, string][];
+};
+
+const slides: Slide[] = [
+  {
+    label: 'Curated', eyebrow: 'Curated for meaningful moments', title: 'Find Your Next Favourite Thing',
+    copy: 'Discover thoughtful products from approved Nigerian vendors, brought together in one coordinated marketplace.',
+    position: '50% 48%', accent: '#fd7a49', glow: '#ffb38f', badge: 'Made with care',
+    chips: [['shield-check', 'Verified vendor'], ['package', 'Stock confirmed first']],
+  },
+  {
+    label: 'Gifting', eyebrow: 'Gifts with more meaning', title: 'Make Every Gift Feel Personal',
+    copy: 'Choose a product, add the recipient details, and let Fendora guide the order from confirmation to fulfilment.',
+    position: '24% 52%', accent: '#ef5b7f', glow: '#ffa3bb', badge: 'Gift beautifully',
+    chips: [['message-circle', 'Gift note added'], ['sparkles', 'Premium packaging']],
+  },
+  {
+    label: 'Vendors', eyebrow: 'Local makers, closer to you', title: 'Discover Trusted Nigerian Vendors',
+    copy: 'Explore independent stores and distinctive products, with Fendora coordinating every confirmed order.',
+    position: '78% 50%', accent: '#f0a92e', glow: '#ffd98a', badge: 'Shop local',
+    chips: [['truck', 'Coordinated delivery'], ['shield-check', 'Trusted makers']],
+  },
+];
+
+const DURATION_MS = 7000;
+const pad = (n: number) => String(n + 1).padStart(2, '0');
+
+export function HeroShowcase() {
+  const [active, setActive] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const swipeStart = useRef<number | null>(null);
+  const count = slides.length;
+
+  const go = useCallback((index: number) => setActive(((index % count) + count) % count), [count]);
+  const next = useCallback(() => setActive((current) => (current + 1) % count), [count]);
+  const previous = useCallback(() => setActive((current) => (current - 1 + count) % count), [count]);
+
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(query.matches);
+    update();
+    query.addEventListener('change', update);
+    const visibility = () => setPaused(document.hidden);
+    document.addEventListener('visibilitychange', visibility);
+    return () => { query.removeEventListener('change', update); document.removeEventListener('visibilitychange', visibility); };
+  }, []);
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const stage = stageRef.current;
+    if (!stage || reducedMotion || event.pointerType !== 'mouse') return;
+    const box = stage.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width - 0.5;
+    const y = (event.clientY - box.top) / box.height - 0.5;
+    stage.style.setProperty('--tilt-x', `${(-y * 8).toFixed(2)}deg`);
+    stage.style.setProperty('--tilt-y', `${(x * 10).toFixed(2)}deg`);
+    stage.style.setProperty('--glare-x', `${((x + 0.5) * 100).toFixed(1)}%`);
+    stage.style.setProperty('--glare-y', `${((y + 0.5) * 100).toFixed(1)}%`);
+  }
+
+  function resetTilt() {
+    stageRef.current?.style.setProperty('--tilt-x', '0deg');
+    stageRef.current?.style.setProperty('--tilt-y', '0deg');
+  }
+
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) { swipeStart.current = event.clientX; }
+  function onPointerUp(event: PointerEvent<HTMLDivElement>) {
+    if (swipeStart.current === null) return;
+    const delta = event.clientX - swipeStart.current;
+    swipeStart.current = null;
+    if (Math.abs(delta) > 45) { if (delta < 0) next(); else previous(); }
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'ArrowRight') { event.preventDefault(); next(); }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); previous(); }
+  }
+
+  const slide = slides[active];
+  const autoplay = !reducedMotion;
+  const theme = { '--accent': slide.accent, '--glow': slide.glow, '--duration': `${DURATION_MS}ms` } as CSSProperties;
+
+  return <section
+    className={`${styles.showcase} ${paused || !autoplay ? styles.isPaused : ''}`}
+    style={theme}
+    aria-roledescription="carousel"
+    aria-label="Fendora highlights"
+    onMouseEnter={() => setPaused(true)}
+    onMouseLeave={() => { setPaused(false); resetTilt(); }}
+    onFocus={() => setPaused(true)}
+    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setPaused(false); }}
+    onKeyDown={onKeyDown}
+  >
+    <div className={styles.aurora} aria-hidden="true"><span /><span /><span /></div>
+    <div className={styles.grain} aria-hidden="true" />
+
+    <div className={styles.copy} aria-live={autoplay && !paused ? 'off' : 'polite'}>
+      <p className={styles.eyebrow} key={`e${active}`}><span className={styles.pulse} />{slide.eyebrow}</p>
+      <h1 key={`t${active}`} className={styles.title} aria-label={slide.title}>
+        {slide.title.split(' ').map((word, index) => <span key={index} className={styles.word} style={{ '--i': index } as CSSProperties} aria-hidden="true">{word}&nbsp;</span>)}
+      </h1>
+      <p key={`c${active}`} className={styles.body}>{slide.copy}</p>
+      <div className={styles.actions}>
+        <Link href="/shop" className={styles.cta}><span>Browse approved products</span><Icon name="arrow-right" size={18} /></Link>
+        <a href="#how-it-works" className={styles.ghost}>How gifting works</a>
+      </div>
+    </div>
+
+    <div
+      className={styles.stage}
+      ref={stageRef}
+      onPointerMove={onPointerMove}
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => { swipeStart.current = null; }}
+    >
+      <div className={styles.deck}>
+        {slides.map((item, index) => {
+          const offset = (index - active + count) % count;
+          const position = offset === 0 ? 'active' : offset === 1 ? 'next' : 'previous';
+          return <figure
+            key={item.label}
+            className={`${styles.card} ${styles[position]}`}
+            aria-roledescription="slide"
+            aria-label={`${index + 1} of ${count}: ${item.title}`}
+            aria-hidden={offset !== 0}
+            style={{ '--card-accent': item.accent } as CSSProperties}
+            onClick={() => offset !== 0 && go(index)}
+          >
+            <div className={styles.media}>
+              <Image src="/images/home/hero-pottery.png" fill sizes="(max-width: 720px) 90vw, 40vw" alt={offset === 0 ? 'A curated handmade pottery collection' : ''} priority={index === 0} style={{ objectPosition: item.position }} draggable={false} />
+            </div>
+            <div className={styles.tint} />
+            <div className={styles.glare} />
+            {offset === 0 && <>
+              <ul className={styles.chips}>{item.chips.map(([icon, text], chip) => <li key={text} style={{ '--i': chip } as CSSProperties}><span><Icon name={icon} size={15} /></span>{text}</li>)}</ul>
+              <figcaption className={styles.badge}><small>THIS WEEK’S EDIT</small><strong>{item.badge}</strong></figcaption>
+            </>}
+          </figure>;
+        })}
+      </div>
+      <button type="button" className={`${styles.arrow} ${styles.arrowPrev}`} aria-label="Previous slide" onClick={previous}><Icon name="chevron-left" size={22} /></button>
+      <button type="button" className={`${styles.arrow} ${styles.arrowNext}`} aria-label="Next slide" onClick={next}><Icon name="chevron-right" size={22} /></button>
+    </div>
+
+    <div className={styles.rail}>
+      <div className={styles.counter} aria-hidden="true"><b key={active}>{pad(active)}</b><span>/ {pad(count - 1)}</span></div>
+      <div className={styles.progress} role="tablist" aria-label="Choose a highlight">
+        {slides.map((item, index) => <button
+          type="button"
+          role="tab"
+          key={item.label}
+          aria-selected={index === active}
+          aria-label={`Show slide ${index + 1}: ${item.label}`}
+          className={`${styles.segment} ${index < active ? styles.done : ''} ${index === active ? styles.current : ''}`}
+          onClick={() => go(index)}
+        >
+          <span className={styles.track}><i key={index === active ? `run${active}` : 'idle'} onAnimationEnd={index === active ? next : undefined} /></span>
+          <em>{item.label}</em>
+        </button>)}
+      </div>
+    </div>
+  </section>;
+}
