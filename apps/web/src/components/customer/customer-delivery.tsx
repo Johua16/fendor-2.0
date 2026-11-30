@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useLiveRefresh } from '../../lib/client/live';
 import { DeliveryDetails, DeliveryZone, getDeliveryDetails, getOrderHistory, getOrderRequest, listDeliveryZones, listPackagingOptions, PackagingOption, MarketplaceApiError, OrderHistoryEvent, OrderRequest, saveDeliveryDetails, saveOrderPersonalisation } from '../../lib/client/marketplace';
 import { CustomerHeader } from './customer-orders';
 import home from './home-page.module.css';
@@ -43,23 +44,13 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
   }, [id, reload]);
 
   const editable = !!order && ['checking_availability', 'reserved'].includes(order.state) && !order.orderConfirmed;
-  useEffect(() => {
-    if (!order || !order.orderConfirmed) return;
-    const controller = new AbortController();
-    let refreshing = false;
-    const refresh = async () => {
-      if (document.visibilityState !== 'visible' || refreshing) return;
-      refreshing = true;
-      try {
-        const [latest, delivery, history] = await Promise.all([getOrderRequest(id, controller.signal), getDeliveryDetails(id, controller.signal), getOrderHistory(id, controller.signal)]);
-        if (!controller.signal.aborted) { setOrder(latest.order); setDetails(delivery); setEvents(history.events); }
-      } catch { /* Keep the last confirmed view; the refresh button allows an explicit retry. */ }
-      finally { refreshing = false; }
-    };
-    const timer = setInterval(refresh, 10000);
-    window.addEventListener('focus', refresh);
-    return () => { controller.abort(); clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [id, order?.orderConfirmed]);
+  // Live: pick up vendor/Fendora changes to the order and its timeline without touching what the customer is typing.
+  useLiveRefresh(async () => {
+    try {
+      const [latest, delivery, history] = await Promise.all([getOrderRequest(id), getDeliveryDetails(id), getOrderHistory(id)]);
+      setOrder(latest.order); setDetails(delivery); setEvents(history.events);
+    } catch { /* Keep the last view; the refresh button allows an explicit retry. */ }
+  });
 
   const grouped = useMemo(() => zones.reduce<Record<string, DeliveryZone[]>>((all, zone) => { (all[zone.state] ??= []).push(zone); return all; }, {}), [zones]);
 

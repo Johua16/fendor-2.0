@@ -4,6 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {getCheckoutSummary} from '../../lib/client/marketplace';
 import { FormEvent, useEffect, useState } from 'react';
+import { useLiveRefresh } from '../../lib/client/live';
 import { cancelOrderRequest, getOrderRequest, listOrderRequests, MarketplaceApiError, OrderRequest } from '../../lib/client/marketplace';
 import { cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
@@ -62,6 +63,7 @@ export function CustomerOrdersPage() {
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [reload]);
+  useLiveRefresh(() => listOrderRequests().then(({ orders: result }) => setOrders(result)).catch(() => {}));
 
   return <div className={home.page}><CustomerHeader /><main className={`${home.shell} ${styles.main}`}>
     <div className={styles.heading}><div><p className={home.kicker}>YOUR FENDORA ACTIVITY</p><h1>Order requests</h1><p>Follow availability, quotes, preparation and delivery without contacting vendors directly.</p></div><Link href="/shop">Browse marketplace</Link></div>
@@ -84,7 +86,9 @@ export function CustomerOrderDetailPage({ id }: { id: string }) {
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);
   const [checkoutTotal,setCheckoutTotal]=useState<{packagingKobo:number;deliveryKobo:number}|null>(null);
-  useEffect(()=>{const controller=new AbortController();const refresh=()=>{if(document.visibilityState!=='visible')return;getOrderRequest(id,controller.signal).then(({order})=>setOrder(order)).catch(()=>{});getCheckoutSummary(id,controller.signal).then(s=>setCheckoutTotal(s.quote?.details??null)).catch(()=>{});};refresh();const timer=setInterval(refresh,10000);window.addEventListener('focus',refresh);return()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',refresh);};},[id]);
+  const refreshDetail=()=>{getOrderRequest(id).then(({order})=>setOrder(order)).catch(()=>{});getCheckoutSummary(id).then(s=>setCheckoutTotal(s.quote?.details??null)).catch(()=>{});};
+  useEffect(()=>{getCheckoutSummary(id).then(s=>setCheckoutTotal(s.quote?.details??null)).catch(()=>{});},[id]);
+  useLiveRefresh(refreshDetail);
 
   useEffect(() => {
     const controller = new AbortController(); setLoading(true); setError(null);

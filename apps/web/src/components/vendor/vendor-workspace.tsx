@@ -1,5 +1,5 @@
 'use client';
-import Image from 'next/image';import Link from 'next/link';import {FormEvent,ReactNode,useEffect,useMemo,useState} from 'react';
+import Image from 'next/image';import Link from 'next/link';import {FormEvent,ReactNode,useEffect,useMemo,useState} from 'react';import {useLiveRefresh} from '../../lib/client/live';
 import {currentUser,CurrentUser,signOut,vendorApplication,VendorApplication} from '../../lib/client/auth';
 import {createVendorProduct,getVendorProfile,listVendorOrders,listVendorProducts,OrderRequest,pauseVendorProduct,saveVendorProfile,submitVendorProduct,uploadProductImage,uploadVendorDocument,VendorProduct,vendorOrderAction} from '../../lib/client/marketplace';import styles from './vendor-workspace.module.css';
 import {Icon, type IconName} from '../ui/icon';
@@ -13,8 +13,8 @@ const href=(view:VendorView)=>view==='overview'?'/vendor':view==='new-product'?'
 const money=(kobo:number)=>new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN',maximumFractionDigits:0}).format(kobo/100);
 export function VendorWorkspace({view}:{view:VendorView}){
  const [user,setUser]=useState<CurrentUser|null>(null),[app,setApp]=useState<VendorApplication|null>(null),[products,setProducts]=useState<VendorProduct[]>([]),[orders,setOrders]=useState<OrderRequest[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
- const load=async()=>{
-  setError('');
+ const load=async(silent=false)=>{
+  if(!silent)setError('');
   try {
    const u=await currentUser();
    if(!u.user.verified){window.location.replace('/verify-email');return;}
@@ -22,11 +22,11 @@ export function VendorWorkspace({view}:{view:VendorView}){
    if(!u.user.roles.includes('vendor')||a.application?.status!=='approved'){window.location.replace('/vendor/onboarding');return;}
    const [p,o]=await Promise.all([listVendorProducts(),listVendorOrders()]);
    setUser(u.user);setApp(a.application);setProducts(p.products);setOrders(o.orders);
-  }catch(e){setError(e instanceof Error?e.message:'Could not load the vendor workspace.');}
+  }catch(e){if(!silent)setError(e instanceof Error?e.message:'Could not load the vendor workspace.');}
   finally{setLoading(false);}
  };
  useEffect(()=>{void load();},[]);
- useEffect(()=>{const refresh=()=>{if(document.visibilityState==='visible'&&(view==='overview'||view==='orders'))void load();};const timer=setInterval(refresh,10000);window.addEventListener('focus',refresh);return()=>{clearInterval(timer);window.removeEventListener('focus',refresh);};},[view]);
+ useLiveRefresh(()=>load(true));
  if(loading)return <div className={styles.loading}><i/><b>Loading your store…</b></div>;
  if(error)return <div className={styles.loading}><b>We could not open your vendor workspace.</b><p>{error}</p><Link href="/login?next=/vendor">Sign in again</Link></div>;
  const name=app?.business_name||user?.fullName||'Your store';

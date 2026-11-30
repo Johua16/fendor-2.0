@@ -9,6 +9,24 @@ import {remedies} from './remedies.ts';
 import {support} from './support.ts';
 import {vendorProfile} from './vendor-profile.ts';
 import {unseal} from './security.ts';
+// One cheap fingerprint of everything a signed-in user can see change; pages refetch when it moves.
+const LIVE_VERSION_SQL=`SELECT md5(concat_ws('|',
+ (SELECT count(*)||':'||count(read_at)||':'||coalesce(max(created_at)::text,'') FROM notifications WHERE user_id=$1),
+ (SELECT coalesce(string_agg(o.id||o.state||o.version||coalesce(o.quote_id::text,'')||coalesce(o.accepted_quote_id::text,'')||o.payment_verified||coalesce(d.tracking_reference,'')||coalesce(d.attempts,0)||coalesce(d.proof_id::text,''),',' ORDER BY o.id),'') FROM order_requests o LEFT JOIN order_deliveries d ON d.order_id=o.id WHERE o.customer_id=$1 OR o.vendor_id=$1),
+ (SELECT coalesce(string_agg(id||status||version,',' ORDER BY id),'') FROM products WHERE vendor_user_id=$1),
+ (SELECT coalesce(max(status),'') FROM vendor_applications WHERE user_id=$1),
+ (SELECT coalesce(string_agg(id||status,',' ORDER BY id),'') FROM payment_attempts WHERE customer_id=$1),
+ (SELECT count(m.*)||':'||coalesce(string_agg(DISTINCT c.status||c.version,','),'') FROM support_cases c LEFT JOIN support_messages m ON m.case_id=c.id AND NOT m.internal WHERE c.customer_id=$1),
+ CASE WHEN $2::boolean THEN concat_ws(';',
+  (SELECT count(*)||':'||coalesce(sum(version),0) FROM order_requests),
+  (SELECT count(*)||':'||coalesce(max(created_at)::text,'') FROM order_events),
+  (SELECT coalesce(string_agg(status||n,','),'') FROM (SELECT status,count(*) n FROM vendor_applications GROUP BY status ORDER BY status) a),
+  (SELECT count(*)||':'||coalesce(max(updated_at)::text,'') FROM products),
+  (SELECT coalesce(string_agg(status||n,','),'') FROM (SELECT status,count(*) n FROM uploads GROUP BY status ORDER BY status) u),
+  (SELECT count(*) FROM support_messages),
+  (SELECT coalesce(string_agg(status||version,',' ORDER BY id),'') FROM support_cases),
+  (SELECT coalesce(string_agg(status||n,','),'') FROM (SELECT status,count(*) n FROM payment_attempts GROUP BY status ORDER BY status) p),
+  (SELECT count(*) FROM users)) END)) AS v`;
 export async function operationsResponse(req:Request,path:string[],db:Database,secret:string|undefined,headers:Headers,settings:{outboxKey:string;origin:string}):Promise<Response|null> {
  const key=path.join('/'),admin=path[0]==='admin',files=uploads(db,settings.outboxKey,settings.origin),ship=fulfilment(db,settings.outboxKey),help=support(db,settings.outboxKey,settings.origin);
  const result=(value:unknown,status=200)=>Response.json(value,{status,headers});
@@ -20,6 +38,7 @@ export async function operationsResponse(req:Request,path:string[],db:Database,s
   if(key==='packaging-options')return result({options:(await db.query('SELECT id,name,price_kobo::text AS "priceKobo" FROM packaging_options WHERE active ORDER BY price_kobo,id')).rows});
   if(key==='vendor/profile')return result(await vendorProfile(db,settings.outboxKey,settings.origin).read(secret));
   if(path[0]==='admin'&&path[1]==='vendor-profiles'&&path.length===3){await actor(db,secret,'admin');const row=(await db.query<{private_details:string}>('SELECT * FROM vendor_profiles WHERE user_id=$1',[uuid(path[2])])).rows[0];if(!row)fail(404,'NOT_FOUND','Profile not found.');const {private_details,...rest}=row;return result({...rest,...unseal(private_details,settings.outboxKey) as Record<string,unknown>});}
+  if(key==='live'){const u=await identity(db,settings).me(secret);const isAdmin=u.roles.includes('admin');const row=(await db.query<{v:string}>(LIVE_VERSION_SQL,[u.id,isAdmin])).rows[0];return result({version:row?.v??''});}
   if(key==='notifications'){const u=await identity(db,settings).me(secret);const after=query.get('after');if(after)uuid(after);const rows=(await db.query('SELECT id,title,message,read_at,created_at FROM notifications WHERE user_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT 51',[u.id,after])).rows;return result({notifications:rows.slice(0,50),nextCursor:rows.length>50?rows[49].id:null});}
   if(key==='admin/uploads'){await actor(db,secret,'admin');const after=query.get('after');if(after)uuid(after);return result({uploads:(await db.query("SELECT id,owner_id,purpose,status,created_at FROM uploads WHERE status='pending' AND ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 100",[after])).rows});}
   if(key==='admin/operations'){await actor(db,secret,'admin');return result({orders:(await db.query('SELECT state,count(*)::int AS count FROM order_requests GROUP BY state')).rows,

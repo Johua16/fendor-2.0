@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { useLiveRefresh } from '../../lib/client/live';
 import { acceptOrderQuote, CheckoutSummary, getCheckoutSummary, MarketplaceApiError, startOnlinePayment } from '../../lib/client/marketplace';
 import { CustomerHeader } from './customer-orders';
 import { Icon } from '../ui/icon';
@@ -25,7 +26,7 @@ export function CustomerCheckoutPage({ id }: { id: string }) {
   const [packagingId,setPackagingId]=useState('');
   useEffect(()=>{getOrderRequest(id).then(({order})=>setPackagingId(order.giftDetails.packagingId??'')).catch(()=>{});},[id]);
   useEffect(()=>{listPackagingOptions().then(data=>setPackaging(data.options)).catch(()=>setNotice('Packaging options could not load. Refresh to try again.'));},[]);
-  useEffect(()=>{const controller=new AbortController();const refresh=()=>{if(document.visibilityState==='visible')getCheckoutSummary(id,controller.signal).then(setSummary).catch(()=>{});};const timer=setInterval(refresh,10000);window.addEventListener('focus',refresh);return()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',refresh);};},[id]);
+  useLiveRefresh(()=>getCheckoutSummary(id).then(setSummary).catch(()=>{}));
   async function calculate(){if(!summary)return;setAccepting(true);setNotice('');try{await calculateOrderTotal(id,summary.version,packagingId);setReload(value=>value+1);}catch(e){setNotice(e instanceof Error?e.message:'Could not calculate total.');}finally{setAccepting(false);}}
 
   useEffect(() => {
