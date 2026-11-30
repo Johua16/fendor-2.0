@@ -12,8 +12,11 @@ function diagnostic(error: unknown) {
 export async function GET() {
   const headers = { 'Cache-Control': 'no-store' };
   const db = database();
+  let component: 'configuration' | 'database' | 'policy' = 'configuration';
   try {
-    config(); assertPaymentConfiguration(); await checkDatabase(db);
+    config(); assertPaymentConfiguration();
+    component = 'database'; await checkDatabase(db);
+    component = 'policy';
     const minutes=Number(process.env.RESERVATION_MINUTES);
     if(!Number.isInteger(minutes)||minutes<1||minutes>1440) throw Error('Reservation policy required');
     const responseMinutes=Number(process.env.VENDOR_RESPONSE_MINUTES);
@@ -21,6 +24,6 @@ export async function GET() {
     return Response.json({ status: 'ready', scope: 'fendor-mvp-backend', emailDelivery: 'operations-worker-required' }, { headers });
   } catch (error) {
     console.error('Readiness check failed.', diagnostic(error));
-    return Response.json({ status: 'not_ready', reason: 'Database, migrations, identity configuration or order timing policies unavailable.' }, { status: 503, headers });
+    return Response.json({ status: 'not_ready', component, reason: 'A required deployment readiness check is unavailable.' }, { status: 503, headers });
   } finally { await db.close(); }
 }
