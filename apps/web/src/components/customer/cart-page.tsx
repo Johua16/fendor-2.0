@@ -6,7 +6,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
 import { isSaved, toggleSavedItem } from '../../lib/client/saved';
-import { ProductArt } from './home-page';
+import { CategoryNav, ProductArt } from './home-page';
 import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
 import styles from './cart-page.module.css';
@@ -54,7 +54,7 @@ export function CartPage() {
         <form className={home.search} onSubmit={handleSearch} role="search"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search products, brands or vendors" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>
         <nav className={home.actions} aria-label="Account actions"><Link href="/account"><Icon name="user" size={21}/><span>Account</span></Link><Link href="/help"><Icon name="circle-help" size={21}/><span>Help</span></Link><Link href="/cart" className={home.cart}><Icon name="shopping-cart" size={23}/><span>Cart</span>{itemCount > 0 && <b>{itemCount}</b>}</Link></nav>
       </div>
-      <nav className={`${home.shell} ${home.categoryNav}`} aria-label="Marketplace categories"><Link href="/shop" className={home.allCategories}><Icon name="menu" size={18}/> All Categories</Link>{['Phones & Tablets', 'Electronics', 'Fashion', 'Home & Living', 'Gifts'].map((item) => <Link key={item} href="/shop">{item}</Link>)}</nav>
+      <CategoryNav />
     </header>
 
     {notice && <button className={home.toast} onClick={() => setNotice('')} aria-live="polite">{notice}<span>×</span></button>}
