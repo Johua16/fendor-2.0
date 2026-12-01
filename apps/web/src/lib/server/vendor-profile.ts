@@ -3,12 +3,14 @@ import {identity,fail,text} from './identity.ts';
 import {uuid} from './catalogue.ts';
 import {seal,unseal} from './security.ts';
 import {integer,audit} from './operations-common.ts';
+// Founder decision 2026-12-01: vendors may declare up to 90 days at a time instead of re-saving weekly.
+export const MAX_WINDOW_DAYS=90;
 export function vendorProfile(db:Database,key:string,origin:string) {
  return {
   async save(secret:string|undefined,input:Record<string,unknown>) {
    const phone=text(input.phone,'phone',7,25),backupPhone=text(input.backupPhone,'backup phone',7,25),pickupAddress=text(input.pickupAddress,'pickup address',10,1000),documentId=uuid(input.documentId);
    if(!/^\+?[0-9 ()-]+$/.test(phone)||!/^\+?[0-9 ()-]+$/.test(backupPhone))fail(400,'INVALID_INPUT','Invalid phone number.');
-   const start=new Date(text(input.windowStart,'window start')),end=new Date(text(input.windowEnd,'window end'));if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start||end.getTime()<Date.now()||end.getTime()-start.getTime()>7*86400000)fail(400,'INVALID_WINDOW','Use a future selling window of at most seven days.');
+   const start=new Date(text(input.windowStart,'window start')),end=new Date(text(input.windowEnd,'window end'));if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start||end.getTime()<Date.now()||end.getTime()-start.getTime()>MAX_WINDOW_DAYS*86400000)fail(400,'INVALID_WINDOW',`Use a future selling window of at most ${MAX_WINDOW_DAYS} days.`);
    const u=await identity(db,{origin,outboxKey:key}).me(secret);if(!u.verified)fail(403,'EMAIL_UNVERIFIED','Verify email first.');
    return db.transaction(async tx=>{await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[u.id]);
     if(!(await tx.query("SELECT id FROM uploads WHERE id=$1 AND owner_id=$2 AND purpose='document' AND status='approved'",[documentId,u.id])).rows.length)fail(400,'DOCUMENT_REQUIRED','Approved owned business document required.');

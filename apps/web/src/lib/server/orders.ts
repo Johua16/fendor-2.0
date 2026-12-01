@@ -31,7 +31,7 @@ export function orders(db:Database,options:{now?:()=>number;reservationMinutes?:
     await tx.query('INSERT INTO order_events(id,order_id,actor_id,from_state,to_state,order_version,event_type) VALUES($1,$2,$3,$4,$5,$6,$7)',[randomUUID(),row.id,by,row.state,to,row.version+1,type]);
   }
   async function owned(tx:Sql,id:string,by:string,scope:Scope,lock=false):Promise<Stored> {
-    const row=(await tx.query<Stored>(`SELECT *,EXISTS(SELECT 1 FROM payment_records p WHERE p.order_id=order_requests.id) AS funds_recorded FROM order_requests WHERE id=$1 ${lock?'FOR UPDATE':''}`,[id])).rows[0];
+    const row=(await tx.query<Stored>(`SELECT *,EXISTS(SELECT 1 FROM payment_records p WHERE p.order_id=order_requests.id AND p.status<>$$discrepancy$$) AS funds_recorded FROM order_requests WHERE id=$1 ${lock?'FOR UPDATE':''}`,[id])).rows[0];
     if(!row || (scope==='customer'&&row.customer_id!==by)||(scope==='vendor'&&row.vendor_id!==by)) fail(404,'NOT_FOUND','Order request not found.');
     return row;
   }
@@ -86,7 +86,7 @@ export function orders(db:Database,options:{now?:()=>number;reservationMinutes?:
       const limit=number(Number(raw),'limit',1,50);
       return db.transaction(async tx=>{
         const by=await actor(tx,secret,scope);
-        const rows=(await tx.query<Stored>(`SELECT *,EXISTS(SELECT 1 FROM payment_records p WHERE p.order_id=order_requests.id) AS funds_recorded FROM order_requests WHERE ($1::uuid IS NULL OR id>$1) ${scope==='admin'?'':`AND ${scope==='customer'?'customer_id':'vendor_id'}=$3`} ORDER BY id LIMIT $2`,scope==='admin'?[after,limit+1]:[after,limit+1,by])).rows;
+        const rows=(await tx.query<Stored>(`SELECT *,EXISTS(SELECT 1 FROM payment_records p WHERE p.order_id=order_requests.id AND p.status<>$$discrepancy$$) AS funds_recorded FROM order_requests WHERE ($1::uuid IS NULL OR id>$1) ${scope==='admin'?'':`AND ${scope==='customer'?'customer_id':'vendor_id'}=$3`} ORDER BY id LIMIT $2`,scope==='admin'?[after,limit+1]:[after,limit+1,by])).rows;
         return {orders:rows.slice(0,limit).map(row=>present(row,scope)),nextCursor:rows.length>limit?rows[limit-1].id:null};
       });
     },
@@ -105,7 +105,7 @@ export function orders(db:Database,options:{now?:()=>number;reservationMinutes?:
         }
         const stock=(await tx.query<{stock_quantity:number;reserved_quantity:number}>('SELECT stock_quantity,reserved_quantity FROM product_variants WHERE id=$1 FOR UPDATE',[initial.product_variant_id])).rows[0];
         const row=await owned(tx,id,by,scope,true);
-        if((await tx.query('SELECT id FROM payment_records WHERE order_id=$1 LIMIT 1',[id])).rows.length) fail(409,'PAYMENT_REVIEW_REQUIRED','Fendor must review recorded funds before changing this request.');
+        if((await tx.query('SELECT id FROM payment_records WHERE order_id=$1 AND status<>$$discrepancy$$ LIMIT 1',[id])).rows.length) fail(409,'PAYMENT_REVIEW_REQUIRED','Fendor must review recorded funds before changing this request.');
         // Reconfirmation may itself expire the hold and increment the version once.
         // Accept only that exact transition; unrelated concurrent edits still conflict.
         const reconfirmingOwnExpiry=action==='reserve' && initial.version===version && initial.stock_held && !!initial.reservation_expires_at && new Date(initial.reservation_expires_at).getTime()<=now() && row.version===version+1 && row.state==='checking_availability' && !row.stock_held;
