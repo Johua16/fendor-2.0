@@ -40,8 +40,11 @@ export function StorefrontPage() {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    const requested = new URLSearchParams(window.location.search).get('q')?.trim() ?? '';
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get('q')?.trim() ?? '';
     if (requested) { setQuery(requested); setSubmittedQuery(requested); }
+    const requestedCategory = params.get('category') ?? '';
+    if (categoryOptions.some(([, value]) => value && value === requestedCategory)) setCategory(requestedCategory);
   }, []);
 
   useEffect(() => {

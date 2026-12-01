@@ -11,11 +11,21 @@ import styles from './home-page.module.css';
 import { HeroShowcase } from './hero-showcase';
 import { storeHref } from '../../lib/store-slug';
 
-const categories: [string, IconName][] = [
-  ['Phones & Tablets', 'smartphone'], ['Electronics', 'headphones'], ['Fashion', 'shirt'], ['Home Living', 'home'],
-  ['Health & Beauty', 'sparkles'], ['Groceries', 'shopping-basket'], ['Footwear', 'shoe'], ['Accessories', 'watch'],
-  ['Computing', 'laptop'], ['Kitchenware', 'cooking-pot'],
+// The categories vendors can list under (server/catalogue `categories`). Menus and the category grid link to filtered /shop.
+export const marketplaceCategories: [label: string, value: string, icon: IconName][] = [
+  ['Flowers', 'flowers', 'sparkles'], ['Cakes', 'cakes', 'cooking-pot'], ['Hampers', 'hampers', 'shopping-basket'],
+  ['Personalised gifts', 'personalised-gifts', 'gift'], ['Fashion', 'fashion', 'shirt'], ['Home', 'home', 'home'], ['Other gifts', 'other', 'package'],
 ];
+export const categoryHref = (value: string) => `/shop?category=${encodeURIComponent(value)}`;
+
+/** Header category bar shared by the homepage, product and cart pages. */
+export function CategoryNav() {
+  return <nav className={`${styles.shell} ${styles.categoryNav}`} aria-label="Marketplace categories">
+    <Link href="/shop" className={styles.allCategories}><Icon name="menu" size={18} /> All Categories</Link>
+    {marketplaceCategories.slice(0, 6).map(([label, value]) => <Link key={value} href={categoryHref(value)}>{label}</Link>)}
+    <Link href="/stores">Vendor stores</Link>
+  </nav>;
+}
 
 export type DisplayProduct = {
   id?: string;
@@ -125,10 +135,7 @@ export function HomePage() {
           <Link href="/cart" className={styles.cart}><Icon name="shopping-cart" size={23} /><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</Link>
         </nav>
       </div>
-      <nav className={`${styles.shell} ${styles.categoryNav}`} aria-label="Main categories">
-        <a href="#categories" className={styles.allCategories}><Icon name="menu" size={18} /> All Categories</a>
-        {['New Arrivals', 'Phones & Tablets', 'Fashion', 'Home & Living', 'Gifts', 'Deals'].map((item) => <Link key={item} href="/shop">{item}</Link>)}
-      </nav>
+      <CategoryNav />
     </header>
 
     {notice && <button className={styles.toast} onClick={() => setNotice('')} aria-live="polite">{notice}<span>×</span></button>}
@@ -138,7 +145,7 @@ export function HomePage() {
 
       <section className={`${styles.shell} ${styles.section}`} id="categories">
         <div className={styles.sectionHead}><div><p className={styles.kicker}>SHOP YOUR WAY</p><h2>Browse popular categories</h2></div><Link href="/shop">View all <span>→</span></Link></div>
-        <div className={styles.categoryGrid}>{categories.map(([name, icon]) => <Link href="/shop" className={styles.category} key={name}><span><Icon name={icon} size={25}/></span><b>{name}</b></Link>)}</div>
+        <div className={styles.categoryGrid}>{marketplaceCategories.map(([name, value, icon]) => <Link href={categoryHref(value)} className={styles.category} key={value}><span><Icon name={icon} size={25}/></span><b>{name}</b></Link>)}</div>
       </section>
 
       <section className={`${styles.shell} ${styles.section} ${styles.panel}`}>
