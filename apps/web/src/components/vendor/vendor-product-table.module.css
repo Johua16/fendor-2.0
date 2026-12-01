@@ -5,3 +5,4 @@
 .reviewNote{color:var(--c-8b3b20)!important;max-width:230px;margin-top:3px}
 .stock small{display:block;color:var(--c-8a7a73);font-size:9px;margin-top:3px}
 @media(max-width:560px){.actions{min-width:130px}}
+@media(max-width:640px){.actions{min-width:0}.actions button{font-size:13px;padding:10px 16px;min-height:40px}}
