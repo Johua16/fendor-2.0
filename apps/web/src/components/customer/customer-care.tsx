@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { useLiveRefresh } from '../../lib/client/live';
 import { createSupportCase, CustomerNotification, CustomerServiceError, getSupportCase, listNotifications, listSupportCases, markNotificationRead, replyToSupportCase, SupportCase, SupportCaseSummary } from '../../lib/client/customer-service';
 import { listOrderRequests, OrderRequest } from '../../lib/client/marketplace';
 import { CustomerHeader } from './customer-orders';
@@ -37,6 +38,7 @@ export function CustomerCarePage() {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [reload]);
+  useLiveRefresh(() => Promise.all([listNotifications(), listSupportCases(), listOrderRequests()]).then(([n, c, o]) => { setNotifications(n.notifications); setCases(c.cases); setOrders(o.orders); }).catch(() => {}));
 
   async function read(item: CustomerNotification) {
     if (item.read_at) return;
@@ -74,6 +76,7 @@ export function SupportConversationPage({ id }: { id: string }) {
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);
   useEffect(() => { const controller = new AbortController(); setLoading(true); setError(null); getSupportCase(id, controller.signal).then(setSupportCase).catch((reason: unknown) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason : new Error('Fendora could not load this case.')); }).finally(() => { if (!controller.signal.aborted) setLoading(false); }); return () => controller.abort(); }, [id, reload]);
+  useLiveRefresh(() => getSupportCase(id).then(setSupportCase).catch(() => {}));
   async function reply(event: FormEvent) { event.preventDefault(); if (!supportCase) return; setSending(true); setNotice(''); try { await replyToSupportCase(id, supportCase.version, message); setMessage(''); setReload((value) => value + 1); } catch (reason) { setNotice(reason instanceof CustomerServiceError && reason.code === 'STALE_VERSION' ? 'This conversation changed. Reload and send your reply again.' : reason instanceof Error ? reason.message : 'Fendora could not send this reply.'); } finally { setSending(false); } }
   return <div className={home.page}><CustomerHeader />{notice && <button className={home.toast} onClick={() => setNotice('')} aria-live="polite">{notice}<span>×</span></button>}<main className={`${home.shell} ${styles.main}`}><nav className={styles.back}><Link href="/support">← Customer care</Link></nav>{loading ? <section className={styles.state}><i /><h1>Loading conversation</h1></section> : error ? <AccessError error={error} retry={() => setReload((value) => value + 1)} next={`/support/${id}`} /> : supportCase ? <div className={styles.conversation}><header><div><p className={home.kicker}>CASE {supportCase.id.slice(0, 8).toUpperCase()}</p><h1>{supportCase.subject}</h1>{supportCase.order_id && <Link href={`/orders/${supportCase.order_id}`}>View related order</Link>}</div><span data-status={supportCase.status}>{caseStatus[supportCase.status]}</span></header><div className={styles.messages}>{supportCase.messages.map((item) => <article className={item.author === 'you' ? styles.mine : styles.fendor} key={item.id}><b>{item.author === 'you' ? 'You' : 'Fendora support'}</b><p>{item.body}</p><time>{time(item.created_at)}</time></article>)}</div>{supportCase.status === 'resolved' ? <div className={styles.resolved}>This case is resolved. Open a new case if you need further help.</div> : <form className={styles.reply} onSubmit={reply}><label>Reply to Fendora<textarea required minLength={1} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Write your reply…" /></label><button disabled={sending}>{sending ? 'Sending…' : 'Send reply'}</button></form>}</div> : null}</main></div>;
 }

@@ -12,9 +12,11 @@ It is not a generic shop. Read these before changing behaviour:
 
 ## Approval boundaries (never cross without explicit founder approval)
 
-- No live Paystack charge or refund; no enabling public checkout.
-  `PUBLIC_CHECKOUT_ENABLED=false` and `ALLOW_SANDBOX_PAYMENTS=false` stay in
-  `apps/web/wrangler.jsonc` until a release explicitly changes them.
+- No live Paystack charge or refund without founder approval. Public checkout
+  was opened by the founder on 2026-12-01 after a verified ₦300 live payment
+  (`PUBLIC_CHECKOUT_ENABLED=true` for production only; previews stay `false`).
+  `ALLOW_SANDBOX_PAYMENTS=false` stays. Turning checkout off again is a safe
+  rollback; never disable payment verification.
 - No change to `fendoraworld.com` nameservers, public DNS records or registrar.
 - No merge of the release PR; no removal of Cloudflare Access from the pilot.
 - No destructive or irreversible database operation (DROP, TRUNCATE, bulk

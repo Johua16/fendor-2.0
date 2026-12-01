@@ -4,3 +4,5 @@
 .deliveryLink{display:block;width:100%;border:1px solid #fd7a49;border-radius:10px;padding:10px;color:#a63b0c;text-align:center;text-decoration:none;font-weight:800;margin:14px 0 9px}.deliveryLink+.checkout{margin-top:0}
 .remedyLink{display:block;color:#8e2f23;text-align:center;text-decoration:none;font-size:10px;font-weight:800;margin:12px 0}
 .formGrid select{display:block;width:100%;padding:11px;margin-top:6px;border:1px solid #ddcfca;border-radius:9px;background:#fff;color:#2f2623;font:inherit}
+
+.nextButton{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:11px 20px;border-radius:12px;font-size:14px;font-weight:800;text-decoration:none;cursor:pointer;transition:transform .15s ease,box-shadow .15s ease,background .15s ease;background:#fd7a49;color:#2f2623;border:1px solid #fd7a49;box-shadow:0 6px 16px #fd7a4933;margin-top:6px}.nextButton:hover{transform:translateY(-1px);box-shadow:0 10px 22px #fd7a4940}.nextButton:focus-visible{outline:3px solid #a63b0c;outline-offset:2px}

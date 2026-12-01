@@ -8,6 +8,7 @@ import { useCart } from '../../lib/client/use-cart';
 import { CatalogueProduct, listProducts, MarketplaceApiError } from '../../lib/client/marketplace';
 import { Icon, type IconName } from '../ui/icon';
 import styles from './home-page.module.css';
+import { HeroShowcase } from './hero-showcase';
 
 const categories: [string, IconName][] = [
   ['Phones & Tablets', 'smartphone'], ['Electronics', 'headphones'], ['Fashion', 'shirt'], ['Home Living', 'home'],
@@ -37,12 +38,6 @@ const categoryArt: Record<string, Pick<DisplayProduct, 'art' | 'tint'>> = {
 function catalogueProduct(product: CatalogueProduct): DisplayProduct {
   return { id: product.id, variantId: product.variantId, name: product.title, vendor: 'Approved Fendora vendor', price: `₦${Math.round(product.priceKobo / 100).toLocaleString('en-NG')}`, imagePath: product.imagePath, description: product.description, category: product.category, ...(categoryArt[product.category] ?? categoryArt.other) };
 }
-
-const heroSlides = [
-  { eyebrow: 'Curated for meaningful moments', title: 'Find Your Next Favourite Thing', copy: 'Discover thoughtful products from approved Nigerian vendors, brought together in one coordinated marketplace.', position: '50% 48%' },
-  { eyebrow: 'Gifts with more meaning', title: 'Make Every Gift Feel Personal', copy: 'Choose a product, add the recipient details, and let Fendora guide the order from confirmation to fulfilment.', position: '28% 50%' },
-  { eyebrow: 'Local makers, closer to you', title: 'Discover Trusted Nigerian Vendors', copy: 'Explore independent stores and distinctive products, with Fendora coordinating every confirmed order.', position: '73% 50%' },
-];
 
 export function ProductArt({ type, tint }: { type: string; tint: string }) {
   return <div className={`${styles.productArt} ${styles[type]}`} style={{ backgroundColor: tint }} aria-hidden="true"><span /></div>;
@@ -80,18 +75,12 @@ export function ProductCard({ product, compact = false, onAdd }: { product: Disp
 }
 
 export function HomePage() {
-  const [slide, setSlide] = useState(0);
   const { items: cartItems } = useCart();
   const cartCount = cartItemCount(cartItems);
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [catalogue, setCatalogue] = useState<DisplayProduct[]>([]);
   const [catalogueState, setCatalogueState] = useState<'loading' | 'ready' | 'error'>('loading');
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setSlide((current) => (current + 1) % heroSlides.length), 6500);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -143,21 +132,7 @@ export function HomePage() {
     {notice && <button className={styles.toast} onClick={() => setNotice('')} aria-live="polite">{notice}<span>×</span></button>}
 
     <main>
-      <section className={`${styles.shell} ${styles.hero}`} aria-roledescription="carousel" aria-label="Fendora highlights">
-        <div className={styles.heroCopy}>
-          <p className={styles.eyebrow}>{heroSlides[slide].eyebrow}</p>
-          <h1>{heroSlides[slide].title}</h1>
-          <p>{heroSlides[slide].copy}</p>
-          <div className={styles.heroButtons}><Link href="/shop" className={styles.primaryButton}>Browse approved products</Link><a href="#how-it-works" className={styles.textButton}>How gifting works <Icon name="arrow-right" size={16}/></a></div>
-        </div>
-        <div className={styles.heroImage}>
-          <Image src="/images/home/hero-pottery.png" fill sizes="(max-width: 720px) 100vw, 50vw" alt="A curated handmade pottery collection" priority style={{ objectPosition: heroSlides[slide].position }} />
-          <div className={styles.heroBadge}><small>THIS WEEK’S EDIT</small><strong>{slide === 0 ? 'Made with care' : slide === 1 ? 'Gift beautifully' : 'Shop local'}</strong></div>
-          <button className={`${styles.arrow} ${styles.previous}`} aria-label="Previous slide" onClick={() => setSlide((slide + 2) % 3)}><Icon name="chevron-left" size={24}/></button>
-          <button className={`${styles.arrow} ${styles.next}`} aria-label="Next slide" onClick={() => setSlide((slide + 1) % 3)}><Icon name="chevron-right" size={24}/></button>
-        </div>
-        <div className={styles.dots}>{heroSlides.map((_, index) => <button key={index} className={index === slide ? styles.activeDot : ''} aria-label={`Go to slide ${index + 1}`} onClick={() => setSlide(index)} />)}</div>
-      </section>
+      <HeroShowcase />
 
       <section className={`${styles.shell} ${styles.section}`} id="categories">
         <div className={styles.sectionHead}><div><p className={styles.kicker}>SHOP YOUR WAY</p><h2>Browse popular categories</h2></div><Link href="/shop">View all <span>→</span></Link></div>

@@ -6,6 +6,15 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": false,
   "preview_urls": true,
+  // Production: the official domain is served by this Worker as Cloudflare
+  // Custom Domains (edge certificates are issued automatically).  www and the
+  // legacy Netlify host 308-redirect to the apex in src/middleware.ts.
+  // APP_ORIGIN is the encrypted secret https://fendoraworld.com.  The
+  // Access-protected *.workers.dev preview remains for private pilot use.
+  "routes": [
+    { "pattern": "fendoraworld.com", "custom_domain": true },
+    { "pattern": "www.fendoraworld.com", "custom_domain": true }
+  ],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
@@ -18,7 +27,7 @@
   ],
   "vars": {
     "DATABASE_PROVIDER": "cloudflare_hyperdrive",
-    "PUBLIC_CHECKOUT_ENABLED": "false",
+    "PUBLIC_CHECKOUT_ENABLED": "true",
     "ALLOW_SANDBOX_PAYMENTS": "false",
     "RESERVATION_MINUTES": "60",
     "VENDOR_RESPONSE_MINUTES": "60"
@@ -31,6 +40,10 @@
   ],
   "images": {
     "binding": "IMAGES"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
   },
   "triggers": {
     "crons": ["*/5 * * * *"]

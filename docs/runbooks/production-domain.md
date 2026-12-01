@@ -1,6 +1,6 @@
 # Production domain preparation — https://fendoraworld.com
 
-Status: **code prepared; no production Worker, route or secret created.**
+Status (30 Nov 2026): **live.** See `docs/releases/production-launch-2026-11-30.md` for what changed, verification and rollback. Decision: the existing Worker `fendora-pilot` serves production through Custom Domains, so every existing encrypted secret and the Hyperdrive binding are reused without copying secret values. Its `APP_ORIGIN` secret becomes `https://fendoraworld.com`. The Access-protected workers.dev preview stays private; login there no longer works once `APP_ORIGIN` is the apex, which is intended. The separate-Worker design below is kept as the longer-term option.
 Canonical origin is the apex `https://fendoraworld.com`; `www` and the legacy
 Netlify host 308-redirect to it (`apps/web/src/lib/official-origin.ts`, tests in
 `apps/web/test/domain-cutover.test.ts`).
