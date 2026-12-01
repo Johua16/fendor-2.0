@@ -92,3 +92,19 @@ test('private review mode simulates payment without bank instructions or real re
   assert.equal((await f.db.query("SELECT * FROM order_events WHERE event_type='test_payment_simulated'")).rows.length,1);
  } finally {await f.db.close();}
 });
+test('admin can reject a mistaken manual receipt and re-quote an accepted order',async()=>{
+ const f=await ready();const {pay,id,admin,customer}=f;
+ try {
+  const q=await pay.change(admin.secret,id,{...quote,version:1},'quote');
+  await pay.change(customer.secret,id,{version:2,quoteId:q.quoteId,totalKobo:13000},'accept-quote');
+  const receipt=await pay.change(admin.secret,id,{version:3,bankReference:'TYPO-1',receivedKobo:300,receiptNote:'Typed in error by operator'},'record-payment');
+  await assert.rejects(pay.change(admin.secret,id,{...quote,deliveryKobo:100,version:4},'quote'),{code:'PAYMENT_REVIEW_REQUIRED'});
+  await assert.rejects(pay.change(customer.secret,id,{version:4,paymentId:receipt.paymentId,reviewNote:'not mine'},'reject-payment'),{code:'FORBIDDEN'});
+  await assert.rejects(pay.change(admin.secret,id,{version:4,paymentId:receipt.paymentId,reviewNote:'x'},'reject-payment'));
+  const rejected=await pay.change(admin.secret,id,{version:4,paymentId:receipt.paymentId,reviewNote:'Operator typed this receipt by mistake'},'reject-payment');assert.equal(rejected.version,5);
+  await assert.rejects(pay.change(admin.secret,id,{version:5,paymentId:receipt.paymentId,reviewNote:'Second rejection attempt'},'reject-payment'),{code:'PAYMENT_NOT_REJECTABLE'});
+  const summary=await pay.summary(customer.secret,id);assert.equal(summary.fundsRecorded,false);
+  const again=await pay.change(admin.secret,id,{...quote,packagingKobo:0,deliveryKobo:100,version:5},'quote');assert.equal(again.totalKobo,10100);
+  const adminView=await pay.summary(admin.secret,id,true) as {payments?:{status:string}[]};assert.equal(adminView.payments?.[0]?.status,'discrepancy');
+ } finally { await f.db.close(); }
+});

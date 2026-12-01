@@ -28,11 +28,11 @@ export async function orderResponse(req:Request,path:string[],db:Database,secret
       const input=await body(req);if(Object.keys(input).some(k=>!['version','packagingId'].includes(k)))fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
       return Response.json(await payments.change(secret,rest[0],input,'auto-quote'),{headers});
     }
-    if(rest.length===2 && (scope==='admin'?['quote','record-payment','verify-payment','simulate-payment'].includes(paymentAction):scope==='customer'&&paymentAction==='accept-quote')) {
+    if(rest.length===2 && (scope==='admin'?['quote','record-payment','reject-payment','verify-payment','simulate-payment'].includes(paymentAction):scope==='customer'&&paymentAction==='accept-quote')) {
       const input=await body(req);
-      const allowed:Record<string,string[]>={quote:['version','packagingKobo','deliveryKobo','fulfilmentChecked','fulfilmentPlan'],'record-payment':['version','bankReference','receivedKobo','receiptNote'],'verify-payment':['version','paymentId','bankReceiptChecked'],'simulate-payment':['version','reviewModeAcknowledged'],'accept-quote':['version','quoteId','totalKobo']};
+      const allowed:Record<string,string[]>={quote:['version','packagingKobo','deliveryKobo','fulfilmentChecked','fulfilmentPlan'],'record-payment':['version','bankReference','receivedKobo','receiptNote'],'verify-payment':['version','paymentId','bankReceiptChecked'],'reject-payment':['version','paymentId','reviewNote'],'simulate-payment':['version','reviewModeAcknowledged'],'accept-quote':['version','quoteId','totalKobo']};
       if(Object.keys(input).some(k=>!allowed[paymentAction].includes(k))) fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
-      return Response.json(await payments.change(secret,rest[0],input,paymentAction as 'quote'|'record-payment'|'verify-payment'|'simulate-payment'|'accept-quote'),{headers});
+      return Response.json(await payments.change(secret,rest[0],input,paymentAction as 'quote'|'record-payment'|'reject-payment'|'verify-payment'|'simulate-payment'|'accept-quote'),{headers});
     }
     const create=scope==='customer' && rest.length===0;
     const action=rest[1];
