@@ -42,7 +42,7 @@ function catalogueProduct(product: CatalogueProduct): DisplayProduct {
 }
 
 export function ProductArt({ type, tint }: { type: string; tint: string }) {
-  return <div className={`${styles.productArt} ${styles[type]}`} style={{ backgroundColor: tint }} aria-hidden="true"><span /></div>;
+  return <div className={`${styles.productArt} ${styles[type]}`} style={{ backgroundColor: /^#[0-9a-f]{6}$/i.test(tint) ? `var(--c-${tint.slice(1).toLowerCase()}, ${tint})` : tint }} aria-hidden="true"><span /></div>;
 }
 
 export function productHref(product: DisplayProduct) {
