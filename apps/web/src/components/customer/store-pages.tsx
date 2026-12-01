@@ -4,7 +4,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
-import { CatalogueProduct, getStore, listStores, MarketplaceApiError, PublicStore } from '../../lib/client/marketplace';
+import { CSSProperties } from 'react';
+import { CatalogueProduct, getStore, listStores, MarketplaceApiError, PublicStore, StoreProduct } from '../../lib/client/marketplace';
 import { addCartItem, cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
 import { storeHref } from '../../lib/store-slug';
@@ -66,19 +67,33 @@ function bannerFor(slug: string) {
   const [a, b, c] = banners[h % banners.length];
   return { background: `radial-gradient(circle at 85% 20%, ${c}66 0, transparent 38%), radial-gradient(circle at 10% 110%, ${c}40 0, transparent 45%), linear-gradient(120deg, ${a}, ${b})` };
 }
+// Vendor-picked store colour (any #rrggbb). Text on it is black or white, whichever reads better.
+// No colour set keeps Fendora's palette from the CSS defaults.
+export function accentStyle(accent?: string | null): CSSProperties | undefined {
+  if (!accent || !/^#[0-9a-f]{6}$/i.test(accent)) return undefined;
+  const [r, g, b] = [1, 3, 5].map((i) => { const c = parseInt(accent.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return { '--accent': accent, '--accent-ink': (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? '#19120f' : '#ffffff' } as CSSProperties;
+}
 const label = (category: string) => category === 'other' ? 'Other gifts' : category.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const naira = (kobo: number) => `₦${Math.round(kobo / 100).toLocaleString('en-NG')}`;
 
-function StoreProductCard({ product, onAdd }: { product: CatalogueProduct; onAdd: () => void }) {
+export function SalePrice({ priceKobo, compareAtKobo, className }: { priceKobo: number; compareAtKobo?: number | null; className?: string }) {
+  const off = compareAtKobo && compareAtKobo > priceKobo ? Math.round((1 - priceKobo / compareAtKobo) * 100) : 0;
+  return <p className={className ?? styles.cardPrice}>{naira(priceKobo)}{off > 0 && <><s aria-label={`was ${naira(compareAtKobo!)}`}>{naira(compareAtKobo!)}</s><span className={styles.saving}>-{off}%</span></>}</p>;
+}
+
+function StoreProductCard({ product, onAdd }: { product: StoreProduct; onAdd: () => void }) {
   const visual = categoryArt[product.category] ?? categoryArt.other;
   return <article className={styles.card}>
     <Link href={`/product/${product.id}`} className={styles.cardMedia} aria-label={product.title}>
       {product.imagePath ? <Image src={product.imagePath} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /> : <ProductArt type={visual.art} tint={visual.tint} />}
       <span className={styles.cardTag}>{label(product.category)}</span>
+      {product.badge && <span className={styles.badge}>{product.badge === 'bestseller' ? <><Icon name="sparkles" size={12} /> Bestseller</> : 'New'}</span>}
     </Link>
     <div className={styles.cardBody}>
       <h3><Link href={`/product/${product.id}`}>{product.title}</Link></h3>
-      <p className={styles.cardPrice}>{naira(product.priceKobo)}</p>
+      <SalePrice priceKobo={product.priceKobo} compareAtKobo={product.compareAtKobo} />
       <p className={styles.cardNote}><Icon name="check-circle" size={13} /> Stock confirmed before you pay</p>
       <div className={styles.cardActions}>
         <button type="button" onClick={onAdd}><Icon name="shopping-cart" size={15} /> Add to cart</button>
@@ -91,7 +106,7 @@ function StoreProductCard({ product, onAdd }: { product: CatalogueProduct; onAdd
 export function VendorStorePage({ slug }: { slug: string }) {
   const router = useRouter();
   const [store, setStore] = useState<PublicStore | null>(null);
-  const [products, setProducts] = useState<CatalogueProduct[]>([]);
+  const [products, setProducts] = useState<StoreProduct[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
   const [error, setError] = useState('');
@@ -157,17 +172,24 @@ export function VendorStorePage({ slug }: { slug: string }) {
         : store && <>
           <nav className={styles.crumbs} aria-label="Breadcrumb"><Link href="/">Home</Link><span>/</span><Link href="/stores">Vendor stores</Link><span>/</span><b>{store.name}</b></nav>
 
-          <header className={styles.profile}>
-            <div className={styles.banner} style={bannerFor(store.slug)} aria-hidden="true" />
+          <header className={styles.profile} style={accentStyle(store.accent)}>
+            <div className={`${styles.banner} ${store.headline || store.bannerPath ? styles.hero : ''}`} style={store.bannerPath ? undefined : bannerFor(store.slug)}>
+              {store.bannerPath && <Image src={store.bannerPath} fill priority sizes="(max-width: 1240px) 100vw, 1200px" alt="" className={styles.bannerImage} unoptimized />}
+              {(store.headline || store.tagline) && <div className={styles.heroText}>
+                {store.headline && <h2>{store.headline}</h2>}
+                {store.tagline && <p>{store.tagline}</p>}
+                <a className={styles.heroButton} href="#products">Shop now <Icon name="arrow-right" size={15} /></a>
+              </div>}
+            </div>
             <div className={styles.identity}>
-              <span className={styles.logo} aria-hidden="true">{initials(store.name)}</span>
+              <span className={styles.logo} aria-hidden="true">{store.logoPath ? <Image src={store.logoPath} fill sizes="112px" alt="" unoptimized /> : initials(store.name)}</span>
               <div className={styles.titleBlock}>
-                <h1>{store.name}</h1>
-                <p className={styles.verified}><Icon name="shield-check" size={15} /> Verified by Fendora{since(store) && <span> · since {since(store)}</span>}</p>
+                <h1>{store.name} <Icon name="shield-check" size={22} /></h1>
+                <p className={styles.verified}>Verified by Fendora{since(store) && <span> · since {since(store)}</span>}</p>
               </div>
               <div className={styles.profileActions}>
                 <button type="button" className={styles.primaryAction} onClick={share}><Icon name="arrow-right" size={15} /> Share store</button>
-                <a className={styles.secondaryAction} href="#products">Shop now</a>
+                {!(store.headline || store.tagline) && <a className={styles.secondaryAction} href="#products">Shop now</a>}
               </div>
             </div>
             <dl className={styles.stats}>
@@ -185,7 +207,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
             <li><Icon name="truck" size={20} /><b>Delivered by Fendora</b><span>We collect, deliver and keep you updated.</span></li>
           </ul>
 
-          <section id="products" className={styles.products} aria-labelledby="store-products">
+          <section id="products" className={styles.products} style={accentStyle(store.accent)} aria-labelledby="store-products">
             <div className={styles.productsHead}>
               <div><p className={home.kicker}>THE COLLECTION</p><h2 id="store-products">Shop {store.name}</h2></div>
               <div className={styles.tools}>
@@ -199,7 +221,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
             </div>}
             {visible.length ? <div className={styles.grid}>{visible.map((product) => <StoreProductCard key={product.id} product={product} onAdd={() => addToCart(product)} />)}</div>
               : products.length ? <StatePanel title="Nothing matches that search" text="Try another word or category." action={<button className={styles.button} onClick={() => { setQuery(''); setCategory(''); }}>Show everything</button>} />
-              : <StatePanel title={`${store.name} is stocking up`} text="New listings appear here as soon as Fendora approves them. Browse the marketplace in the meantime." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />}
+              : <StatePanel title={`${store.name} is stocking up`} text="New listings appear here as soon as the vendor publishes them. Browse the marketplace in the meantime." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />}
             {cursor && <button className={styles.more} disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading…' : 'Show more products'}</button>}
           </section>
 
@@ -238,10 +260,10 @@ export function StoreDirectoryPage() {
         : !stores ? <div className={styles.skeleton} aria-live="polite" aria-label="Loading vendor stores"><i /><i /><i /></div>
         : !stores.length ? <StatePanel title="Vendor stores are being prepared" text="Approved vendors appear here once they have a live product." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />
         : !shown.length ? <StatePanel title="No vendor by that name" text="Check the spelling or browse all stores." action={<button className={styles.button} onClick={() => setQuery('')}>Show all stores</button>} />
-        : <div className={styles.directory}>{shown.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard}>
-            <span className={styles.storeBanner} style={bannerFor(store.slug)} aria-hidden="true" />
-            <span className={styles.storeLogo} aria-hidden="true">{initials(store.name)}</span>
-            <div><h2>{store.name}</h2><p><Icon name="shield-check" size={13} /> Verified{since(store) ? ` since ${since(store)}` : ''}</p></div>
+        : <div className={styles.directory}>{shown.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard} style={accentStyle(store.accent)}>
+            <span className={styles.storeBanner} style={store.bannerPath ? undefined : bannerFor(store.slug)} aria-hidden="true">{store.bannerPath && <Image src={store.bannerPath} fill sizes="(max-width: 760px) 100vw, 400px" alt="" unoptimized />}</span>
+            <span className={styles.storeLogo} aria-hidden="true">{store.logoPath ? <Image src={store.logoPath} fill sizes="64px" alt="" unoptimized /> : initials(store.name)}</span>
+            <div><h2>{store.name}</h2>{store.tagline && <p className={styles.storeTagline}>{store.tagline}</p>}<p><Icon name="shield-check" size={13} /> Verified{since(store) ? ` since ${since(store)}` : ''}</p></div>
             <footer><span>{store.productCount} live product{store.productCount === 1 ? '' : 's'}</span><b>Visit store <Icon name="arrow-right" size={14}/></b></footer>
           </Link>)}</div>}
     </div>

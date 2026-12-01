@@ -7,11 +7,15 @@ export type CatalogueProduct = {
   imagePath: string | null;
   variantId: string;
   priceKobo: number;
+  /** Optional crossed-out "was" price; only set when higher than priceKobo. */
+  compareAtKobo?: number | null;
   currency: 'NGN';
   availability: 'confirmation_required';
   vendor: { name: string; storeSlug: string };
 };
-export type PublicStore = { name: string; slug: string; verifiedSince: string | null };
+export type PublicStore = { name: string; slug: string; verifiedSince: string | null; headline?: string; tagline?: string; accent?: string | null; logoPath?: string | null; bannerPath?: string | null };
+export type StoreProduct = CatalogueProduct & { badge?: 'bestseller' | 'new' | null };
+export type StoreBranding = { headline: string; tagline: string; accent: string | null; logoPath: string | null; bannerPath: string | null; version: number };
 export type VendorProduct=CatalogueProduct&{status:'draft'|'under_review'|'approved'|'paused'|'rejected';version:number;reviewNote:string|null;sku:string;stockQuantity:number;reservedQuantity:number};
 
 export type OrderRequest = {
@@ -95,7 +99,7 @@ export async function listProducts(filters: { q?: string; category?: string; lim
 export async function getStore(slug: string, after?: string, signal?: AbortSignal) {
   const params = new URLSearchParams({ limit: '50' });
   if (after) params.set('after', after);
-  return requestJson<{ store: PublicStore; products: CatalogueProduct[]; nextCursor: string | null }>(`/api/stores/${encodeURIComponent(slug)}?${params}`, { signal });
+  return requestJson<{ store: PublicStore; products: StoreProduct[]; nextCursor: string | null }>(`/api/stores/${encodeURIComponent(slug)}?${params}`, { signal });
 }
 
 export async function listStores(signal?: AbortSignal) {
@@ -106,8 +110,8 @@ export async function getProduct(id: string, signal?: AbortSignal) {
   return requestJson<{ product: CatalogueProduct }>(`/api/products/${encodeURIComponent(id)}`, { signal });
 }
 export async function listVendorProducts(signal?:AbortSignal){return requestJson<{products:VendorProduct[];nextCursor:string|null}>('/api/vendor/products?limit=50',{signal});}
-export async function createVendorProduct(input:{title:string;description:string;category:string;imagePath:string|null;sku:string;priceKobo:number;stockQuantity:number}){return requestJson<{product:VendorProduct}>('/api/vendor/products',{method:'POST',body:JSON.stringify(input)});}
-export async function editVendorProduct(id:string,input:{version:number;title:string;description:string;category:string;imagePath:string|null;sku:string;priceKobo:number;stockQuantity:number}){return requestJson<{product:VendorProduct}>(`/api/vendor/products/${encodeURIComponent(id)}/edit`,{method:'POST',body:JSON.stringify(input)});}
+export async function createVendorProduct(input:{title:string;description:string;category:string;imagePath:string|null;sku:string;priceKobo:number;compareAtKobo?:number|null;stockQuantity:number}){return requestJson<{product:VendorProduct}>('/api/vendor/products',{method:'POST',body:JSON.stringify(input)});}
+export async function editVendorProduct(id:string,input:{version:number;title:string;description:string;category:string;imagePath:string|null;sku:string;priceKobo:number;compareAtKobo?:number|null;stockQuantity:number}){return requestJson<{product:VendorProduct}>(`/api/vendor/products/${encodeURIComponent(id)}/edit`,{method:'POST',body:JSON.stringify(input)});}
 export async function submitVendorProduct(id:string,version:number){return requestJson<{product:VendorProduct}>(`/api/vendor/products/${encodeURIComponent(id)}/submit`,{method:'POST',body:JSON.stringify({version})});}
 export async function pauseVendorProduct(id:string,version:number){return requestJson<{product:VendorProduct}>(`/api/vendor/products/${encodeURIComponent(id)}/pause`,{method:'POST',body:JSON.stringify({version})});}
 export async function listVendorOrders(signal?:AbortSignal){return requestJson<{orders:OrderRequest[];nextCursor:string|null}>('/api/vendor/orders?limit=50',{signal});}
@@ -171,3 +175,5 @@ export async function saveDeliveryDetails(id: string, input: { version: number; 
 export async function getOrderHistory(id: string, signal?: AbortSignal) {
   return requestJson<{ events: OrderHistoryEvent[] }>(`/api/orders/${encodeURIComponent(id)}/history`, { signal });
 }
+export async function getStoreBranding(){return requestJson<StoreBranding>('/api/vendor/store');}
+export async function saveStoreBranding(input:Omit<StoreBranding,'version'>&{version:number}){return requestJson<StoreBranding>('/api/vendor/store',{method:'POST',body:JSON.stringify(input)});}

@@ -34,7 +34,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     setProductError('');
     getProduct(slug, controller.signal).then(({ product: result }) => {
       const visual = result.category === 'fashion' ? { art: 'fashion', tint: '#d8ded8' } : result.category === 'home' ? { art: 'tea', tint: '#ead9cc' } : { art: 'bag', tint: '#ead8c6' };
-      setProduct({ id: result.id, variantId: result.variantId, name: result.title, description: result.description, category: result.category, vendor: result.vendor?.name ?? 'Approved Fendora vendor', storeSlug: result.vendor?.storeSlug, price: `₦${Math.round(result.priceKobo / 100).toLocaleString('en-NG')}`, imagePath: result.imagePath, ...visual });
+      setProduct({ id: result.id, variantId: result.variantId, name: result.title, description: result.description, category: result.category, vendor: result.vendor?.name ?? 'Approved Fendora vendor', storeSlug: result.vendor?.storeSlug, price: `₦${Math.round(result.priceKobo / 100).toLocaleString('en-NG')}`, old: result.compareAtKobo && result.compareAtKobo > result.priceKobo ? `₦${Math.round(result.compareAtKobo / 100).toLocaleString('en-NG')}` : undefined, imagePath: result.imagePath, ...visual });
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setProductError(error instanceof Error ? error.message : 'Fendora could not load this product.');
     });

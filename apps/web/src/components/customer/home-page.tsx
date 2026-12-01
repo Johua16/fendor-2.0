@@ -48,7 +48,7 @@ const categoryArt: Record<string, Pick<DisplayProduct, 'art' | 'tint'>> = {
 };
 
 function catalogueProduct(product: CatalogueProduct): DisplayProduct {
-  return { id: product.id, variantId: product.variantId, name: product.title, vendor: product.vendor?.name ?? 'Approved Fendora vendor', storeSlug: product.vendor?.storeSlug, price: `₦${Math.round(product.priceKobo / 100).toLocaleString('en-NG')}`, imagePath: product.imagePath, description: product.description, category: product.category, ...(categoryArt[product.category] ?? categoryArt.other) };
+  return { id: product.id, variantId: product.variantId, name: product.title, vendor: product.vendor?.name ?? 'Approved Fendora vendor', storeSlug: product.vendor?.storeSlug, price: `₦${Math.round(product.priceKobo / 100).toLocaleString('en-NG')}`, old: product.compareAtKobo && product.compareAtKobo > product.priceKobo ? `₦${Math.round(product.compareAtKobo / 100).toLocaleString('en-NG')}` : undefined, imagePath: product.imagePath, description: product.description, category: product.category, ...(categoryArt[product.category] ?? categoryArt.other) };
 }
 
 export function ProductArt({ type, tint }: { type: string; tint: string }) {

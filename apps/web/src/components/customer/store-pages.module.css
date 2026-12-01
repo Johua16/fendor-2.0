@@ -111,3 +111,27 @@
 .directory{grid-template-columns:1fr}
 .skeleton{grid-template-columns:1fr 1fr}
 }
+
+/* Vendor branding (Customise your store, 2026-12-01). Stores use Fendora's own colours. */
+.profile,.products,.storeCard{--accent:var(--c-fd7a49);--accent-ink:var(--c-19120f)}
+.hero{height:280px}
+.bannerImage{object-fit:cover}
+.hero::before{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(90deg,rgb(15 10 8 / 78%) 0,rgb(15 10 8 / 45%) 45%,transparent 80%)}
+.heroText{position:absolute;z-index:2;left:28px;top:50%;transform:translateY(-62%);max-width:min(560px,70%);color:rgb(255 255 255)}
+.heroText h2{font-size:40px;line-height:1.05;letter-spacing:-.04em;margin:0 0 10px;overflow-wrap:anywhere;text-wrap:balance}
+.heroText p{margin:0 0 16px;font-size:16px;line-height:1.45;color:rgb(255 255 255 / 86%);overflow-wrap:anywhere}
+.heroButton{display:inline-flex;align-items:center;gap:7px;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:11px 20px;font-weight:800;text-decoration:none}
+.heroButton:hover{filter:brightness(1.08)}
+.logo{position:relative;overflow:hidden}.logo img{object-fit:cover}
+.titleBlock h1 svg{color:var(--accent);vertical-align:-2px}
+.profile .primaryAction{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.profile .primaryAction:hover{background:var(--accent);filter:brightness(1.08)}
+.products .chips button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.products .chips button[aria-pressed="true"] small{color:inherit;opacity:.8}
+.products .cardActions button{background:var(--accent);color:var(--accent-ink)}.products .cardActions button:hover{background:var(--accent);filter:brightness(1.08)}
+.badge{position:absolute;right:10px;top:10px;display:inline-flex;align-items:center;gap:4px;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800}
+.cardPrice s{font-size:13px;font-weight:600;color:var(--c-807571);margin-left:8px;letter-spacing:0}
+.saving{display:inline-block;margin-left:6px;font-size:11px;font-weight:800;color:var(--c-1f7a4d);background:color-mix(in srgb,var(--c-1f7a4d) 12%,transparent);border-radius:999px;padding:2px 6px;vertical-align:3px;letter-spacing:0}
+.storeBanner{position:relative;overflow:hidden}.storeBanner img{object-fit:cover}
+.storeLogo{overflow:hidden}.storeLogo img{object-fit:cover}
+.storeCard .storeTagline{color:var(--c-6f6460);font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.storeCard footer b{color:var(--accent)}
+@media(max-width:760px){.hero{height:240px}.hero::before{background:linear-gradient(180deg,rgb(15 10 8 / 72%) 0,rgb(15 10 8 / 50%) 60%,rgb(15 10 8 / 20%))}.badge~.cardTag,.cardTag:has(~.badge){display:none}.heroText{left:16px;right:16px;max-width:none;transform:translateY(-70%)}.heroText h2{font-size:26px}.heroText p{font-size:14px;margin-bottom:12px}.heroButton{padding:9px 16px;font-size:14px}}
