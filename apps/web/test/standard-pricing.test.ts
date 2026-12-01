@@ -22,3 +22,15 @@ test('customer checkout calculates stored prices without admin quote and freezes
   assert.equal(accepted.state,'awaiting_payment');assert.equal(accepted.orderConfirmed,false);
  }finally{await f.db.close();}
 });
+test('admins can add packaging options; others cannot',async()=>{
+ const {handleIdentity}=await import('../src/lib/server/http-identity.ts');
+ const f=await fixture();const origin='http://localhost:3000',settings={origin,outboxKey:'ab'.repeat(32),secure:false};
+ const post=(secret:string,body:unknown)=>handleIdentity(new Request(`${origin}/api/admin/packaging-options`,{method:'POST',headers:{origin,'content-type':'application/json',cookie:`fendor_session=${secret}`},body:JSON.stringify(body)}),['admin','packaging-options'],{db:f.db,settings});
+ try{
+  assert.equal((await post(f.customer.secret,{name:'Gift wrap',priceKobo:200000})).status,403);
+  const created=await post(f.admin.secret,{name:'  Premium  gift box ',priceKobo:500000});assert.equal(created.status,201);assert.equal((await created.json() as {id:string}).id,'premium-gift-box');
+  assert.equal((await post(f.admin.secret,{name:'Premium gift box',priceKobo:1})).status,409);
+  assert.equal((await post(f.admin.secret,{name:'Bad',priceKobo:-1})).status,400);
+  const rows=(await f.db.query<{name:string;price_kobo:string}>('SELECT name,price_kobo::text FROM packaging_options')).rows;assert.deepEqual(rows,[{name:'Premium gift box',price_kobo:'500000'}]);
+ }finally{await f.db.close();}
+});

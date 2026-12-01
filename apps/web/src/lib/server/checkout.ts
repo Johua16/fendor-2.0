@@ -43,18 +43,18 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
     const ledger=await balances(tx,id);
     const receipt=(await tx.query<{id:string;received_kobo:string;provider:string|null;verified_at:Date|null}>("SELECT id,received_kobo,provider,verified_at FROM payment_records WHERE order_id=$1 AND status='verified' ORDER BY verified_at DESC NULLS LAST,id DESC LIMIT 1",[id])).rows[0]??null;
     const refundRows=admin?(await tx.query('SELECT r.id,r.payment_id,r.bank_reference,r.amount_kobo,r.note,r.created_at FROM payment_refunds r JOIN payment_records p ON p.id=r.payment_id WHERE p.order_id=$1 ORDER BY r.created_at,r.id',[id])).rows:undefined;
-    const recorded=(await tx.query('SELECT id FROM payment_records WHERE order_id=$1 LIMIT 1',[id])).rows.length>0;
+    const recorded=(await tx.query('SELECT id FROM payment_records WHERE order_id=$1 AND status<>$$discrepancy$$ LIMIT 1',[id])).rows.length>0;
     const latestPayment=attempts[0]?{provider:attempts[0].provider,status:attempts[0].status,updatedAt:attempts[0].updated_at}:null;
     return {orderId:id,version:row.version,state:row.state,quote,acceptedQuoteId:row.accepted_quote_id,orderConfirmed:row.payment_verified,financialHold:row.financial_hold,reservationExpiresAt:row.reservation_expires_at,reservationActive:row.stock_held && !!row.reservation_expires_at && new Date(row.reservation_expires_at).getTime()>now(),fundsRecorded:recorded,netReceivedKobo:ledger.net.toString(),refundedKobo:ledger.rows.reduce((sum,p)=>sum+BigInt(p.refunded_kobo),0n).toString(),reviewMode,latestPayment,receipt,...(!admin&&row.accepted_quote_id&&!reviewMode?{paymentInstructions:paymentInstructions()}:{}),...(admin?{payments,paymentAttempts:attempts,refunds:refundRows}:{})};
    });
   },
-  async change(secret:string|undefined,id:string,input:Record<string,unknown>,action:'quote'|'auto-quote'|'accept-quote'|'record-payment'|'verify-payment'|'simulate-payment') {
+  async change(secret:string|undefined,id:string,input:Record<string,unknown>,action:'quote'|'auto-quote'|'accept-quote'|'record-payment'|'reject-payment'|'verify-payment'|'simulate-payment') {
    uuid(id);const version=amount(input.version),customer=action==='accept-quote'||action==='auto-quote';
    return db.transaction(async tx=>{
     const by=await actor(tx,secret,customer?'customer':'admin'),initial=await load(tx,id);authorise(initial,by,customer);
     if(action==='simulate-payment' && (!reviewMode || input.reviewModeAcknowledged!==true)) fail(403,'REVIEW_MODE_REQUIRED','Test payment simulation is disabled.');
     // Match catalogue/reservation lock order: vendor approval, product, stock, order.
-    if(action!=='record-payment') {
+    if(action!=='record-payment'&&action!=='reject-payment') {
      const vendor=(await tx.query<{status:string}>('SELECT status FROM vendor_applications WHERE user_id=$1 FOR SHARE',[initial.vendor_id])).rows[0];
      if(vendor?.status!=='approved') fail(409,'VENDOR_UNAVAILABLE','Fendor must resolve vendor availability.');
      const product=(await tx.query<{status:string;version:number}>('SELECT p.status,p.version FROM products p JOIN product_variants v ON v.product_id=p.id WHERE v.id=$1 FOR SHARE OF p',[initial.product_variant_id])).rows[0];
@@ -68,7 +68,7 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
      if(row.payment_verified) return {orderId:id,state:row.state,version:row.version,orderConfirmed:true,reviewMode:true};
      active(row);
      if(!row.quote_id||row.quote_id!==row.accepted_quote_id||row.state!=='awaiting_payment'||!row.accepted_total_kobo) fail(409,'QUOTE_CHANGED','Customer must accept the current quote.');
-     if((await tx.query('SELECT id FROM payment_records WHERE order_id=$1',[id])).rows.length) fail(409,'PAYMENT_REVIEW_REQUIRED','Resolve recorded funds before simulating payment.');
+     if((await tx.query('SELECT id FROM payment_records WHERE order_id=$1 AND status<>$$discrepancy$$',[id])).rows.length) fail(409,'PAYMENT_REVIEW_REQUIRED','Resolve recorded funds before simulating payment.');
      const allocated=(await tx.query('UPDATE product_variants SET stock_quantity=stock_quantity-$2,reserved_quantity=reserved_quantity-$2 WHERE id=$1 AND reserved_quantity>=$2 AND stock_quantity>=$2 RETURNING id',[row.product_variant_id,row.quantity])).rows;
      if(!allocated.length) fail(409,'STOCK_REVIEW_REQUIRED','Resolve the stock discrepancy before confirming.');
      const paymentId=randomUUID(),reference=`TEST-${id.slice(0,8).toUpperCase()}-${version}`;
@@ -88,6 +88,18 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
      await tx.query('UPDATE order_requests SET version=version+1 WHERE id=$1',[id]);await audit(tx,row,by,row.state,'funds_recorded');
      return {paymentId,orderId:id,version:row.version+1};
     }
+    if(action==='reject-payment') {
+     // Admin correction for a manual bank receipt typed in error: kept for audit as 'discrepancy', ignored by every payment check.
+     const note=text(input.reviewNote,'review note',5,1000);
+     if(row.version!==version) fail(409,'STALE_VERSION','Reload the current order.');
+     const payment=(await tx.query<{id:string;status:string;provider:string|null}>('SELECT id,status,provider FROM payment_records WHERE id=$1 AND order_id=$2 FOR UPDATE',[uuid(input.paymentId),id])).rows[0];
+     if(!payment) fail(404,'NOT_FOUND','Receipt not found on this order.');
+     if(payment.status!=='under_review'||payment.provider) fail(409,'PAYMENT_NOT_REJECTABLE','Only an unverified manual bank receipt can be rejected.');
+     if((await tx.query('SELECT 1 FROM payment_refunds WHERE payment_id=$1 UNION ALL SELECT 1 FROM payment_corrections WHERE payment_id=$1 LIMIT 1',[payment.id])).rows.length) fail(409,'PAYMENT_NOT_REJECTABLE','This receipt already has refunds or corrections.');
+     await tx.query("UPDATE payment_records SET status='discrepancy',receipt_note=receipt_note||$2 WHERE id=$1",[payment.id,` | Rejected: ${note}`]);
+     await tx.query('UPDATE order_requests SET version=version+1 WHERE id=$1',[id]);await audit(tx,row,by,row.state,'funds_rejected');
+     return {paymentId:payment.id,orderId:id,version:row.version+1};
+    }
     if(row.financial_hold || (await tx.query("SELECT id FROM order_remedies WHERE order_id=$1 AND status IN ('requested','approved','closed')",[id])).rows.length) fail(409,'FINANCIAL_REVIEW','Resolve financial/remedy review first.');
     if(action==='verify-payment' && row.payment_verified) {
      const payment=(await tx.query('SELECT id FROM payment_records WHERE id=$1 AND order_id=$2 AND status=$3',[uuid(input.paymentId),id,'verified'])).rows[0];
@@ -95,7 +107,7 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
     }
     if(row.version!==version) fail(409,'STALE_VERSION','Reload the current order.');
     active(row);
-    const receipts=(await tx.query<{id:string;received_kobo:string;status:string}>('SELECT id,received_kobo,status FROM payment_records WHERE order_id=$1 ORDER BY id',[id])).rows;
+    const receipts=(await tx.query<{id:string;received_kobo:string;status:string}>('SELECT id,received_kobo,status FROM payment_records WHERE order_id=$1 AND status<>$$discrepancy$$ ORDER BY id',[id])).rows;
     if(action!=='verify-payment' && receipts.length) fail(409,'PAYMENT_REVIEW_REQUIRED','Resolve recorded funds before changing this quote.');
     if(action==='auto-quote') {
      if((await tx.query("SELECT id FROM payment_attempts WHERE order_id=$1 AND status IN ('initializing','pending')",[id])).rows.length)fail(409,'PAYMENT_PENDING','Resolve the current payment attempt before changing the total.');

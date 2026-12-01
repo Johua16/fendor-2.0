@@ -8,7 +8,7 @@ All endpoints use the existing secure session cookie. Mutations require same-ori
 |---|---|---|---|
 | POST | `/api/uploads?purpose=product\|document\|proof` | signed in | Upload JPEG, PNG or WebP binary, maximum 5 MB and 20 megapixels. The server decodes and re-encodes WebP without metadata. Proof uploads require admin. |
 | GET | `/api/media/:uploadId` | authorised viewer | Read sanitised media. Product media becomes public only through an approved live product; documents and proofs remain private. |
-| GET/POST | `/api/vendor/profile` | vendor applicant | Read or save encrypted phone, backup phone, pickup address, approved document and a selling window no longer than seven days. Material changes return an approved application to review. |
+| GET/POST | `/api/vendor/profile` | vendor applicant | Read or save encrypted phone, backup phone, pickup address, approved document and a selling window no longer than 90 days. Material changes return an approved application to review. |
 | GET/POST | `/api/admin/uploads[/:id/review]` | admin | List pending uploads; approve or reject with `status` and `note`. Self-review is blocked. |
 
 ## Delivery and fulfilment
