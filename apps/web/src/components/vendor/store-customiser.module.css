@@ -28,7 +28,7 @@
 .auto p svg{flex:none;margin-top:3px;color:var(--c-bb4d28)}
 .save{align-self:flex-start;border:0;border-radius:10px;padding:13px 24px;font-weight:900;cursor:pointer;background:linear-gradient(135deg,var(--c-ed6e3e),var(--c-ff8d57));color:var(--c-ffffff)}
 .save:disabled{opacity:.6;cursor:wait}
-.preview{position:sticky;top:84px;background:var(--c-ffffff);border:1px solid var(--c-eae1dd);border-radius:18px;overflow:hidden;padding-bottom:16px}
+.preview{--accent:var(--c-fd7a49);--accent-ink:var(--c-19120f);position:sticky;top:84px;background:var(--c-ffffff);border:1px solid var(--c-eae1dd);border-radius:18px;overflow:hidden;padding-bottom:16px}
 .previewLabel{display:block;padding:10px 14px;font-size:10px;font-weight:900;letter-spacing:.12em;color:var(--c-81736d);border-bottom:1px solid var(--c-f0e8e4)}
 .pBanner{position:relative;height:170px;overflow:hidden}
 .pBanner img{object-fit:cover}

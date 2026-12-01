@@ -4,7 +4,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
-import { CSSProperties } from 'react';
 import { CatalogueProduct, getStore, listStores, MarketplaceApiError, PublicStore, StoreProduct } from '../../lib/client/marketplace';
 import { addCartItem, cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
@@ -67,16 +66,6 @@ function bannerFor(slug: string) {
   const [a, b, c] = banners[h % banners.length];
   return { background: `radial-gradient(circle at 85% 20%, ${c}66 0, transparent 38%), radial-gradient(circle at 10% 110%, ${c}40 0, transparent 45%), linear-gradient(120deg, ${a}, ${b})` };
 }
-// Vendor-chosen store colour. Each pairs a fill with a text colour that keeps buttons readable.
-export const storeAccents: Record<string, { name: string; fill: string; ink: string }> = {
-  fendora: { name: 'Fendora orange', fill: '#fd7a49', ink: '#19120f' },
-  plum: { name: 'Plum', fill: '#7c3aed', ink: '#ffffff' },
-  rose: { name: 'Rose', fill: '#c2255c', ink: '#ffffff' },
-  emerald: { name: 'Emerald', fill: '#0f7a55', ink: '#ffffff' },
-  ocean: { name: 'Ocean', fill: '#1d64a8', ink: '#ffffff' },
-  gold: { name: 'Gold', fill: '#f0b429', ink: '#19120f' },
-};
-export const accentStyle = (accent?: string | null) => { const a = storeAccents[accent ?? ''] ?? storeAccents.fendora; return { '--accent': a.fill, '--accent-ink': a.ink } as CSSProperties; };
 const label = (category: string) => category === 'other' ? 'Other gifts' : category.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const naira = (kobo: number) => `₦${Math.round(kobo / 100).toLocaleString('en-NG')}`;
 
@@ -174,7 +163,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
         : store && <>
           <nav className={styles.crumbs} aria-label="Breadcrumb"><Link href="/">Home</Link><span>/</span><Link href="/stores">Vendor stores</Link><span>/</span><b>{store.name}</b></nav>
 
-          <header className={styles.profile} style={accentStyle(store.accent)}>
+          <header className={styles.profile}>
             <div className={`${styles.banner} ${store.headline || store.bannerPath ? styles.hero : ''}`} style={store.bannerPath ? undefined : bannerFor(store.slug)}>
               {store.bannerPath && <Image src={store.bannerPath} fill priority sizes="(max-width: 1240px) 100vw, 1200px" alt="" className={styles.bannerImage} unoptimized />}
               {(store.headline || store.tagline) && <div className={styles.heroText}>
@@ -209,7 +198,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
             <li><Icon name="truck" size={20} /><b>Delivered by Fendora</b><span>We collect, deliver and keep you updated.</span></li>
           </ul>
 
-          <section id="products" className={styles.products} style={accentStyle(store.accent)} aria-labelledby="store-products">
+          <section id="products" className={styles.products} aria-labelledby="store-products">
             <div className={styles.productsHead}>
               <div><p className={home.kicker}>THE COLLECTION</p><h2 id="store-products">Shop {store.name}</h2></div>
               <div className={styles.tools}>
@@ -262,7 +251,7 @@ export function StoreDirectoryPage() {
         : !stores ? <div className={styles.skeleton} aria-live="polite" aria-label="Loading vendor stores"><i /><i /><i /></div>
         : !stores.length ? <StatePanel title="Vendor stores are being prepared" text="Approved vendors appear here once they have a live product." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />
         : !shown.length ? <StatePanel title="No vendor by that name" text="Check the spelling or browse all stores." action={<button className={styles.button} onClick={() => setQuery('')}>Show all stores</button>} />
-        : <div className={styles.directory}>{shown.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard} style={accentStyle(store.accent)}>
+        : <div className={styles.directory}>{shown.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard}>
             <span className={styles.storeBanner} style={store.bannerPath ? undefined : bannerFor(store.slug)} aria-hidden="true">{store.bannerPath && <Image src={store.bannerPath} fill sizes="(max-width: 760px) 100vw, 400px" alt="" unoptimized />}</span>
             <span className={styles.storeLogo} aria-hidden="true">{store.logoPath ? <Image src={store.logoPath} fill sizes="64px" alt="" unoptimized /> : initials(store.name)}</span>
             <div><h2>{store.name}</h2>{store.tagline && <p className={styles.storeTagline}>{store.tagline}</p>}<p><Icon name="shield-check" size={13} /> Verified{since(store) ? ` since ${since(store)}` : ''}</p></div>

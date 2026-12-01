@@ -39,7 +39,7 @@ test('public storefronts show approved vendors and their live products without p
     const vendor=await account(db,'vendor'),quiet=await account(db,'vendor','Quiet Shop');
     const slug=storeSlug('Mama’s Cakes & Gifts',vendor.id);
     const empty=await shops.detail(slug,new URLSearchParams());
-    assert.deepEqual(empty.store,{name:'Mama’s Cakes & Gifts',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'',tagline:'',accent:'fendora',logoPath:null,bannerPath:null});
+    assert.deepEqual(empty.store,{name:'Mama’s Cakes & Gifts',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'',tagline:'',logoPath:null,bannerPath:null});
     assert.equal(empty.products.length,0);
     assert.equal((await shops.detail(storeSlug('Quiet Shop',quiet.id),new URLSearchParams())).store.name,'Quiet Shop');
     assert.deepEqual((await shops.list()).stores,[],'directory lists only stores with live products');
@@ -54,7 +54,7 @@ test('public storefronts show approved vendors and their live products without p
     assert.deepEqual((await api.detail(product.id)).vendor,{name:'Mama’s Cakes & Gifts',storeSlug:slug});
     const serialised=JSON.stringify([page,await shops.list()]);
     for(const secret of [vendor.id,'Private Close','RC-SECRET-1','@example.com','stockQuantity','sku']) assert.equal(serialised.includes(secret),false,secret);
-    assert.deepEqual((await shops.list()).stores,[{name:'Mama’s Cakes & Gifts',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'',tagline:'',accent:'fendora',logoPath:null,bannerPath:null,productCount:1}]);
+    assert.deepEqual((await shops.list()).stores,[{name:'Mama’s Cakes & Gifts',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'',tagline:'',logoPath:null,bannerPath:null,productCount:1}]);
 
     // Renamed vendors keep working links; the page receives the canonical slug to redirect to.
     assert.equal((await shops.detail(`old-name-${slug.slice(-6)}`,new URLSearchParams())).store.slug,slug);
@@ -85,9 +85,8 @@ test('vendors brand their store; badges and sale prices come from real data',asy
     for(const [id,owner] of [[logo,vendor.id],[banner,vendor.id],[foreign,other.id]]) await db.query("INSERT INTO uploads(id,owner_id,purpose,payload,bytes,status) VALUES($1,$2,'product','fixture',1,'approved')",[id,owner]);
 
     await assert.rejects(branding.get(customer.secret),{code:'FORBIDDEN'});
-    assert.deepEqual(await branding.get(vendor.secret),{headline:'',tagline:'',accent:'fendora',logoPath:null,bannerPath:null,version:0});
-    const settings={version:0,headline:'Find your signature scent',tagline:'Premium perfumes, delivered by Fendora',accent:'plum',logoPath:`/api/media/${logo}`,bannerPath:`/api/media/${banner}`};
-    await assert.rejects(branding.save(vendor.secret,{...settings,accent:'#ff00ff'}),{code:'INVALID_INPUT'});
+    assert.deepEqual(await branding.get(vendor.secret),{headline:'',tagline:'',logoPath:null,bannerPath:null,version:0});
+    const settings={version:0,headline:'Find your signature scent',tagline:'Premium perfumes, delivered by Fendora',logoPath:`/api/media/${logo}`,bannerPath:`/api/media/${banner}`};
     await assert.rejects(branding.save(vendor.secret,{...settings,headline:'x'.repeat(61)}),{code:'INVALID_INPUT'});
     await assert.rejects(branding.save(vendor.secret,{...settings,logoPath:`/api/media/${foreign}`}),{code:'IMAGE_REQUIRED'},'cannot use another vendor’s image');
     await assert.rejects(branding.save(vendor.secret,{...settings,bannerPath:'https://evil.example/x.png'}),{code:'INVALID_INPUT'});
@@ -106,13 +105,13 @@ test('vendors brand their store; badges and sale prices come from real data',asy
     await db.query("UPDATE products SET created_at=now()-interval '30 days' WHERE id=$1",[old.id]);
 
     let page=await shops.detail(slug,new URLSearchParams());
-    assert.deepEqual(page.store,{name:'Fragrance Haven',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'Find your signature scent',tagline:'Premium perfumes, delivered by Fendora',accent:'plum',logoPath:`/api/media/${logo}`,bannerPath:`/api/media/${banner}`});
+    assert.deepEqual(page.store,{name:'Fragrance Haven',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'Find your signature scent',tagline:'Premium perfumes, delivered by Fendora',logoPath:`/api/media/${logo}`,bannerPath:`/api/media/${banner}`});
     const byId=new Map(page.products.map(p=>[p.id,p]));
     assert.equal(byId.get(onSale.id)?.compareAtKobo,3000000);
     assert.equal(byId.get(old.id)?.compareAtKobo,null);
     assert.equal(byId.get(onSale.id)?.badge,'new');
     assert.equal(byId.get(old.id)?.badge,null);
-    assert.equal((await shops.list()).stores[0].accent,'plum');
+    assert.equal((await shops.list()).stores[0].tagline,'Premium perfumes, delivered by Fendora');
 
     // Bestseller needs three verified-paid orders.
     const variant=(await db.query<{id:string}>('SELECT id FROM product_variants WHERE product_id=$1',[old.id])).rows[0].id;

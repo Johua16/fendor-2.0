@@ -106,7 +106,7 @@ Updated: 11 October 2026
 
 ## Vendors customise their stores — 1 December 2026
 
-- The founder asked for more professional, vendor-branded store pages. Vendors now set a logo, banner, headline (60 characters), tagline (120) and one of six store colours under My store (`/vendor/store`). Changes are live on save and recorded in the operations audit.
+- The founder asked for more professional, vendor-branded store pages. Vendors now set a logo, banner, headline (60 characters) and tagline (120) under My store. Stores keep Fendora's own colour palette; the founder rejected per-store colours (`/vendor/store`). Changes are live on save and recorded in the operations audit.
 - Badges come from real data only: "New" for 14 days after a listing is created, "Bestseller" for a store's top products with at least 3 verified-paid orders. No ratings are shown until Fendora collects real reviews.
 - Vendors may enter an optional original price; it is shown crossed out only when higher than the current price, and is never used for quotes or payment.
 - No vendor WhatsApp, Instagram or TikTok links: customers still order and get support through Fendora. Trust claims on store pages stay limited to what Fendora actually does.

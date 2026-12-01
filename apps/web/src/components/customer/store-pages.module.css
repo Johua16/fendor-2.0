@@ -112,7 +112,7 @@
 .skeleton{grid-template-columns:1fr 1fr}
 }
 
-/* Vendor branding (Customise your store, 2026-12-01). --accent and --accent-ink are set inline per store. */
+/* Vendor branding (Customise your store, 2026-12-01). Stores use Fendora's own colours. */
 .profile,.products,.storeCard{--accent:var(--c-fd7a49);--accent-ink:var(--c-19120f)}
 .hero{height:280px}
 .bannerImage{object-fit:cover}
