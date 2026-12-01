@@ -6,7 +6,9 @@ import { officialRedirectUrl } from '@/lib/official-origin';
 // entrypoint keeps this small redirect/access guard portable; it contains no
 // Node-only operations.  Application APIs continue to run in the Worker
 // Node.js-compatibility runtime.
-const OPEN_PATHS = new Set(['/review-access', '/api/review-access', '/api/health', '/api/ready']);
+const OPEN_PATHS = new Set(['/review-access', '/api/review-access', '/api/health', '/api/ready',
+  // Installable-app files: browsers fetch these without the review cookie.
+  '/manifest.webmanifest', '/sw.js', '/offline.html']);
 
 export async function middleware(request: NextRequest) {
   const officialUrl = officialRedirectUrl(request.url);

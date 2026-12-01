@@ -1,0 +1,5 @@
+/sw.js
+  Cache-Control: no-cache
+  Service-Worker-Allowed: /
+/offline.html
+  Cache-Control: no-cache
