@@ -2,7 +2,19 @@
 
 Branch: `codex/vendor-catalogue`, dependent on the accounts/vendor approval PR. Endpoint contract for frontend review and integration; this does not change the agreed screen ownership. No UI screens are included. Account API cookie, same-origin POST, JSON, body limit, no-store and error conventions apply.
 
-## Listing journey
+## Vendor self-publishing (founder decision, 2026-12-01)
+
+This replaces the moderation journey below wherever they differ. Approved vendors publish their own listings; Fendora no longer approves each product. Fendora controls vendor approval, payment, checkout and delivery, and monitors listings.
+
+- `POST /api/vendor/products/:id/submit` now **publishes**: draft, paused or legacy `under_review` → `approved` (live). An image is still required. A vendor's own pending product image is marked approved when the listing is published; product image uploads are approved on upload (they are decoded and re-encoded). Verification documents still wait for admin review.
+- Editing a live (`approved`) or `paused` listing keeps its status, so changes to a live listing are public immediately. Editing a draft or a taken-down listing leaves it in `draft`. Reserved stock still blocks edits.
+- `rejected` now means **taken down by Fendora**. Publishing it returns `409 TAKEN_DOWN`; the vendor must edit it first (→ draft), then publish.
+- Admin review decisions: `rejected` (take down) from draft, under_review, approved or paused; `paused` from approved; `approved` only from legacy `under_review`. A note is required and the vendor is notified by app and email.
+- Each publish creates an in-app notification (no email) for every administrator, linked to `/admin/products`.
+- New errors: `409 TAKEN_DOWN`, `409 IMAGE_REJECTED` (the attached image was rejected). `IMAGE_REVIEW_PENDING` is no longer returned.
+- `GET /api/admin/activity` (admin only): `{summary:{liveProducts,publishedToday,awaitingPayment,paidToday,paidTodayKobo,financialHolds},deliveries:[...],events:[...]}`. `events` is the latest 100 order events and product events, newest first. `deliveries` lists paid orders in confirmed, preparing, ready_for_dispatch, out_for_delivery or delivery_failed, plus orders delivered in the last 7 days, with zone, delivery date, tracking reference and attempts. No customer name, phone, address, email or payment reference is returned. "Today" is Lagos time. Shown at `/admin/activity`.
+
+## Listing journey (original moderation flow, superseded above)
 
 Approved vendor creates a draft → submits → Fendor administrator approves or rejects → only approved products of currently approved vendors appear publicly. A vendor can pause an approved or pending listing. Admin can pause an approved listing. Editing any listing returns it to draft and removes public visibility until a fresh approval. Rejected/paused listings can be resubmitted. Suspension hides all that vendor's products immediately, including direct detail requests. Reviewers cannot approve their own products.
 

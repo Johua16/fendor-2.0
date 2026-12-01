@@ -38,7 +38,7 @@ export function VendorProductEditor({ product, onClose, onSaved }: Props) {
     try {
       const result = await uploadProductImage(file);
       setImagePath(result.imagePath);
-      setNotice('The new image was uploaded securely and is waiting for Fendora review. Save the listing to connect it.');
+      setNotice('New image uploaded. Save the listing to use it.');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'The image could not be uploaded.');
     } finally {
@@ -79,7 +79,8 @@ export function VendorProductEditor({ product, onClose, onSaved }: Props) {
       </header>
       {notice && <div className={styles.notice}>{notice}</div>}
       {locked && <div className={styles.warning}><Icon name="alert-triangle" /><div><b>This listing has reserved stock</b><p>Fendora protects active customer requests. Contact support before changing this listing.</p></div></div>}
-      {!locked && product.status !== 'draft' && <div className={styles.reviewWarning}><b>Saving sends this listing back to draft.</b><span>Submit it again after the image and product information are ready for a fresh Fendora review.</span></div>}
+      {!locked && product.status === 'approved' && <div className={styles.reviewWarning}><b>This listing is live.</b><span>Your changes show to customers as soon as you save.</span></div>}
+      {!locked && product.status === 'rejected' && <div className={styles.reviewWarning}><b>Fendora took this listing down.</b><span>{product.reviewNote ? `Note: ${product.reviewNote} ` : ''}Saving moves it to draft so you can publish it again.</span></div>}
       <div className={styles.editorPreview}>
         {imagePath ? <Image src={imagePath} width={92} height={92} alt="Current product preview" unoptimized /> : <span><Icon name="image" size={30} /></span>}
         <label>Replace product image<input disabled={busy || locked} type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} /><small>JPEG, PNG or WebP · maximum 5 MB</small></label>

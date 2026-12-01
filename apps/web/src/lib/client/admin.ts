@@ -21,6 +21,10 @@ export const updateAdminSupport=(id:string,body:{version:number;message:string;i
 export const listPendingUploads=()=>request<{uploads:PendingUpload[]}>('/api/admin/uploads');
 export const reviewUpload=(id:string,status:'approved'|'rejected',note:string)=>request(`/api/admin/uploads/${id}/review`,{status,note});
 export const getOperations=()=>request<Operations>('/api/admin/operations');
+export type ActivityEvent={id:string;kind:'order'|'product';action:string;from:string|null;to:string;at:string;subjectId:string;title:string|null;vendor:string|null};
+export type DeliveryRow={id:string;state:string;quantity:number;financialHold:boolean;title:string|null;vendor:string|null;deliveryDate:string|null;zone:string|null;city:string|null;trackingReference:string|null;attempts:number;updatedAt:string|null};
+export type Activity={summary:{liveProducts:number;publishedToday:number;awaitingPayment:number;paidToday:number;paidTodayKobo:string;financialHolds:number};deliveries:DeliveryRow[];events:ActivityEvent[]};
+export const getActivity=()=>request<Activity>('/api/admin/activity');
 export const getAudit=()=>request<{events:Record<string,unknown>[]}>('/api/admin/audit');
 export const getAdminDelivery=(id:string)=>request<AdminDelivery|null>(`/api/admin/orders/${id}/delivery`);
 export const getAdminRemedy=(id:string)=>request<AdminRemedy|null>(`/api/admin/orders/${id}/remedy`);
