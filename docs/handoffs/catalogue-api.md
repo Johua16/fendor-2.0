@@ -52,9 +52,9 @@ Submit/pause body: `{"version":0}`. Review body: `{"version":1,"decision":"appro
 
 Lists: `{products:[...],nextCursor:string|null}`. Detail/mutations: `{product:{...}}`.
 
-Public product: `id,title,description,category,imagePath,variantId,priceKobo,currency:"NGN",availability:"confirmation_required"`.
+Public product: `id,title,description,category,imagePath,variantId,priceKobo,currency:"NGN",availability:"confirmation_required",vendor:{name,storeSlug}`.
 
-Vendor/admin product adds `status,version,reviewNote,sku,stockQuantity,reservedQuantity`. No vendor identity/contact, registration information or stock quantities are exposed publicly. A product's price is the product price only, not an accepted quote including packaging/delivery.
+Vendor/admin product adds `status,version,reviewNote,sku,stockQuantity,reservedQuantity`. Only the approved vendor's business name and store slug are public (storefronts, 2026-12-01). No vendor contact, address, user id, registration information, documents or stock quantities are exposed publicly. A product's price is the product price only, not an accepted quote including packaging/delivery.
 
 ### Filtering and pagination
 
@@ -72,3 +72,12 @@ All list routes accept `limit` (default 20, maximum 50), `after` (nextCursor fro
 - 503: configuration/database failure; no simulated success.
 
 Stock quantity is vendor-reported, not a guarantee or a reservation. Zero stock may still appear as confirmation_required; do not label it in stock or offer instant checkout. No order, reservation, payment or dispatch is created by these routes. Stock freshness, multiple variants, image upload, inventory reservation and checkout remain subsequent increments.
+
+## Public vendor storefronts (2026-12-01)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | /api/stores | Directory of approved vendors with at least one live product: `{stores:[{name,slug,verifiedSince,productCount}]}`, ordered by name, max 200 |
+| GET | /api/stores/:slug | `{store:{name,slug,verifiedSince},products:[public product],nextCursor}`; accepts `limit` (1-50, default 50) and `after` |
+
+A slug is `<business-name>-<first 6 hex of the vendor id>` (`src/lib/store-slug.ts`). The id suffix decides the lookup, so links survive a rename; the response carries the canonical slug and the page redirects to it. A store is visible only while the application is `approved` and the user holds the vendor role, using the same gate as public products; otherwise 404. `verifiedSince` is the latest approval time. Pages: `/stores` and `/store/<slug>`.

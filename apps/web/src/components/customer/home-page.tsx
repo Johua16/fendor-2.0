@@ -9,6 +9,7 @@ import { CatalogueProduct, listProducts, MarketplaceApiError } from '../../lib/c
 import { Icon, type IconName } from '../ui/icon';
 import styles from './home-page.module.css';
 import { HeroShowcase } from './hero-showcase';
+import { storeHref } from '../../lib/store-slug';
 
 const categories: [string, IconName][] = [
   ['Phones & Tablets', 'smartphone'], ['Electronics', 'headphones'], ['Fashion', 'shirt'], ['Home Living', 'home'],
@@ -21,6 +22,7 @@ export type DisplayProduct = {
   variantId?: string;
   name: string;
   vendor: string;
+  storeSlug?: string;
   price: string;
   old?: string;
   tint: string;
@@ -36,7 +38,7 @@ const categoryArt: Record<string, Pick<DisplayProduct, 'art' | 'tint'>> = {
 };
 
 function catalogueProduct(product: CatalogueProduct): DisplayProduct {
-  return { id: product.id, variantId: product.variantId, name: product.title, vendor: 'Approved Fendora vendor', price: `₦${Math.round(product.priceKobo / 100).toLocaleString('en-NG')}`, imagePath: product.imagePath, description: product.description, category: product.category, ...(categoryArt[product.category] ?? categoryArt.other) };
+  return { id: product.id, variantId: product.variantId, name: product.title, vendor: product.vendor?.name ?? 'Approved Fendora vendor', storeSlug: product.vendor?.storeSlug, price: `₦${Math.round(product.priceKobo / 100).toLocaleString('en-NG')}`, imagePath: product.imagePath, description: product.description, category: product.category, ...(categoryArt[product.category] ?? categoryArt.other) };
 }
 
 export function ProductArt({ type, tint }: { type: string; tint: string }) {
@@ -66,7 +68,7 @@ export function displayProductToCartItem(product: DisplayProduct) {
 export function ProductCard({ product, compact = false, onAdd }: { product: DisplayProduct; compact?: boolean; onAdd?: () => void }) {
   return <article className={`${styles.productCard} ${compact ? styles.compactCard : ''}`}>
     {product.imagePath ? <div className={styles.productImage}><Image src={product.imagePath} fill sizes="(max-width: 720px) 55vw, 25vw" alt={product.name} /></div> : <ProductArt type={product.art} tint={product.tint} />}
-    <div className={styles.vendorLine}><span className={styles.verifiedDot}><Icon name="check" size={12} /></span>{product.vendor}</div>
+    <div className={styles.vendorLine}><span className={styles.verifiedDot}><Icon name="check" size={12} /></span>{product.storeSlug ? <Link href={storeHref(product.storeSlug)}>{product.vendor}</Link> : product.vendor}</div>
     <h3><Link className={styles.productLink} href={productHref(product)}>{product.name}</Link></h3>
     <div className={styles.priceRow}><strong>{product.price}</strong>{product.old && <del>{product.old}</del>}</div>
     {!compact && <small>Exact stock is confirmed by the vendor before checkout.</small>}

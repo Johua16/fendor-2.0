@@ -9,7 +9,9 @@ export type CatalogueProduct = {
   priceKobo: number;
   currency: 'NGN';
   availability: 'confirmation_required';
+  vendor: { name: string; storeSlug: string };
 };
+export type PublicStore = { name: string; slug: string; verifiedSince: string | null };
 export type VendorProduct=CatalogueProduct&{status:'draft'|'under_review'|'approved'|'paused'|'rejected';version:number;reviewNote:string|null;sku:string;stockQuantity:number;reservedQuantity:number};
 
 export type OrderRequest = {
@@ -88,6 +90,16 @@ export async function listProducts(filters: { q?: string; category?: string; lim
   if (filters.q) params.set('q', filters.q);
   if (filters.category) params.set('category', filters.category);
   return requestJson<{ products: CatalogueProduct[]; nextCursor: string | null }>(`/api/products?${params}`, { signal });
+}
+
+export async function getStore(slug: string, after?: string, signal?: AbortSignal) {
+  const params = new URLSearchParams({ limit: '50' });
+  if (after) params.set('after', after);
+  return requestJson<{ store: PublicStore; products: CatalogueProduct[]; nextCursor: string | null }>(`/api/stores/${encodeURIComponent(slug)}?${params}`, { signal });
+}
+
+export async function listStores(signal?: AbortSignal) {
+  return requestJson<{ stores: (PublicStore & { productCount: number })[] }>('/api/stores', { signal });
 }
 
 export async function getProduct(id: string, signal?: AbortSignal) {

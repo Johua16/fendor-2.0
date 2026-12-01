@@ -23,3 +23,4 @@
  .workspace header .logoutButton{width:44px;padding:8px}
  .workspace header .logoutButton span{display:none}
 }
+.publicStore{display:flex;align-items:center;gap:10px;margin:16px 0 0;padding:10px 12px;border-radius:9px;background:#fdeae3;color:#a63b0c;font-weight:700;font-size:13px;text-decoration:none}.publicStore:hover{background:#fbd9cc}

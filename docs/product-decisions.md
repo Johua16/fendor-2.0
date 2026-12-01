@@ -82,3 +82,10 @@ Updated: 11 October 2026
 - If money succeeds after stock, reservation or quote details change, Fendor records the payment, freezes the order for financial review and does not promise fulfilment until an administrator resolves it.
 - Offline bank-transfer code remains available for historical records and later policy decisions, but the customer checkout presents hosted online payment when providers are configured.
 - This checkout implementation remains local. Test credentials and provider sandbox accounts are required before staging validation; merchant approval and live credentials are required before collecting real money.
+
+## Public vendor storefronts — 1 December 2026
+
+- The founder asked for a public storefront for every registered vendor. Only approved vendors (application approved and vendor role held) get a live page; suspended, pending or changes-requested vendors return "not found".
+- Public details: business name, store link, approval month and approved products. Phone numbers, pickup address, business location, registration number, documents, email and stock quantities stay private. Pending founder confirmation of exactly which details are public (decision card, 1 Dec 2026).
+- Products across the site now show the vendor's business name and link to its store instead of "Approved Fendora vendor".
+- Customers still order through Fendora: no direct customer-to-vendor contact, stock confirmation before payment unchanged.
