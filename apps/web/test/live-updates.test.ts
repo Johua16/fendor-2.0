@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {fixture} from './order-fixture.ts';
+import {handleIdentity} from '../src/lib/server/http-identity.ts';
+const origin='http://localhost:3000',settings={origin,outboxKey:'ab'.repeat(32),secure:false};
+test('live version moves for vendor, customer and admin when an order changes, and not for outsiders',async()=>{
+ const f=await fixture();try{
+  const live=async(secret?:string)=>{const response=await handleIdentity(new Request(`${origin}/api/live`,{headers:secret?{cookie:`fendor_session=${secret}`}:{}}),['live'],{db:f.db,settings});return {status:response.status,cache:response.headers.get('cache-control'),version:(await response.json() as {version?:string}).version};};
+  assert.equal((await live()).status,401);
+  const before={vendor:await live(f.vendor.secret),customer:await live(f.customer.secret),admin:await live(f.admin.secret),outsider:await live(f.outsider.secret)};
+  assert.equal(before.vendor.status,200);assert.equal(before.vendor.cache,'no-store');assert.match(before.vendor.version??'',/^[0-9a-f]{32}$/);
+  assert.equal((await live(f.vendor.secret)).version,before.vendor.version,'stable when nothing changes');
+  const request=await f.api.create(f.customer.secret,f.input());
+  for(const who of ['vendor','customer','admin'] as const)assert.notEqual((await live(f[who].secret)).version,before[who].version,`${who} sees the new request`);
+  assert.equal((await live(f.outsider.secret)).version,before.outsider.version);
+  const vendorBefore=(await live(f.vendor.secret)).version,customerBefore=(await live(f.customer.secret)).version;
+  await f.api.change(f.vendor.secret,request.id,{version:request.version},'reserve');
+  assert.notEqual((await live(f.customer.secret)).version,customerBefore,'customer sees the vendor confirm stock');
+  assert.notEqual((await live(f.vendor.secret)).version,vendorBefore);
+ }finally{await f.db.close();}
+});

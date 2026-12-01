@@ -58,3 +58,14 @@ server-side role checks.
 | CSP | Not set; add report-only first. |
 | Admin defence in depth | Optional Access app on `fendoraworld.com/admin*`. |
 | Deploy workflow | `.github/workflows/deploy-production.yml` needs repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. |
+
+## Follow-up, 1 December 2026
+
+| Item | Result |
+| --- | --- |
+| Controlled live payment | ₦300 Paystack charge on order `b28a16f8` by the tester account (30 Nov, 19:36 UTC): attempt succeeded, `charge.success` webhook processed, payment record verified, order confirmed. Refund drill deferred by the founder. |
+| Public checkout | Founder approved opening checkout to all customers. `PUBLIC_CHECKOUT_ENABLED=true` (production vars only; previews stay `false`). Rollback: set it to `false` and redeploy. |
+| Manual receipts | Two mistaken manual bank receipts were removed on founder approval (30 Nov). Admins can now **Reject receipt** (kept as `discrepancy`, ignored by payment checks) and replace an accepted-but-unpaid quote. |
+| Vendor selling window | Maximum raised from 7 to 90 days (founder decision). |
+| CSP | `Content-Security-Policy-Report-Only` added; enforce after a quiet week of console reports. |
+| Live updates | `/api/live` + `useLiveRefresh`: signed-in pages refresh themselves within ~5 s of a change. |
