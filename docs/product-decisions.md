@@ -89,3 +89,9 @@ Updated: 11 October 2026
 - Public details: business name, store link, approval month and approved products. Phone numbers, pickup address, business location, registration number, documents, email and stock quantities stay private. Pending founder confirmation of exactly which details are public (decision card, 1 Dec 2026).
 - Products across the site now show the vendor's business name and link to its store instead of "Approved Fendora vendor".
 - Customers still order through Fendora: no direct customer-to-vendor contact, stock confirmation before payment unchanged.
+
+## Light and dark theme — 1 December 2026
+
+- The founder asked for light and dark themes before the storefront deploy. The site follows the device's setting by default; a round switch in the bottom-right corner overrides it and is remembered on that browser.
+- Light mode is the existing design, unchanged. Dark mode is generated from it (`apps/web/scripts/theme-palette.py` → `src/styles/palette.css`): every CSS colour is a `--c-<hex>` variable with a dark value that inverts lightness and keeps hue. Tune a single dark colour by editing its line in the dark block. The homepage hero keeps its photo styling in both themes.
+- New CSS should use `var(--c-<hex>)` colours (or the tokens) and re-run the script so dark mode covers them.

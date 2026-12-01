@@ -1,0 +1,4 @@
+.toggle{position:fixed;z-index:55;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));width:44px;height:44px;border-radius:50%;border:1px solid var(--c-eadfdb);background:var(--c-ffffff);color:var(--color-text);display:grid;place-items:center;cursor:pointer;box-shadow:0 6px 18px rgb(25 18 15 / 18%)}
+.toggle:hover{border-color:var(--color-accent)}
+.toggle svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media print{.toggle{display:none}}

@@ -1,8 +1,8 @@
 :root {
-  --color-accent: #fd7a49;
-  --color-text: #19120f;
-  --color-background: #fff8f6;
-  --color-charcoal: #2f2623;
-  --color-muted: #807571;
-  --color-soft: #fdeae3;
+  --color-accent: var(--c-fd7a49);
+  --color-text: var(--c-19120f);
+  --color-background: var(--c-fff8f6);
+  --color-charcoal: var(--c-2f2623);
+  --color-muted: var(--c-807571);
+  --color-soft: var(--c-fdeae3);
 }

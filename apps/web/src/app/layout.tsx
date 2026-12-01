@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { AppInstall } from '@/components/ui/app-install';
+import { ThemeToggle, themeInitScript } from '@/components/ui/theme-toggle';
 import './globals.css';
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_ORIGIN?.startsWith('https://') ? process.env.APP_ORIGIN : 'https://fendoraworld.com'),
@@ -12,5 +13,5 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: '#fe5a01', width: 'device-width', initialScale: 1 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}<AppInstall /></body></html>;
+  return <html lang="en" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeInitScript }} /></head><body>{children}<ThemeToggle /><AppInstall /></body></html>;
 }
