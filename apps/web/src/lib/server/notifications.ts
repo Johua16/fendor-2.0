@@ -7,9 +7,9 @@ export async function notify(tx:Sql,userId:string,dedupe:string,title:string,mes
  const user=(await tx.query<{email:string}>('SELECT email FROM users WHERE id=$1 AND email_verified_at IS NOT NULL',[userId])).rows[0];
  if(user&&email)await tx.query('INSERT INTO email_outbox(id,payload,priority) VALUES($1,$2,$3)',[randomUUID(),seal({to:user.email,purpose:'notification',subject:title,text:`${message}\nOpen Fendora to view the update: ${origin}${path}`,replyChannel},key),priority]);
 }
-export async function notifyAdmins(tx:Sql,dedupe:string,title:string,message:string,key:string,origin:string,path='/admin') {
+export async function notifyAdmins(tx:Sql,dedupe:string,title:string,message:string,key:string,origin:string,path='/admin',email=true) {
  const admins=(await tx.query<{user_id:string}>("SELECT user_id FROM user_roles WHERE role='admin'")).rows;
- for(const admin of admins)await notify(tx,admin.user_id,dedupe,title,message,key,origin,true,path,'general',80);
+ for(const admin of admins)await notify(tx,admin.user_id,dedupe,title,message,key,origin,email,path,'general',80);
  return admins.length;
 }
 export async function produceNotifications(db:Database,key:string,origin:string,now:Date=new Date()) {

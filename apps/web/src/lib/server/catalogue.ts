@@ -88,31 +88,47 @@ export function catalogue(db:Database,notifications?:NotificationSettings) {
       if(old.version!==version) fail(409,'STALE_VERSION','Product changed. Reload before saving.');
       let status=old.status, note='';
       if(edited) {
-        if(edited.imagePath?.startsWith('/api/media/') && !(await tx.query("SELECT id FROM uploads WHERE id=$1 AND owner_id=$2 AND purpose='product'",[edited.imagePath.split('/').pop(),by])).rows.length) fail(400,'IMAGE_REQUIRED','Owned product image required.');
+        if(edited.imagePath?.startsWith('/api/media/') && !(await tx.query("SELECT id FROM uploads WHERE id=$1 AND owner_id=$2 AND purpose='product' AND status<>'rejected'",[edited.imagePath.split('/').pop(),by])).rows.length) fail(400,'IMAGE_REQUIRED','Owned product image required.');
         if(old.reserved_quantity>0) fail(409,'ACTIVE_RESERVATIONS','Product has active reservations. Contact Fendor before editing.');
-        status='draft'; note='Product edited; fresh review required';
+        // Founder decision 2026-12-01: vendors manage their own listings. A live or paused
+        // listing keeps its state after an edit; one Fendora took down returns to draft.
+        if(old.status==='approved'&&!edited.imagePath) fail(400,'IMAGE_REQUIRED','Live products need an image.');
+        status=['approved','paused'].includes(old.status)?old.status:'draft';
+        note=status==='approved'?'Vendor edited live listing':'Product edited';
+        if(status==='approved'&&edited.imagePath?.startsWith('/api/media/')) await tx.query("UPDATE uploads SET status='approved' WHERE id=$1 AND owner_id=$2 AND purpose='product' AND status='pending'",[edited.imagePath.split('/').pop(),by]);
         await tx.query('UPDATE products SET title=$2,description=$3,category=$4,image_path=$5 WHERE id=$1',[id,edited.title,edited.description,edited.category,edited.imagePath]);
         const conflict=(await tx.query('SELECT id FROM product_variants WHERE vendor_user_id=$1 AND sku=$2 AND product_id<>$3',[by,edited.sku,id])).rows.length;
         if(conflict) fail(409,'SKU_EXISTS','SKU already belongs to another product.');
         await tx.query('UPDATE product_variants SET sku=$2,price_kobo=$3,stock_quantity=$4 WHERE product_id=$1',[id,edited.sku,edited.priceKobo,edited.stockQuantity]);
       } else if(action==='submit') {
-        if(!['draft','rejected','paused'].includes(old.status)) fail(409,'INVALID_STATE','Product cannot be submitted in its current state.');
-        if(!old.image_path) fail(400,'IMAGE_REQUIRED','Add an approved product image before submitting.');
-        if(old.image_path.startsWith('/api/media/') && !(await tx.query("SELECT id FROM uploads WHERE id=$1 AND owner_id=$2 AND purpose='product' AND status='approved'",[old.image_path.split('/').pop(),by])).rows.length) fail(409,'IMAGE_REVIEW_PENDING','Fendor must approve the product image before you submit this listing.');
-        status='under_review'; note='Submitted for Fendor review';
+        // 'submit' now publishes directly. A listing Fendora took down (rejected) must be edited first.
+        if(old.status==='rejected') fail(409,'TAKEN_DOWN','Fendora took this listing down. Edit it to address the note, then publish again.');
+        if(!['draft','paused','under_review'].includes(old.status)) fail(409,'INVALID_STATE','Product cannot be published in its current state.');
+        if(!old.image_path) fail(400,'IMAGE_REQUIRED','Add a product image before publishing.');
+        if(old.image_path.startsWith('/api/media/')) {
+          const media=old.image_path.split('/').pop();
+          if(!(await tx.query("SELECT id FROM uploads WHERE id=$1 AND owner_id=$2 AND purpose='product' AND status<>'rejected'",[media,by])).rows.length) fail(409,'IMAGE_REJECTED','Upload a new product image before publishing.');
+          // Images are decoded and re-encoded on upload; publishing makes the vendor's own image public.
+          await tx.query("UPDATE uploads SET status='approved' WHERE id=$1 AND owner_id=$2 AND purpose='product' AND status='pending'",[media,by]);
+        }
+        status='approved'; note=old.status==='paused'?'Vendor republished listing':'Vendor published listing';
       } else if(action==='pause') {
         if(!['approved','under_review'].includes(old.status)) fail(409,'INVALID_STATE','Only live or pending products can be paused.');
         status='paused'; note='Vendor paused listing';
       } else {
         const decision=text(input.decision,'decision'); note=text(input.note,'review note',1,1000);
         if(!['approved','rejected','paused'].includes(decision)) fail(400,'INVALID_INPUT','Invalid decision.');
-        if(decision==='paused'?old.status!=='approved':old.status!=='under_review') fail(409,'INVALID_STATE','Review does not match the current state.');
+        // Admin no longer gates publishing; it can take a listing down (rejected), pause a live one,
+        // or approve a legacy under-review listing.
+        const from:Record<string,string[]>={approved:['under_review'],rejected:['draft','under_review','approved','paused'],paused:['approved']};
+        if(!from[decision].includes(old.status)) fail(409,'INVALID_STATE','Review does not match the current state.');
         status=decision;
       }
       await tx.query('UPDATE products SET status=$2,version=version+1,review_note=$3,updated_at=now() WHERE id=$1',[id,status,action==='review'?note:null]);
       const eventId=await audit(tx,id,by,old.status,status,version+1,note);
-      if(notifications&&action==='submit')await notifyAdmins(tx,`product-review:${eventId}`,'Product listing awaiting review',`Product ${id} has been submitted and needs marketplace moderation.`,notifications.outboxKey,notifications.origin,'/admin/products');
-      if(notifications&&action==='review')await notify(tx,old.vendor_user_id,`product-review:${eventId}`,'Fendora product review update',`Your product listing is ${status.replaceAll('_',' ')}. Open Products to review the decision and any note.`,notifications.outboxKey,notifications.origin,true,'/vendor/products');
+      // Admins are told about every publish in the app (no email) and can watch it in Live activity.
+      if(notifications&&action==='submit')await notifyAdmins(tx,`product-published:${eventId}`,'Vendor published a product',`${old.vendor_name??'A vendor'} published "${old.title}". It is live now; open Products to take it down if needed.`,notifications.outboxKey,notifications.origin,'/admin/products',false);
+      if(notifications&&action==='review')await notify(tx,old.vendor_user_id,`product-review:${eventId}`,'Fendora product listing update',`Fendora marked "${old.title}" as ${status==='rejected'?'taken down':status.replaceAll('_',' ')}. Open Products to read the note.`,notifications.outboxKey,notifications.origin,true,'/vendor/products');
       return present(await get(tx,id),true);
     });
   }

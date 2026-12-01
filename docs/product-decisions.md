@@ -67,7 +67,7 @@ Updated: 11 October 2026
 
 ## Local vendor catalogue experience — 26 October 2026
 
-- Approved vendors can create drafts, securely upload product images, edit listing details, price and stock, submit listings for moderation, and pause live listings.
+- Approved vendors can create drafts, securely upload product images, edit listing details, price and stock, submit listings for moderation, and pause live listings. (Superseded 1 December 2026: vendors publish directly; see below.)
 - Any vendor edit returns the listing to draft and requires a fresh Fendor review before it becomes public again.
 - Listings with reserved customer stock cannot be edited until Fendor resolves the active requests.
 - Customer availability requests expose only the product, quantity and fulfilment state to the vendor. Fendor retains customer identity, personalisation, payment and delivery details.
@@ -95,3 +95,12 @@ Updated: 11 October 2026
 - The founder asked for light and dark themes before the storefront deploy. The site follows the device's setting by default; a round switch in the bottom-right corner overrides it and is remembered on that browser.
 - Light mode is the existing design, unchanged. Dark mode is generated from it (`apps/web/scripts/theme-palette.py` → `src/styles/palette.css`): every CSS colour is a `--c-<hex>` variable with a dark value that inverts lightness and keeps hue. Tune a single dark colour by editing its line in the dark block. The homepage hero keeps its photo styling in both themes.
 - New CSS should use `var(--c-<hex>)` colours (or the tokens) and re-run the script so dark mode covers them.
+
+## Vendors publish their own products — 1 December 2026
+
+- The founder asked for vendors to add products without admin interfering. Approved vendors now publish, edit and pause their own listings; there is no per-product admin approval.
+- Fendora's role moves to monitoring: payment, checkout and delivery stay Fendora-controlled, and admins see every publish, order step, payment and delivery stage on the new Live activity page (`/admin/activity`). Each publish also sends admins an in-app notification.
+- Admins can still take any listing down with a note to the vendor. A taken-down listing must be edited before it can be published again. Suspending a vendor still hides all their products.
+- Vendor approval itself (business review before a vendor can sell) is unchanged.
+- Product images no longer wait for admin review; they are still decoded and re-encoded on upload and only become public on a live listing.
+

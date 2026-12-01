@@ -35,7 +35,7 @@ test('public storefronts show approved vendors and their live products without p
   const db=await testDatabase(); await migrate(db,resolve('../../server/db')); await checkDatabase(db);
   try {
     const api=catalogue(db),shops=stores(db);
-    const vendor=await account(db,'vendor'),quiet=await account(db,'vendor','Quiet Shop'),admin=await account(db,'admin');
+    const vendor=await account(db,'vendor'),quiet=await account(db,'vendor','Quiet Shop');
     const slug=storeSlug('Mama’s Cakes & Gifts',vendor.id);
     const empty=await shops.detail(slug,new URLSearchParams());
     assert.deepEqual(empty.store,{name:'Mama’s Cakes & Gifts',slug,verifiedSince:'2026-11-02T10:00:00.000Z'});
@@ -44,9 +44,8 @@ test('public storefronts show approved vendors and their live products without p
     assert.deepEqual((await shops.list()).stores,[],'directory lists only stores with live products');
 
     const product=await api.create(vendor.secret,input);
+    assert.equal((await shops.detail(slug,new URLSearchParams())).products.length,0,'draft listings stay hidden');
     await api.mutate(vendor.secret,product.id,{version:0},'submit');
-    assert.equal((await shops.detail(slug,new URLSearchParams())).products.length,0,'unapproved listings stay hidden');
-    await api.mutate(admin.secret,product.id,{version:1,decision:'approved',note:'Reviewed content and image'},'review');
 
     const page=await shops.detail(slug,new URLSearchParams());
     assert.deepEqual(page.products.map(p=>p.id),[product.id]);

@@ -22,7 +22,7 @@ async function fixture() {
   const db=await testDatabase(); await migrate(db,resolve('../../server/db')); await checkDatabase(db);
   return {db,api:catalogue(db),vendor:await account(db,'vendor'),other:await account(db,'vendor'),admin:await account(db,'admin'),customer:await account(db,'customer')};
 }
-test('catalogue moderation, ownership, edit invalidation and vendor suspension',async()=>{
+test('vendors publish directly, edits stay live, admin take-down and vendor suspension',async()=>{
   const {db,api,vendor,other,admin,customer}=await fixture();
   try {
     await assert.rejects(api.create(customer.secret,input),{code:'FORBIDDEN'});
@@ -31,18 +31,22 @@ test('catalogue moderation, ownership, edit invalidation and vendor suspension',
     assert.equal((await api.list(new URLSearchParams())).products.length,0);
     await assert.rejects(api.detail(product.id),{code:'NOT_FOUND'});
     await assert.rejects(api.mutate(other.secret,product.id,{...input,version:0},'edit'),{code:'NOT_FOUND'});
+    await assert.rejects(api.mutate(other.secret,product.id,{version:0},'submit'),{code:'NOT_FOUND'});
     assert.equal((await api.list(new URLSearchParams(),other.secret,'vendor')).products.length,0);
-    await api.mutate(vendor.secret,product.id,{version:0},'submit');
-    await assert.rejects(api.mutate(customer.secret,product.id,{version:1,decision:'approved',note:'No'},'review'),{code:'FORBIDDEN'});
-    await api.mutate(admin.secret,product.id,{version:1,decision:'approved',note:'Reviewed content and image'},'review');
+    assert.equal((await api.mutate(vendor.secret,product.id,{version:0},'submit')).status,'approved','publishing needs no admin step');
     const visible=await api.detail(product.id);
     assert.equal(visible.priceKobo,2500000);
     assert.equal(visible.availability,'confirmation_required');
     for(const field of ['vendor_user_id','sku','stockQuantity','reviewNote','email']) assert.equal(field in visible,false);
-    await api.mutate(vendor.secret,product.id,{...input,title:'Updated hamper',version:2},'edit');
+    await assert.rejects(api.mutate(customer.secret,product.id,{version:1,decision:'rejected',note:'No'},'review'),{code:'FORBIDDEN'});
+    assert.equal((await api.mutate(vendor.secret,product.id,{...input,title:'Updated hamper',version:1},'edit')).status,'approved');
+    assert.equal((await api.detail(product.id)).title,'Updated hamper','edits to a live listing show straight away');
+    await api.mutate(admin.secret,product.id,{version:2,decision:'rejected',note:'Photo shows a different product'},'review');
     await assert.rejects(api.detail(product.id),{code:'NOT_FOUND'});
-    await api.mutate(vendor.secret,product.id,{version:3},'submit');
-    await api.mutate(admin.secret,product.id,{version:4,decision:'approved',note:'Updated listing checked'},'review');
+    await assert.rejects(api.mutate(vendor.secret,product.id,{version:3},'submit'),{code:'TAKEN_DOWN'});
+    assert.equal((await api.mutate(vendor.secret,product.id,{...input,title:'Fixed hamper',version:3},'edit')).status,'draft');
+    await api.mutate(vendor.secret,product.id,{version:4},'submit');
+    assert.equal((await api.detail(product.id)).title,'Fixed hamper');
     await db.query("UPDATE vendor_applications SET status='suspended' WHERE user_id=$1",[vendor.id]);
     await assert.rejects(api.detail(product.id),{code:'NOT_FOUND'});
     assert.equal((await api.list(new URLSearchParams())).products.length,0);
@@ -50,18 +54,21 @@ test('catalogue moderation, ownership, edit invalidation and vendor suspension',
     assert.equal((await db.query('SELECT * FROM product_events')).rows.length,6);
   } finally {await db.close();}
 });
-test('product submissions alert administrators and review decisions alert the vendor',async()=>{
+test('a vendor publish alerts administrators in the app only and a take-down alerts the vendor',async()=>{
   const {db,vendor,admin}=await fixture();
   const api=catalogue(db,{outboxKey:'ab'.repeat(32),origin:'http://localhost:3000'});
   try {
     const product=await api.create(vendor.secret,{...input,sku:'ALERT-1'});
     await api.mutate(vendor.secret,product.id,{version:0},'submit');
-    const adminAlerts=(await db.query<{title:string}>('SELECT title FROM notifications WHERE user_id=$1',[admin.id])).rows;
-    assert.deepEqual(adminAlerts.map(x=>x.title),['Product listing awaiting review']);
-    await api.mutate(admin.secret,product.id,{version:1,decision:'approved',note:'Listing and image checked'},'review');
-    const vendorAlerts=(await db.query<{title:string}>('SELECT title FROM notifications WHERE user_id=$1',[vendor.id])).rows;
-    assert.deepEqual(vendorAlerts.map(x=>x.title),['Fendora product review update']);
-    assert.equal((await db.query('SELECT id FROM email_outbox')).rows.length,2);
+    const adminAlerts=(await db.query<{title:string;message:string}>('SELECT title,message FROM notifications WHERE user_id=$1',[admin.id])).rows;
+    assert.deepEqual(adminAlerts.map(x=>x.title),['Vendor published a product']);
+    assert.match(adminAlerts[0].message,/Test Gifts published "Celebration hamper"/);
+    assert.equal((await db.query('SELECT id FROM email_outbox')).rows.length,0,'publishing does not email admins');
+    await api.mutate(admin.secret,product.id,{version:1,decision:'rejected',note:'Listing breaks the rules'},'review');
+    const vendorAlerts=(await db.query<{title:string;message:string}>('SELECT title,message FROM notifications WHERE user_id=$1',[vendor.id])).rows;
+    assert.deepEqual(vendorAlerts.map(x=>x.title),['Fendora product listing update']);
+    assert.match(vendorAlerts[0].message,/taken down/);
+    assert.equal((await db.query('SELECT id FROM email_outbox')).rows.length,1);
   } finally {await db.close();}
 });
 test('catalogue conflicts, invalid data, rollback, reservations and concurrent updates',async()=>{
@@ -76,9 +83,13 @@ test('catalogue conflicts, invalid data, rollback, reservations and concurrent u
     const upload=randomUUID();
     await db.query("INSERT INTO uploads(id,owner_id,purpose,payload,bytes) VALUES($1,$2,'product','fixture',1)",[upload,vendor.id]);
     const pending=await api.create(vendor.secret,{...input,sku:'HAMPER-UPLOAD',imagePath:`/api/media/${upload}`});
-    await assert.rejects(api.mutate(vendor.secret,pending.id,{version:0},'submit'),{code:'IMAGE_REVIEW_PENDING'});
-    await db.query("UPDATE uploads SET status='approved' WHERE id=$1",[upload]);
-    assert.equal((await api.mutate(vendor.secret,pending.id,{version:0},'submit')).status,'under_review');
+    assert.equal((await api.mutate(vendor.secret,pending.id,{version:0},'submit')).status,'approved');
+    assert.equal((await db.query<{status:string}>('SELECT status FROM uploads WHERE id=$1',[upload])).rows[0].status,'approved','publishing makes the vendor image public');
+    const refused=randomUUID();
+    await db.query("INSERT INTO uploads(id,owner_id,purpose,payload,bytes,status) VALUES($1,$2,'product','fixture',1,'rejected')",[refused,vendor.id]);
+    await db.query('UPDATE products SET image_path=$2 WHERE id=$1',[other.id,`/api/media/${refused}`]);
+    await assert.rejects(api.mutate(vendor.secret,other.id,{version:0},'submit'),{code:'IMAGE_REJECTED'});
+    await db.query('UPDATE products SET image_path=NULL WHERE id=$1',[other.id]);
     await assert.rejects(api.mutate(vendor.secret,other.id,{...input,title:'Must roll back',version:0},'edit'),{code:'SKU_EXISTS'});
     assert.equal((await api.detail(other.id,vendor.secret,'vendor')).title,input.title);
     const results=await Promise.allSettled([
@@ -92,13 +103,17 @@ test('catalogue conflicts, invalid data, rollback, reservations and concurrent u
     await assert.rejects(api.mutate(vendor.secret,p.id,{...input,version:1},'edit'),{code:'ACTIVE_RESERVATIONS'});
     await db.query("INSERT INTO user_roles(user_id,role) VALUES($1,'admin')",[vendor.id]);
     await api.mutate(vendor.secret,p.id,{version:1},'submit');
-    await assert.rejects(api.mutate(vendor.secret,p.id,{version:2,decision:'approved',note:'Self'},'review'),{code:'SELF_REVIEW'});
+    await assert.rejects(api.mutate(vendor.secret,p.id,{version:2,decision:'rejected',note:'Self'},'review'),{code:'SELF_REVIEW'});
     await api.mutate(admin.secret,p.id,{version:2,decision:'rejected',note:'Needs revision'},'review');
     await assert.rejects(api.mutate(admin.secret,p.id,{version:3,decision:'approved',note:'Bad transition'},'review'),{code:'INVALID_STATE'});
+    // Listings submitted under the old review flow can still be approved by an admin or published by the vendor.
+    const legacy=await api.create(vendor.secret,{...input,sku:'LEGACY-1'});
+    await db.query("UPDATE products SET status='under_review' WHERE id=$1",[legacy.id]);
+    assert.equal((await api.mutate(admin.secret,legacy.id,{version:0,decision:'approved',note:'Old queue item checked'},'review')).status,'approved');
   } finally {await db.close();}
 });
 test('catalogue HTTP contract, pagination, filtering and CSRF',async()=>{
-  const {db,api,vendor,admin}=await fixture();
+  const {db,api,vendor}=await fixture();
   const settings={origin:'http://localhost:3000',outboxKey:'ab'.repeat(32),secure:false};
   const call=(path:string,method='GET',body?:unknown,secret?:string,origin=settings.origin)=>handleIdentity(new Request(`${settings.origin}/api/${path}`,{
     method,headers:{origin,'content-type':'application/json',...(secret?{cookie:`fendor_session=${secret}`}:{})},...(body?{body:JSON.stringify(body)}:{})
@@ -112,7 +127,6 @@ test('catalogue HTTP contract, pagination, filtering and CSRF',async()=>{
       assert.equal(response.status,201);
       const {product}=await response.json();
       await api.mutate(vendor.secret,product.id,{version:0},'submit');
-      await api.mutate(admin.secret,product.id,{version:1,decision:'approved',note:'Reviewed'},'review');
     }
     const first=await (await call('products?limit=2')).json();
     assert.equal(first.products.length,2); assert.ok(first.nextCursor);

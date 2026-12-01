@@ -102,10 +102,12 @@ export function uploads(db:Database,key:string,origin:string) {
     await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[u.id]);
     const total=(await tx.query<{total:string}>('SELECT COALESCE(sum(bytes),0)::text AS total FROM uploads WHERE owner_id=$1',[u.id])).rows[0];
     if(Number(total.total)+clean.length>100*1024*1024) fail(409,'UPLOAD_QUOTA','Account upload quota reached.');
-    const id=randomUUID(),status=purpose==='proof'?'approved':'pending';
+    // Product images are vendor-controlled since 2026-12-01: they are re-encoded above and only
+    // become public once attached to a live listing. Documents still wait for Fendora review.
+    const id=randomUUID(),status=purpose==='document'?'pending':'approved';
     await tx.query('INSERT INTO uploads(id,owner_id,purpose,payload,bytes,status) VALUES($1,$2,$3,$4,$5,$6)',[id,u.id,purpose,seal(clean.toString('base64'),key),clean.length,status]);
     if(purpose==='proof') await audit(tx,u.id,id,'proof_uploaded','Delivery or return evidence uploaded by the assigned operator.');
-    else await notifyAdmins(tx,`upload-review:${id}`,'Secure upload awaiting review',`${purpose==='product'?'A product image':'A vendor verification document'} has been uploaded and needs review.`,key,origin,'/admin/operations');
+    else if(purpose==='document') await notifyAdmins(tx,`upload-review:${id}`,'Secure upload awaiting review','A vendor verification document has been uploaded and needs review.',key,origin,'/admin/operations');
     return {id,purpose,status,imagePath:`/api/media/${id}`};
    });
   },
