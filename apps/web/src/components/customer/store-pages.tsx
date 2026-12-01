@@ -3,13 +3,13 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { CatalogueProduct, getStore, listStores, MarketplaceApiError, PublicStore } from '../../lib/client/marketplace';
 import { addCartItem, cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
 import { storeHref } from '../../lib/store-slug';
-import { DisplayProduct, displayProductToCartItem, ProductCard } from './home-page';
-import { StoreShare } from './store-share';
+import { DisplayProduct, displayProductToCartItem, ProductArt } from './home-page';
+import { StoreShare, storeUrl } from './store-share';
 import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
 import shop from './storefront-page.module.css';
@@ -19,10 +19,6 @@ const categoryArt: Record<string, Pick<DisplayProduct, 'art' | 'tint'>> = {
   flowers: { art: 'tea', tint: '#ead9cc' }, cakes: { art: 'tea', tint: '#f1dfd8' }, hampers: { art: 'bag', tint: '#ead8c6' },
   'personalised-gifts': { art: 'tamper', tint: '#ddd1c4' }, fashion: { art: 'fashion', tint: '#d8ded8' }, home: { art: 'tea', tint: '#ead9cc' }, other: { art: 'bag', tint: '#dedfe4' },
 };
-
-function toDisplayProduct(product: CatalogueProduct): DisplayProduct {
-  return { id: product.id, variantId: product.variantId, name: product.title, vendor: product.vendor.name, storeSlug: product.vendor.storeSlug, price: `₦${Math.round(product.priceKobo / 100).toLocaleString('en-NG')}`, imagePath: product.imagePath, description: product.description, category: product.category, ...(categoryArt[product.category] ?? categoryArt.other) };
-}
 
 const initials = (name: string) => name.split(/\s+/).filter((w) => /[a-z0-9]/i.test(w)).slice(0, 2).map((w) => w.replace(/[^a-z0-9]/gi, '').charAt(0).toUpperCase()).join('') || 'F';
 const since = (store: PublicStore) => store.verifiedSince ? new Date(store.verifiedSince).toLocaleDateString('en-NG', { month: 'long', year: 'numeric' }) : null;
@@ -60,23 +56,57 @@ function StatePanel({ title, text, action }: { title: string; text: string; acti
   return <div className={shop.statePanel} role="status"><span><Icon name="search" size={24}/></span><h3>{title}</h3><p>{text}</p>{action}</div>;
 }
 
+// Each store gets a stable banner from a curated set of warm palettes that sit well with the Fendora brand.
+const banners = [
+  ['#3b1d12', '#a63b0c', '#fd7a49'], ['#1f2a24', '#2f5d4a', '#c9a46b'], ['#2a1b2e', '#7a2e4f', '#f08a6b'],
+  ['#14232e', '#1f5d6e', '#f2b880'], ['#2b2116', '#7a5a2e', '#f5c46b'], ['#26161b', '#8a2f3a', '#ffb38f'],
+];
+function bannerFor(slug: string) {
+  let h = 0; for (const c of slug) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const [a, b, c] = banners[h % banners.length];
+  return { background: `radial-gradient(circle at 85% 20%, ${c}66 0, transparent 38%), radial-gradient(circle at 10% 110%, ${c}40 0, transparent 45%), linear-gradient(120deg, ${a}, ${b})` };
+}
+const label = (category: string) => category === 'other' ? 'Other gifts' : category.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+const naira = (kobo: number) => `₦${Math.round(kobo / 100).toLocaleString('en-NG')}`;
+
+function StoreProductCard({ product, onAdd }: { product: CatalogueProduct; onAdd: () => void }) {
+  const visual = categoryArt[product.category] ?? categoryArt.other;
+  return <article className={styles.card}>
+    <Link href={`/product/${product.id}`} className={styles.cardMedia} aria-label={product.title}>
+      {product.imagePath ? <Image src={product.imagePath} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /> : <ProductArt type={visual.art} tint={visual.tint} />}
+      <span className={styles.cardTag}>{label(product.category)}</span>
+    </Link>
+    <div className={styles.cardBody}>
+      <h3><Link href={`/product/${product.id}`}>{product.title}</Link></h3>
+      <p className={styles.cardPrice}>{naira(product.priceKobo)}</p>
+      <p className={styles.cardNote}><Icon name="check-circle" size={13} /> Stock confirmed before you pay</p>
+      <div className={styles.cardActions}>
+        <button type="button" onClick={onAdd}><Icon name="shopping-cart" size={15} /> Add to cart</button>
+        <Link href={`/product/${product.id}`}>View</Link>
+      </div>
+    </div>
+  </article>;
+}
+
 export function VendorStorePage({ slug }: { slug: string }) {
   const router = useRouter();
   const [store, setStore] = useState<PublicStore | null>(null);
-  const [products, setProducts] = useState<DisplayProduct[]>([]);
+  const [products, setProducts] = useState<CatalogueProduct[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
   const [error, setError] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState('');
-  const [sharing, setSharing] = useState(false);
+  const [category, setCategory] = useState('');
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('featured');
 
   useEffect(() => {
     const controller = new AbortController();
     setState('loading');
     getStore(slug, undefined, controller.signal).then((result) => {
       if (result.store.slug !== slug) { router.replace(storeHref(result.store.slug)); return; }
-      setStore(result.store); setProducts(result.products.map(toDisplayProduct)); setCursor(result.nextCursor); setState('ready');
+      setStore(result.store); setProducts(result.products); setCursor(result.nextCursor); setState('ready');
       document.title = `${result.store.name} — Fendora store`;
     }).catch((e: unknown) => {
       if (controller.signal.aborted) return;
@@ -86,40 +116,103 @@ export function VendorStorePage({ slug }: { slug: string }) {
     return () => controller.abort();
   }, [slug, router]);
 
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of products) counts.set(p.category, (counts.get(p.category) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [products]);
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = products.filter((p) => (!category || p.category === category) && (!q || p.title.toLowerCase().includes(q) || p.description.toLowerCase().includes(q)));
+    if (sort === 'price-low') return [...list].sort((a, b) => a.priceKobo - b.priceKobo);
+    if (sort === 'price-high') return [...list].sort((a, b) => b.priceKobo - a.priceKobo);
+    return list;
+  }, [products, category, query, sort]);
+  const priceRange = products.length ? [Math.min(...products.map((p) => p.priceKobo)), Math.max(...products.map((p) => p.priceKobo))] : null;
+
   async function loadMore() {
     if (!cursor) return;
     setLoadingMore(true);
-    try { const next = await getStore(slug, cursor); setProducts((p) => [...p, ...next.products.map(toDisplayProduct)]); setCursor(next.nextCursor); }
+    try { const next = await getStore(slug, cursor); setProducts((p) => [...p, ...next.products]); setCursor(next.nextCursor); }
     catch (e) { setNotice(e instanceof Error ? e.message : 'Could not load more products.'); }
     finally { setLoadingMore(false); }
   }
-
-  function addToCart(product: DisplayProduct) { addCartItem(displayProductToCartItem(product)); setNotice(`${product.name} added to cart`); }
+  function addToCart(product: CatalogueProduct) {
+    const visual = categoryArt[product.category] ?? categoryArt.other;
+    addCartItem(displayProductToCartItem({ id: product.id, variantId: product.variantId, name: product.title, vendor: product.vendor.name, storeSlug: product.vendor.storeSlug, price: naira(product.priceKobo), imagePath: product.imagePath, description: product.description, category: product.category, ...visual }));
+    setNotice(`${product.title} added to cart`);
+  }
+  async function share() {
+    if (!store) return;
+    const url = storeUrl(store.slug);
+    if (typeof navigator.share === 'function') { try { await navigator.share({ title: `${store.name} on Fendora`, url }); return; } catch { return; } }
+    document.getElementById('share-store')?.scrollIntoView({ behavior: 'smooth' });
+  }
 
   return <Chrome notice={notice} clearNotice={() => setNotice('')}>
     <div className={`${home.shell} ${styles.body}`}>
-      {state === 'loading' ? <div className={shop.statePanel} aria-live="polite"><span className={shop.loader} /><h3>Opening store</h3><p>Fendora is loading this vendor’s approved products.</p></div>
+      {state === 'loading' ? <div className={styles.skeleton} aria-live="polite" aria-label="Opening store"><div /><span /><i /><i /><i /></div>
         : state === 'missing' ? <StatePanel title="This store isn’t available" text="The link may be mistyped, or the vendor is not currently approved on Fendora." action={<Link className={styles.button} href="/stores">See all vendor stores</Link>} />
         : state === 'error' ? <StatePanel title="We couldn’t load this store" text={error} action={<button className={styles.button} onClick={() => window.location.reload()}>Try again</button>} />
         : store && <>
           <nav className={styles.crumbs} aria-label="Breadcrumb"><Link href="/">Home</Link><span>/</span><Link href="/stores">Vendor stores</Link><span>/</span><b>{store.name}</b></nav>
-          <section className={styles.hero}>
-            <span className={styles.avatar} aria-hidden="true">{initials(store.name)}</span>
-            <div>
-              <p className={home.kicker}>VERIFIED FENDORA VENDOR</p>
-              <h1>{store.name}</h1>
-              <p className={styles.meta}><span><Icon name="check" size={14}/> Business checked by Fendora</span>{since(store) && <span>Approved since {since(store)}</span>}<span>{products.length}{cursor ? '+' : ''} live product{products.length === 1 ? '' : 's'}</span></p>
-              <button type="button" className={styles.shareButton} aria-expanded={sharing} onClick={() => setSharing((v) => !v)}><Icon name="arrow-right" size={15}/> {sharing ? 'Hide sharing' : 'Share this store'}</button>
+
+          <header className={styles.profile}>
+            <div className={styles.banner} style={bannerFor(store.slug)} aria-hidden="true" />
+            <div className={styles.identity}>
+              <span className={styles.logo} aria-hidden="true">{initials(store.name)}</span>
+              <div className={styles.titleBlock}>
+                <h1>{store.name}</h1>
+                <p className={styles.verified}><Icon name="shield-check" size={15} /> Verified by Fendora{since(store) && <span> · since {since(store)}</span>}</p>
+              </div>
+              <div className={styles.profileActions}>
+                <button type="button" className={styles.primaryAction} onClick={share}><Icon name="arrow-right" size={15} /> Share store</button>
+                <a className={styles.secondaryAction} href="#products">Shop now</a>
+              </div>
             </div>
-            <div className={styles.promise}><strong>Ordered and delivered through Fendora</strong><small>The vendor confirms your exact stock first. Fendora handles packaging, payment and delivery, and keeps your details private.</small></div>
-          </section>
-          {sharing && <div className={styles.shareBlock}><StoreShare slug={store.slug} name={store.name} audience="customer" /></div>}
-          <section className={styles.products}>
-            <h2>Products from {store.name}</h2>
-            {products.length ? <div className={shop.grid}>{products.map((product) => <ProductCard key={product.id} product={product} onAdd={() => addToCart(product)} />)}</div>
-              : <StatePanel title="No live products yet" text="This vendor’s listings are being prepared or reviewed. Check back soon, or browse the rest of the marketplace." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />}
+            <dl className={styles.stats}>
+              <div><dt>Live products</dt><dd>{products.length}{cursor ? '+' : ''}</dd></div>
+              <div><dt>Categories</dt><dd>{categories.length || '—'}</dd></div>
+              <div><dt>Price range</dt><dd>{priceRange ? (priceRange[0] === priceRange[1] ? naira(priceRange[0]) : `${naira(priceRange[0])} – ${naira(priceRange[1])}`) : '—'}</dd></div>
+              <div><dt>Delivery</dt><dd>Abuja, by Fendora</dd></div>
+            </dl>
+          </header>
+
+          <ul className={styles.trust} aria-label="Why shop here">
+            <li><Icon name="shield-check" size={20} /><b>Checked business</b><span>Fendora reviewed this vendor before approving the store.</span></li>
+            <li><Icon name="check-circle" size={20} /><b>Stock confirmed first</b><span>The vendor confirms your exact item before you pay.</span></li>
+            <li><Icon name="gift" size={20} /><b>Gift-ready</b><span>Add packaging and a personal message at checkout.</span></li>
+            <li><Icon name="truck" size={20} /><b>Delivered by Fendora</b><span>We collect, deliver and keep you updated.</span></li>
+          </ul>
+
+          <section id="products" className={styles.products} aria-labelledby="store-products">
+            <div className={styles.productsHead}>
+              <div><p className={home.kicker}>THE COLLECTION</p><h2 id="store-products">Shop {store.name}</h2></div>
+              <div className={styles.tools}>
+                <label className={styles.search}><Icon name="search" size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search this store" aria-label="Search this store" /></label>
+                <label className={styles.sort}><span>Sort</span><select value={sort} onChange={(e) => setSort(e.target.value)}><option value="featured">Featured</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select></label>
+              </div>
+            </div>
+            {categories.length > 1 && <div className={styles.chips} role="group" aria-label="Filter by category">
+              <button type="button" aria-pressed={!category} onClick={() => setCategory('')}>All <small>{products.length}</small></button>
+              {categories.map(([value, count]) => <button type="button" key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{label(value)} <small>{count}</small></button>)}
+            </div>}
+            {visible.length ? <div className={styles.grid}>{visible.map((product) => <StoreProductCard key={product.id} product={product} onAdd={() => addToCart(product)} />)}</div>
+              : products.length ? <StatePanel title="Nothing matches that search" text="Try another word or category." action={<button className={styles.button} onClick={() => { setQuery(''); setCategory(''); }}>Show everything</button>} />
+              : <StatePanel title={`${store.name} is stocking up`} text="New listings appear here as soon as Fendora approves them. Browse the marketplace in the meantime." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />}
             {cursor && <button className={styles.more} disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading…' : 'Show more products'}</button>}
           </section>
+
+          <section className={styles.steps} aria-labelledby="how-it-works">
+            <h2 id="how-it-works">How ordering from {store.name} works</h2>
+            <ol>
+              <li><b>1</b><h3>Choose and request</h3><p>Pick a product, the quantity and whether it’s a gift. No payment yet.</p></li>
+              <li><b>2</b><h3>{store.name} confirms</h3><p>The vendor checks and reserves your exact item, and Fendora prices delivery.</p></li>
+              <li><b>3</b><h3>Pay and relax</h3><p>Pay securely online. Fendora collects, delivers and keeps you updated.</p></li>
+            </ol>
+          </section>
+
+          <div id="share-store" className={styles.shareBlock}><StoreShare slug={store.slug} name={store.name} audience="customer" /></div>
         </>}
     </div>
   </Chrome>;
@@ -128,21 +221,28 @@ export function VendorStorePage({ slug }: { slug: string }) {
 export function StoreDirectoryPage() {
   const [stores, setStores] = useState<(PublicStore & { productCount: number })[] | null>(null);
   const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     listStores(controller.signal).then((r) => setStores(r.stores)).catch((e: unknown) => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Fendora could not load vendor stores.'); });
     return () => controller.abort();
   }, []);
+  const shown = (stores ?? []).filter((s) => s.name.toLowerCase().includes(query.trim().toLowerCase()));
   return <Chrome>
     <div className={`${home.shell} ${styles.body}`}>
-      <section className={shop.intro}><div><p className={home.kicker}>FENDORA VENDORS</p><h1>Shop by vendor</h1><p>Every store here belongs to a business Fendora has checked and approved. Orders still go through Fendora, so stock is confirmed before you pay.</p></div></section>
+      <section className={styles.directoryHero}>
+        <div><p className={home.kicker}>FENDORA VENDORS</p><h1>Shop by vendor</h1><p>Every store here belongs to a business Fendora has checked and approved. Orders still go through Fendora, so stock is confirmed before you pay.</p></div>
+        {!!stores?.length && <label className={styles.search}><Icon name="search" size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a vendor" aria-label="Find a vendor" /></label>}
+      </section>
       {error ? <StatePanel title="We couldn’t load vendor stores" text={error} />
-        : !stores ? <div className={shop.statePanel} aria-live="polite"><span className={shop.loader} /><h3>Loading vendor stores</h3><p>Fendora is checking approved vendors.</p></div>
+        : !stores ? <div className={styles.skeleton} aria-live="polite" aria-label="Loading vendor stores"><i /><i /><i /></div>
         : !stores.length ? <StatePanel title="Vendor stores are being prepared" text="Approved vendors appear here once they have a live product." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />
-        : <div className={styles.directory}>{stores.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard}>
-            <span className={styles.avatar} aria-hidden="true">{initials(store.name)}</span>
-            <div><h2>{store.name}</h2><p>{store.productCount} live product{store.productCount === 1 ? '' : 's'}{since(store) ? ` · Approved since ${since(store)}` : ''}</p></div>
-            <b>Visit store <Icon name="arrow-right" size={14}/></b>
+        : !shown.length ? <StatePanel title="No vendor by that name" text="Check the spelling or browse all stores." action={<button className={styles.button} onClick={() => setQuery('')}>Show all stores</button>} />
+        : <div className={styles.directory}>{shown.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard}>
+            <span className={styles.storeBanner} style={bannerFor(store.slug)} aria-hidden="true" />
+            <span className={styles.storeLogo} aria-hidden="true">{initials(store.name)}</span>
+            <div><h2>{store.name}</h2><p><Icon name="shield-check" size={13} /> Verified{since(store) ? ` since ${since(store)}` : ''}</p></div>
+            <footer><span>{store.productCount} live product{store.productCount === 1 ? '' : 's'}</span><b>Visit store <Icon name="arrow-right" size={14}/></b></footer>
           </Link>)}</div>}
     </div>
   </Chrome>;
