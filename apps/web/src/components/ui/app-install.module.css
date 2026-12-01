@@ -1,0 +1,7 @@
+.banner { position: fixed; z-index: 60; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius: 16px; background: #fff; color: var(--color-text); box-shadow: 0 10px 30px rgb(25 18 15 / 18%); }
+.icon { flex: none; border-radius: 10px; }
+.text { flex: 1; min-width: 0; margin: 0; display: grid; font-size: 14px; line-height: 1.35; }
+.text span { color: var(--color-muted); }
+.install { flex: none; min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: #fe5a01; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.close { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--color-muted); font-size: 22px; line-height: 1; cursor: pointer; }
+@media print { .banner { display: none; } }
