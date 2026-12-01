@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { getStoreBranding, saveStoreBranding, uploadProductImage, type StoreBranding, type VendorProduct } from '../../lib/client/marketplace';
 import { storeHref } from '../../lib/store-slug';
+import { accentStyle } from '../customer/store-pages';
 import { Icon } from '../ui/icon';
 import styles from './store-customiser.module.css';
 
@@ -37,7 +38,7 @@ export function StoreCustomiser({ name, slug, products }: { name: string; slug: 
   const live = products.filter((p) => p.status === 'approved').slice(0, 3);
   return <>
     <div className={styles.heading}>
-      <div><small>STORE MANAGEMENT · BRANDING</small><h1>Customise your store</h1><p>Add your logo, a banner, a headline and a tagline. Customers see the changes as soon as you save.</p></div>
+      <div><small>STORE MANAGEMENT · BRANDING</small><h1>Customise your store</h1><p>Add your logo, a banner, a headline and a tagline, and choose your store colour. Customers see the changes as soon as you save.</p></div>
       <Link className={styles.view} href={storeHref(slug)} target="_blank" rel="noopener">View your store <Icon name="arrow-right" size={15} /></Link>
     </div>
     {notice && <div className={styles.notice} role="status">{notice}</div>}
@@ -67,6 +68,14 @@ export function StoreCustomiser({ name, slug, products }: { name: string; slug: 
           <label>Headline<input maxLength={60} value={form.headline} onChange={(e) => set('headline', e.target.value)} placeholder="e.g. Cakes made for celebrations" /><small>{form.headline.length}/60 · shown large on your banner</small></label>
           <label>Tagline<input maxLength={120} value={form.tagline} onChange={(e) => set('tagline', e.target.value)} placeholder="e.g. Freshly baked in Abuja, delivered by Fendora" /><small>{form.tagline.length}/120 · keep it true: Fendora handles delivery and payment</small></label>
         </section>
+        <section>
+          <h2>Store colour</h2>
+          <p className={styles.hint}>Used for your buttons, badges and category filters. Leave it on Fendora colours, or pick any colour you like.</p>
+          <div className={styles.colourRow}>
+            <button type="button" className={styles.colourOption} aria-pressed={!form.accent} onClick={() => set('accent', null)}><span style={{ background: '#fd7a49' }} />Fendora colours</button>
+            <label className={styles.colourOption} data-active={!!form.accent}><input type="color" value={form.accent ?? '#7c3aed'} onChange={(e) => set('accent', e.target.value.toLowerCase())} aria-label="Pick a store colour" /><span style={{ background: form.accent ?? 'conic-gradient(#f44, #fd4, #4d4, #4df, #44f, #f4f, #f44)' }} />{form.accent ? `Custom ${form.accent.toUpperCase()}` : 'Pick a custom colour'}</label>
+          </div>
+        </section>
         <section className={styles.auto}>
           <h2>Added automatically</h2>
           <p><Icon name="tag" size={15} /><span><b>Categories</b> come from your live products.</span></p>
@@ -77,7 +86,7 @@ export function StoreCustomiser({ name, slug, products }: { name: string; slug: 
         <button className={styles.save} disabled={!!busy}>{busy === 'save' ? 'Saving…' : 'Save store'}</button>
       </form>
 
-      <aside className={styles.preview} aria-label="Preview">
+      <aside className={styles.preview} style={accentStyle(form.accent)} aria-label="Preview">
         <small className={styles.previewLabel}>PREVIEW</small>
         <div className={styles.pBanner} style={form.bannerPath ? undefined : { background: 'linear-gradient(120deg, #2a1b2e, #7a2e4f)' }}>
           {form.bannerPath && <Image src={form.bannerPath} fill sizes="420px" alt="" unoptimized />}

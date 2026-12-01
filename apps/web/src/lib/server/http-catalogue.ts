@@ -15,7 +15,7 @@ export async function catalogueResponse(req:Request,path:string[],db:Database,se
     if(req.method==='GET') return Response.json(await service.get(secret),{headers});
     if(req.method==='POST') {
       const input=await body(req);
-      if(Object.keys(input).some(k=>!['version','headline','tagline','logoPath','bannerPath'].includes(k))) fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
+      if(Object.keys(input).some(k=>!['version','headline','tagline','accent','logoPath','bannerPath'].includes(k))) fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
       return Response.json(await service.save(secret,input),{headers});
     }
     fail(404,'NOT_FOUND','Endpoint not found.');

@@ -8,21 +8,21 @@ import { storeSlug, storeSlugPrefix } from '../store-slug.ts';
 // Exposes the business name, store link, approval date and vendor-chosen branding only: never contact details,
 // pickup address, registration number, documents, stock quantities or the vendor's user id.
 const approvedVendor = `a.status='approved' AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=a.user_id AND r.role='vendor')`;
-type Branding = { headline: string | null; tagline: string | null; logo_id: string | null; banner_id: string | null };
+type Branding = { headline: string | null; tagline: string | null; accent: string | null; logo_id: string | null; banner_id: string | null };
 type VendorRow = { user_id: string; business_name: string; reviewed_at: Date | string | null } & Partial<Branding>;
-export type PublicStore = { name: string; slug: string; verifiedSince: string | null; headline: string; tagline: string; logoPath: string | null; bannerPath: string | null };
+export type PublicStore = { name: string; slug: string; verifiedSince: string | null; headline: string; tagline: string; accent: string | null; logoPath: string | null; bannerPath: string | null };
 const media = (id: string | null | undefined) => id ? `/api/media/${id}` : null;
 const presentStore = (row: VendorRow): PublicStore => ({
   name: row.business_name,
   slug: storeSlug(row.business_name, row.user_id),
   verifiedSince: row.reviewed_at ? new Date(row.reviewed_at).toISOString() : null,
-  headline: row.headline ?? '', tagline: row.tagline ?? '',
+  headline: row.headline ?? '', tagline: row.tagline ?? '', accent: row.accent ?? null,
   logoPath: media(row.logo_id), bannerPath: media(row.banner_id),
 });
 // Only the vendor's own non-rejected images are linked; the media route serves them publicly
 // while the store is live.
 const brandingJoin = `LEFT JOIN store_profiles sp ON sp.user_id=a.user_id`;
-const brandingColumns = `sp.headline,sp.tagline,
+const brandingColumns = `sp.headline,sp.tagline,sp.accent,
  (SELECT u.id FROM uploads u WHERE u.id=sp.logo_id AND u.owner_id=a.user_id AND u.status='approved') AS logo_id,
  (SELECT u.id FROM uploads u WHERE u.id=sp.banner_id AND u.owner_id=a.user_id AND u.status='approved') AS banner_id`;
 const NEW_DAYS = 14, BESTSELLER_MIN_PAID = 3;
@@ -61,7 +61,7 @@ export function stores(db: Database) {
     async list() {
       const rows = (await db.query<VendorRow & { product_count: string | number }>(`SELECT a.user_id,a.business_name,a.reviewed_at,${brandingColumns},count(p.id) AS product_count
         FROM vendor_applications a JOIN products p ON p.vendor_user_id=a.user_id AND ${publicGate} ${brandingJoin}
-        WHERE ${approvedVendor} GROUP BY a.user_id,a.business_name,a.reviewed_at,sp.headline,sp.tagline,sp.logo_id,sp.banner_id ORDER BY lower(a.business_name),a.user_id LIMIT 200`)).rows;
+        WHERE ${approvedVendor} GROUP BY a.user_id,a.business_name,a.reviewed_at,sp.headline,sp.tagline,sp.accent,sp.logo_id,sp.banner_id ORDER BY lower(a.business_name),a.user_id LIMIT 200`)).rows;
       return { stores: rows.map(r => ({ ...presentStore(r), productCount: Number(r.product_count) })) };
     },
   };
@@ -77,8 +77,8 @@ function plain(value: unknown, name: string, max: number) {
 }
 export function storeProfile(db: Database) {
   async function read(tx: Sql, id: string) {
-    const row = (await tx.query<Branding & { version: number }>('SELECT headline,tagline,logo_id,banner_id,version FROM store_profiles WHERE user_id=$1', [id])).rows[0];
-    return { headline: row?.headline ?? '', tagline: row?.tagline ?? '', logoPath: media(row?.logo_id), bannerPath: media(row?.banner_id), version: row?.version ?? 0 };
+    const row = (await tx.query<Branding & { version: number }>('SELECT headline,tagline,accent,logo_id,banner_id,version FROM store_profiles WHERE user_id=$1', [id])).rows[0];
+    return { headline: row?.headline ?? '', tagline: row?.tagline ?? '', accent: row?.accent ?? null, logoPath: media(row?.logo_id), bannerPath: media(row?.banner_id), version: row?.version ?? 0 };
   }
   return {
     async get(secret: string | undefined) {
@@ -87,6 +87,8 @@ export function storeProfile(db: Database) {
     async save(secret: string | undefined, input: Record<string, unknown>) {
       if (!Number.isSafeInteger(input.version) || Number(input.version) < 0) fail(400, 'INVALID_INPUT', 'Check version.');
       const headline = plain(input.headline, 'headline', 60), tagline = plain(input.tagline, 'tagline', 120);
+      // Any colour the vendor picks; null keeps Fendora's palette (founder, 2026-12-01).
+      const accent = input.accent === null || input.accent === undefined ? null : typeof input.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(input.accent) ? input.accent.toLowerCase() : fail(400, 'INVALID_INPUT', 'Choose a colour as #RRGGBB.');
       const image = (value: unknown, name: string) => {
         if (value === null || value === undefined) return null;
         if (typeof value !== 'string' || !/^\/api\/media\/[0-9a-f-]{36}$/.test(value)) fail(400, 'INVALID_INPUT', `Upload a ${name} image.`);
@@ -101,8 +103,8 @@ export function storeProfile(db: Database) {
         }
         const current = await read(tx, by);
         if (current.version !== input.version) fail(409, 'STALE_VERSION', 'Your store settings changed. Reload before saving.');
-        await tx.query(`INSERT INTO store_profiles(user_id,headline,tagline,logo_id,banner_id,version,updated_at) VALUES($1,$2,$3,$4,$5,1,now())
-          ON CONFLICT(user_id) DO UPDATE SET headline=$2,tagline=$3,logo_id=$4,banner_id=$5,version=store_profiles.version+1,updated_at=now()`, [by, headline, tagline, logo, banner]);
+        await tx.query(`INSERT INTO store_profiles(user_id,headline,tagline,accent,logo_id,banner_id,version,updated_at) VALUES($1,$2,$3,$4,$5,$6,1,now())
+          ON CONFLICT(user_id) DO UPDATE SET headline=$2,tagline=$3,accent=$4,logo_id=$5,banner_id=$6,version=store_profiles.version+1,updated_at=now()`, [by, headline, tagline, accent, logo, banner]);
         await tx.query('INSERT INTO operation_audit(id,actor_id,subject_id,action,note) VALUES($1,$2,$2,$3,$4)', [randomUUID(), by, 'store_profile_updated', 'Vendor updated store branding']);
         return read(tx, by);
       });

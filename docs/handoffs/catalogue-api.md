@@ -98,10 +98,10 @@ A slug is `<business-name>-<first 6 hex of the vendor id>` (`src/lib/store-slug.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | /api/vendor/store | Own branding `{headline,tagline,logoPath,bannerPath,version}`; approved vendor only |
+| GET | /api/vendor/store | Own branding `{headline,tagline,accent,logoPath,bannerPath,version}`; approved vendor only |
 | POST | /api/vendor/store | Replace branding with the same fields plus latest `version`; 409 `STALE_VERSION` on conflict |
 
-Stores keep Fendora's own colours; there is no per-store colour. `logoPath`/`bannerPath` are null or `/api/media/<id>` of the vendor's own approved product-purpose upload (`POST /api/uploads?purpose=product`). Text is trimmed, control characters removed; headline ≤60, tagline ≤120. Public `store` objects now include `headline,tagline,logoPath,bannerPath`; store detail products include `badge` (`bestseller`, `new` or null). Branding images are served publicly only while the vendor is approved.
+`accent` is null (Fendora's palette, the default) or any `#rrggbb` colour; text on it is chosen black or white for contrast. `logoPath`/`bannerPath` are null or `/api/media/<id>` of the vendor's own approved product-purpose upload (`POST /api/uploads?purpose=product`). Text is trimmed, control characters removed; headline ≤60, tagline ≤120. Public `store` objects now include `headline,tagline,accent,logoPath,bannerPath`; store detail products include `badge` (`bestseller`, `new` or null). Branding images are served publicly only while the vendor is approved.
 
 Products accept optional `compareAtKobo` on create/edit (null or an integer above `priceKobo`). Public products include `compareAtKobo` only when it is above the current price. Migration `014-store-branding.sql` adds `store_profiles` and `product_variants.compare_at_kobo`.
 
