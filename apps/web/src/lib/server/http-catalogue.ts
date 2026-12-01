@@ -2,13 +2,23 @@ import type { Database } from './database.ts';
 import { catalogue } from './catalogue.ts';
 import { body } from './http-input.ts';
 import { fail } from './identity.ts';
-import { stores } from './stores.ts';
-const fields=['title','description','category','imagePath','sku','priceKobo','stockQuantity'];
+import { stores, storeProfile } from './stores.ts';
+const fields=['title','description','category','imagePath','sku','priceKobo','compareAtKobo','stockQuantity'];
 export async function catalogueResponse(req:Request,path:string[],db:Database,secret:string|undefined,headers:Headers,settings?:{outboxKey:string;origin:string}):Promise<Response|null> {
   if(path[0]==='stores') {
     if(req.method!=='GET'||path.length>2) fail(404,'NOT_FOUND','Endpoint not found.');
     const service=stores(db);
     return Response.json(path.length===1?await service.list():await service.detail(path[1],new URL(req.url).searchParams),{headers});
+  }
+  if(path[0]==='vendor'&&path[1]==='store'&&path.length===2) {
+    const service=storeProfile(db);
+    if(req.method==='GET') return Response.json(await service.get(secret),{headers});
+    if(req.method==='POST') {
+      const input=await body(req);
+      if(Object.keys(input).some(k=>!['version','headline','tagline','accent','logoPath','bannerPath'].includes(k))) fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
+      return Response.json(await service.save(secret,input),{headers});
+    }
+    fail(404,'NOT_FOUND','Endpoint not found.');
   }
   const scope=path[0]==='products'?'public':path[1]==='products' && ['vendor','admin'].includes(path[0])?path[0] as 'vendor'|'admin':null;
   if(!scope) return null;

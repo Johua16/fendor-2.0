@@ -21,7 +21,11 @@ function content(input:Record<string,unknown>) {
   const imagePath=input.imagePath===null ? null : text(input.imagePath,'image path',1,300);
   // Only controlled, same-origin media. Never fetch arbitrary vendor URLs or render uploaded HTML/SVG.
   if(imagePath && !/^\/media\/catalogue\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(imagePath) && !/^\/api\/media\/[0-9a-f-]{36}$/.test(imagePath)) fail(400,'INVALID_INPUT','Use an approved catalogue media path.');
-  return {title,description,category,imagePath,sku:text(input.sku,'SKU',1,80),priceKobo:integer(input.priceKobo,'price',1,Number.MAX_SAFE_INTEGER),stockQuantity:integer(input.stockQuantity,'stock')};
+  const priceKobo=integer(input.priceKobo,'price',1,Number.MAX_SAFE_INTEGER);
+  // Optional "was" price for a crossed-out sale price. Display only; it must be above the current price.
+  const compareAtKobo=input.compareAtKobo===undefined||input.compareAtKobo===null?null:integer(input.compareAtKobo,'original price',1,Number.MAX_SAFE_INTEGER);
+  if(compareAtKobo!==null&&compareAtKobo<=priceKobo) fail(400,'INVALID_INPUT','The original price must be higher than the selling price.');
+  return {title,description,category,imagePath,sku:text(input.sku,'SKU',1,80),priceKobo,compareAtKobo,stockQuantity:integer(input.stockQuantity,'stock')};
 }
 export async function actor(tx:Sql,secret:string|undefined,role:'admin'|'vendor'|'customer') {
   if(!secret || !/^[A-Za-z0-9_-]{43}$/.test(secret)) fail(401,'UNAUTHENTICATED','Sign in to continue.');
@@ -41,19 +45,19 @@ async function approvedVendor(tx:Sql,id:string) {
 export const publicGate=`p.status='approved' AND EXISTS(SELECT 1 FROM vendor_applications a WHERE a.user_id=p.vendor_user_id AND a.status='approved')
  AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=p.vendor_user_id AND r.role='vendor')`;
 export const columns=`p.id,p.vendor_user_id,p.title,p.description,p.category,p.image_path,p.status,p.version,p.review_note,
- v.id AS variant_id,v.sku,v.price_kobo,v.stock_quantity,v.reserved_quantity,
+ v.id AS variant_id,v.sku,v.price_kobo,v.compare_at_kobo,v.stock_quantity,v.reserved_quantity,p.created_at,
  (SELECT va.business_name FROM vendor_applications va WHERE va.user_id=p.vendor_user_id) AS vendor_name`;
-export type Row=Record<string,unknown>&{id:string;vendor_user_id:string;vendor_name:string|null;title:string;description:string;category:string;image_path:string|null;status:string;version:number;review_note:string|null;variant_id:string;sku:string;price_kobo:string|number;stock_quantity:number;reserved_quantity:number};
+export type Row=Record<string,unknown>&{id:string;vendor_user_id:string;vendor_name:string|null;title:string;description:string;category:string;image_path:string|null;status:string;version:number;review_note:string|null;variant_id:string;sku:string;price_kobo:string|number;compare_at_kobo:string|number|null;created_at:Date|string;stock_quantity:number;reserved_quantity:number};
 // Founder-facing storefront change 2026-12-01: public products name their approved vendor and link to its store.
 // Only the business name and store slug are public; contact, address and registration details stay private.
-type PublicProduct={id:string;title:string;description:string;category:string;imagePath:string|null;variantId:string;priceKobo:number;currency:string;availability:string;vendor:{name:string;storeSlug:string}};
+type PublicProduct={id:string;title:string;description:string;category:string;imagePath:string|null;variantId:string;priceKobo:number;compareAtKobo:number|null;currency:string;availability:string;vendor:{name:string;storeSlug:string}};
 type ManagedProduct=PublicProduct&{status:string;version:number;reviewNote:string|null;sku:string;stockQuantity:number;reservedQuantity:number};
 export function present(row:Row,internal:true):ManagedProduct;
 export function present(row:Row,internal?:false):PublicProduct;
 export function present(row:Row,internal:boolean):PublicProduct|ManagedProduct;
 export function present(row:Row,internal=false):PublicProduct|ManagedProduct {
   const product={id:row.id,title:row.title,description:row.description,category:row.category,imagePath:row.image_path,
-    variantId:row.variant_id,priceKobo:Number(row.price_kobo),currency:'NGN',availability:'confirmation_required',
+    variantId:row.variant_id,priceKobo:Number(row.price_kobo),compareAtKobo:row.compare_at_kobo!==null&&row.compare_at_kobo!==undefined&&Number(row.compare_at_kobo)>Number(row.price_kobo)?Number(row.compare_at_kobo):null,currency:'NGN',availability:'confirmation_required',
     vendor:{name:row.vendor_name??'Fendora vendor',storeSlug:storeSlug(row.vendor_name??'',row.vendor_user_id)}};
   return internal ? {...product,status:row.status,version:row.version,reviewNote:row.review_note,sku:row.sku,stockQuantity:row.stock_quantity,reservedQuantity:row.reserved_quantity} : product;
 }
@@ -99,7 +103,7 @@ export function catalogue(db:Database,notifications?:NotificationSettings) {
         await tx.query('UPDATE products SET title=$2,description=$3,category=$4,image_path=$5 WHERE id=$1',[id,edited.title,edited.description,edited.category,edited.imagePath]);
         const conflict=(await tx.query('SELECT id FROM product_variants WHERE vendor_user_id=$1 AND sku=$2 AND product_id<>$3',[by,edited.sku,id])).rows.length;
         if(conflict) fail(409,'SKU_EXISTS','SKU already belongs to another product.');
-        await tx.query('UPDATE product_variants SET sku=$2,price_kobo=$3,stock_quantity=$4 WHERE product_id=$1',[id,edited.sku,edited.priceKobo,edited.stockQuantity]);
+        await tx.query('UPDATE product_variants SET sku=$2,price_kobo=$3,stock_quantity=$4,compare_at_kobo=$5 WHERE product_id=$1',[id,edited.sku,edited.priceKobo,edited.stockQuantity,edited.compareAtKobo]);
       } else if(action==='submit') {
         // 'submit' now publishes directly. A listing Fendora took down (rejected) must be edited first.
         if(old.status==='rejected') fail(409,'TAKEN_DOWN','Fendora took this listing down. Edit it to address the note, then publish again.');
@@ -143,7 +147,7 @@ export function catalogue(db:Database,notifications?:NotificationSettings) {
         if((await tx.query('SELECT id FROM product_variants WHERE vendor_user_id=$1 AND sku=$2',[by,data.sku])).rows.length) fail(409,'SKU_EXISTS','SKU already exists.');
         const id=randomUUID();
         await tx.query('INSERT INTO products(id,vendor_user_id,title,description,category,image_path) VALUES($1,$2,$3,$4,$5,$6)',[id,by,data.title,data.description,data.category,data.imagePath]);
-        await tx.query('INSERT INTO product_variants(id,product_id,vendor_user_id,sku,price_kobo,stock_quantity) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),id,by,data.sku,data.priceKobo,data.stockQuantity]);
+        await tx.query('INSERT INTO product_variants(id,product_id,vendor_user_id,sku,price_kobo,stock_quantity,compare_at_kobo) VALUES($1,$2,$3,$4,$5,$6,$7)',[randomUUID(),id,by,data.sku,data.priceKobo,data.stockQuantity,data.compareAtKobo]);
         await audit(tx,id,by,null,'draft',0,'Product created');
         return present(await get(tx,id),true);
       });

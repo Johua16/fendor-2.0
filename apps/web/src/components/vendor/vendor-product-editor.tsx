@@ -24,6 +24,7 @@ export function VendorProductEditor({ product, onClose, onSaved }: Props) {
   const [category, setCategory] = useState(product.category);
   const [sku, setSku] = useState(product.sku);
   const [price, setPrice] = useState(String(product.priceKobo / 100));
+  const [was, setWas] = useState(product.compareAtKobo ? String(product.compareAtKobo / 100) : '');
   const [stock, setStock] = useState(String(product.stockQuantity));
   const [imagePath, setImagePath] = useState<string | null>(product.imagePath);
   const [notice, setNotice] = useState('');
@@ -59,6 +60,7 @@ export function VendorProductEditor({ product, onClose, onSaved }: Props) {
         imagePath,
         sku,
         priceKobo: Math.round(Number(price) * 100),
+        compareAtKobo: was.trim() ? Math.round(Number(was) * 100) : null,
         stockQuantity: Number(stock),
       });
       await onSaved();
@@ -92,6 +94,7 @@ export function VendorProductEditor({ product, onClose, onSaved }: Props) {
         <label>SKU<input disabled={locked} required value={sku} onChange={event => setSku(event.target.value)} /></label>
         <label>Price (NGN)<input disabled={locked} required min="1" step="0.01" type="number" value={price} onChange={event => setPrice(event.target.value)} /></label>
       </div>
+      <label>Original price before discount (optional)<input disabled={locked} min="1" step="0.01" type="number" value={was} onChange={event => setWas(event.target.value)} placeholder="Leave empty if not on sale" /><small>Shown crossed out next to your price. It must be higher than your price.</small></label>
       <label>Stock quantity<input disabled={locked} required min={product.reservedQuantity} step="1" type="number" value={stock} onChange={event => setStock(event.target.value)} /><small>{product.reservedQuantity} currently reserved · {Math.max(0, Number(stock || 0) - product.reservedQuantity)} available after saving</small></label>
       <footer><button type="button" className={styles.secondary} onClick={onClose}>Cancel</button><button className={styles.primary} disabled={busy || locked}>{busy ? 'Saving changes…' : 'Save changes'}</button></footer>
     </form>

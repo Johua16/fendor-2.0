@@ -93,3 +93,15 @@ Stock quantity is vendor-reported, not a guarantee or a reservation. Zero stock 
 | GET | /api/stores/:slug | `{store:{name,slug,verifiedSince},products:[public product],nextCursor}`; accepts `limit` (1-50, default 50) and `after` |
 
 A slug is `<business-name>-<first 6 hex of the vendor id>` (`src/lib/store-slug.ts`). The id suffix decides the lookup, so links survive a rename; the response carries the canonical slug and the page redirects to it. A store is visible only while the application is `approved` and the user holds the vendor role, using the same gate as public products; otherwise 404. `verifiedSince` is the latest approval time. Pages: `/stores` and `/store/<slug>`.
+
+## Store branding and sale prices (2026-12-01)
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | /api/vendor/store | Own branding `{headline,tagline,accent,logoPath,bannerPath,version}`; approved vendor only |
+| POST | /api/vendor/store | Replace branding with the same fields plus latest `version`; 409 `STALE_VERSION` on conflict |
+
+`accent` is one of `fendora`, `plum`, `rose`, `emerald`, `ocean`, `gold`. `logoPath`/`bannerPath` are null or `/api/media/<id>` of the vendor's own approved product-purpose upload (`POST /api/uploads?purpose=product`). Text is trimmed, control characters removed; headline ≤60, tagline ≤120. Public `store` objects now include `headline,tagline,accent,logoPath,bannerPath`; store detail products include `badge` (`bestseller`, `new` or null). Branding images are served publicly only while the vendor is approved.
+
+Products accept optional `compareAtKobo` on create/edit (null or an integer above `priceKobo`). Public products include `compareAtKobo` only when it is above the current price. Migration `014-store-branding.sql` adds `store_profiles` and `product_variants.compare_at_kobo`.
+
