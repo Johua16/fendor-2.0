@@ -20,3 +20,5 @@
 .productLink{color:inherit;text-decoration:none}.productLink:hover{color:var(--c-a63b0c)}.productImage{position:relative;height:144px;overflow:hidden;border-radius:9px;background:var(--c-f1ece9)}.productImage img{object-fit:cover}.catalogueState{min-height:170px;border:1px dashed var(--c-dacbc5);border-radius:14px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--c-756a66);padding:24px}.catalogueState a{color:var(--c-a63b0c);font-weight:800}
 
 @media(max-width:980px){.actions a:first-child{display:flex;min-height:44px}.actions a:first-child span{display:inline;font-size:11px}}
+.discovery>div{min-width:0}
+@media(max-width:720px){.productCard small{font-size:11px}.vendorLine{font-size:11px}}

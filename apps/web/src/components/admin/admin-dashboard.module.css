@@ -26,3 +26,14 @@
  .mobileLogout{padding:8px}
  .mobileLogout small{display:none}
 }
+/* Phones: product and order tables become stacked cards instead of a sideways-scrolling table. */
+@media(max-width:640px){
+.table{overflow-x:visible}
+.productHead,.orderHead{display:none}
+.productRow,.orderRow{min-width:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;padding:16px;font-size:13px}
+.productRow>:first-child,.orderRow>.orderProduct,.productRow>:last-child,.orderRow>:last-child,.productRow em,.orderRow em{grid-column:1/-1}
+.orderRow>.orderProduct{order:-1;font-weight:700;font-size:14px}
+.productRow [data-label]::before,.orderRow [data-label]::before{content:attr(data-label);display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--c-786b65);margin-bottom:2px}
+.productRow button,.orderRow button{font-size:13px;padding:10px 14px;min-height:40px}
+.inlineForm{grid-template-columns:1fr}
+}
