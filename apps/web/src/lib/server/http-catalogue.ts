@@ -2,8 +2,14 @@ import type { Database } from './database.ts';
 import { catalogue } from './catalogue.ts';
 import { body } from './http-input.ts';
 import { fail } from './identity.ts';
+import { stores } from './stores.ts';
 const fields=['title','description','category','imagePath','sku','priceKobo','stockQuantity'];
 export async function catalogueResponse(req:Request,path:string[],db:Database,secret:string|undefined,headers:Headers,settings?:{outboxKey:string;origin:string}):Promise<Response|null> {
+  if(path[0]==='stores') {
+    if(req.method!=='GET'||path.length>2) fail(404,'NOT_FOUND','Endpoint not found.');
+    const service=stores(db);
+    return Response.json(path.length===1?await service.list():await service.detail(path[1],new URL(req.url).searchParams),{headers});
+  }
   const scope=path[0]==='products'?'public':path[1]==='products' && ['vendor','admin'].includes(path[0])?path[0] as 'vendor'|'admin':null;
   if(!scope) return null;
   const rest=path.slice(scope==='public'?1:2), service=catalogue(db,settings);

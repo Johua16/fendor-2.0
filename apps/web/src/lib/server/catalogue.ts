@@ -3,6 +3,7 @@ import type { Database, Sql } from './database.ts';
 import { fail, text } from './identity.ts';
 import { digest } from './security.ts';
 import { notify, notifyAdmins } from './notifications.ts';
+import { storeSlug } from '../store-slug.ts';
 
 export function uuid(value: unknown): string {
   if(typeof value!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) fail(400,'INVALID_INPUT','Invalid ID.');
@@ -37,19 +38,23 @@ async function approvedVendor(tx:Sql,id:string) {
   const application=(await tx.query<{status:string}>('SELECT status FROM vendor_applications WHERE user_id=$1 FOR SHARE',[id])).rows[0];
   if(application?.status!=='approved') fail(403,'VENDOR_NOT_APPROVED','Approved vendor access required.');
 }
-const publicGate=`p.status='approved' AND EXISTS(SELECT 1 FROM vendor_applications a WHERE a.user_id=p.vendor_user_id AND a.status='approved')
+export const publicGate=`p.status='approved' AND EXISTS(SELECT 1 FROM vendor_applications a WHERE a.user_id=p.vendor_user_id AND a.status='approved')
  AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=p.vendor_user_id AND r.role='vendor')`;
-const columns=`p.id,p.vendor_user_id,p.title,p.description,p.category,p.image_path,p.status,p.version,p.review_note,
- v.id AS variant_id,v.sku,v.price_kobo,v.stock_quantity,v.reserved_quantity`;
-type Row=Record<string,unknown>&{id:string;vendor_user_id:string;title:string;description:string;category:string;image_path:string|null;status:string;version:number;review_note:string|null;variant_id:string;sku:string;price_kobo:string|number;stock_quantity:number;reserved_quantity:number};
-type PublicProduct={id:string;title:string;description:string;category:string;imagePath:string|null;variantId:string;priceKobo:number;currency:string;availability:string};
+export const columns=`p.id,p.vendor_user_id,p.title,p.description,p.category,p.image_path,p.status,p.version,p.review_note,
+ v.id AS variant_id,v.sku,v.price_kobo,v.stock_quantity,v.reserved_quantity,
+ (SELECT va.business_name FROM vendor_applications va WHERE va.user_id=p.vendor_user_id) AS vendor_name`;
+export type Row=Record<string,unknown>&{id:string;vendor_user_id:string;vendor_name:string|null;title:string;description:string;category:string;image_path:string|null;status:string;version:number;review_note:string|null;variant_id:string;sku:string;price_kobo:string|number;stock_quantity:number;reserved_quantity:number};
+// Founder-facing storefront change 2026-12-01: public products name their approved vendor and link to its store.
+// Only the business name and store slug are public; contact, address and registration details stay private.
+type PublicProduct={id:string;title:string;description:string;category:string;imagePath:string|null;variantId:string;priceKobo:number;currency:string;availability:string;vendor:{name:string;storeSlug:string}};
 type ManagedProduct=PublicProduct&{status:string;version:number;reviewNote:string|null;sku:string;stockQuantity:number;reservedQuantity:number};
-function present(row:Row,internal:true):ManagedProduct;
-function present(row:Row,internal?:false):PublicProduct;
-function present(row:Row,internal:boolean):PublicProduct|ManagedProduct;
-function present(row:Row,internal=false):PublicProduct|ManagedProduct {
+export function present(row:Row,internal:true):ManagedProduct;
+export function present(row:Row,internal?:false):PublicProduct;
+export function present(row:Row,internal:boolean):PublicProduct|ManagedProduct;
+export function present(row:Row,internal=false):PublicProduct|ManagedProduct {
   const product={id:row.id,title:row.title,description:row.description,category:row.category,imagePath:row.image_path,
-    variantId:row.variant_id,priceKobo:Number(row.price_kobo),currency:'NGN',availability:'confirmation_required'};
+    variantId:row.variant_id,priceKobo:Number(row.price_kobo),currency:'NGN',availability:'confirmation_required',
+    vendor:{name:row.vendor_name??'Fendora vendor',storeSlug:storeSlug(row.vendor_name??'',row.vendor_user_id)}};
   return internal ? {...product,status:row.status,version:row.version,reviewNote:row.review_note,sku:row.sku,stockQuantity:row.stock_quantity,reservedQuantity:row.reserved_quantity} : product;
 }
 async function get(tx:Sql,id:string):Promise<Row> {

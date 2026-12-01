@@ -1,0 +1,19 @@
+.plainLink{color:inherit;text-decoration:none}
+.body{padding:28px 0 64px}
+.crumbs{display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:#807571;margin-bottom:18px}.crumbs a{color:#6f6460;text-decoration:none}.crumbs a:hover{color:#a63b0c}.crumbs b{color:#2f2623;font-weight:600;overflow-wrap:anywhere}
+.hero{display:grid;grid-template-columns:auto 1fr minmax(240px,340px);gap:24px;align-items:center;background:#fff;border-radius:20px;padding:28px;box-shadow:0 1px 2px #2f26230d}
+.hero h1{font-size:36px;line-height:1.1;letter-spacing:-.04em;margin:0 0 10px;overflow-wrap:anywhere}
+.avatar{width:84px;height:84px;border-radius:20px;background:#19120f;color:#fd7a49;display:grid;place-items:center;font-size:28px;font-weight:800;flex-shrink:0}
+.meta{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0;font-size:12px;color:#6f6460}.meta span{display:inline-flex;align-items:center;gap:5px}.meta span:first-child{color:#a63b0c;font-weight:700}
+.promise{background:#fdeae3;border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:6px}.promise strong{font-size:14px}.promise small{font-size:12px;color:#6f6460;line-height:1.5}
+.products{padding-top:40px}.products h2{font-size:24px;margin:0 0 20px;overflow-wrap:anywhere}
+.button{display:inline-block;border:0;border-radius:10px;background:#fd7a49;color:#19120f;padding:10px 18px;font-weight:700;text-decoration:none;cursor:pointer}
+.more{display:block;margin:28px auto 0;border:1px solid #19120f;background:#fff;border-radius:12px;padding:12px 24px;font-weight:700;cursor:pointer}.more:disabled{opacity:.6;cursor:wait}
+.directory{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:8px}
+.storeCard{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;align-items:center;background:#fff;border:1px solid #f0e7e3;border-radius:16px;padding:18px;color:#19120f;text-decoration:none;transition:border-color .15s,box-shadow .15s}
+.storeCard:hover{border-color:#fd7a49;box-shadow:0 4px 14px #2f262314}
+.storeCard .avatar{width:52px;height:52px;border-radius:14px;font-size:18px;grid-row:1/3}
+.storeCard h2{font-size:16px;margin:0;overflow-wrap:anywhere}.storeCard p{font-size:12px;color:#807571;margin:4px 0 0}
+.storeCard b{grid-column:2;font-size:12px;color:#a63b0c;display:inline-flex;align-items:center;gap:4px}
+@media(max-width:980px){.hero{grid-template-columns:auto 1fr}.promise{grid-column:1/-1}.directory{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:720px){.body{padding:20px 0 40px}.hero{grid-template-columns:1fr;padding:20px;gap:16px}.hero h1{font-size:28px}.avatar{width:64px;height:64px;font-size:22px}.directory{grid-template-columns:1fr}}
