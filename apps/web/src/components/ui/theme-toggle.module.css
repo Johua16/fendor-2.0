@@ -2,3 +2,5 @@
 .toggle:hover{border-color:var(--color-accent)}
 .toggle svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media print{.toggle{display:none}}
+/* Vendor and admin hubs show a fixed bottom menu on small screens: sit above it instead of covering it. */
+@media(max-width:900px){:global(body:has([data-bottom-nav])) .toggle{bottom:calc(84px + env(safe-area-inset-bottom));width:40px;height:40px}}

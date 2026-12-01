@@ -9,6 +9,7 @@ import { addCartItem, cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
 import { storeHref } from '../../lib/store-slug';
 import { DisplayProduct, displayProductToCartItem, ProductCard } from './home-page';
+import { StoreShare } from './store-share';
 import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
 import shop from './storefront-page.module.css';
@@ -68,6 +69,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
   const [error, setError] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
   const [notice, setNotice] = useState('');
+  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -107,9 +109,11 @@ export function VendorStorePage({ slug }: { slug: string }) {
               <p className={home.kicker}>VERIFIED FENDORA VENDOR</p>
               <h1>{store.name}</h1>
               <p className={styles.meta}><span><Icon name="check" size={14}/> Business checked by Fendora</span>{since(store) && <span>Approved since {since(store)}</span>}<span>{products.length}{cursor ? '+' : ''} live product{products.length === 1 ? '' : 's'}</span></p>
+              <button type="button" className={styles.shareButton} aria-expanded={sharing} onClick={() => setSharing((v) => !v)}><Icon name="arrow-right" size={15}/> {sharing ? 'Hide sharing' : 'Share this store'}</button>
             </div>
             <div className={styles.promise}><strong>Ordered and delivered through Fendora</strong><small>The vendor confirms your exact stock first. Fendora handles packaging, payment and delivery, and keeps your details private.</small></div>
           </section>
+          {sharing && <div className={styles.shareBlock}><StoreShare slug={store.slug} name={store.name} audience="customer" /></div>}
           <section className={styles.products}>
             <h2>Products from {store.name}</h2>
             {products.length ? <div className={shop.grid}>{products.map((product) => <ProductCard key={product.id} product={product} onAdd={() => addToCart(product)} />)}</div>
