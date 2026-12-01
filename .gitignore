@@ -12,8 +12,14 @@ yarn-error.log*
 **/node_modules/
 **/.next/
 **/.netlify/
+**/.open-next/
+**/.wrangler/
+**/.dev.vars
 **/*.tsbuildinfo
 .env.*
 !.env.example
 !.env.staging.example
 coverage/
+
+# Reconciliation reports contain production primary keys; never commit them.
+**/reconciliation/*.json

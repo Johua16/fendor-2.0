@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
+import { useLiveRefresh } from '../../lib/client/live';
 import { CustomerServiceError, getOrderRemedy, OrderRemedy, requestOrderRemedy } from '../../lib/client/customer-service';
 import { getOrderRequest, MarketplaceApiError, OrderRequest } from '../../lib/client/marketplace';
 import { CustomerHeader } from './customer-orders';
@@ -35,6 +36,7 @@ export function CustomerRemedyPage({ id }: { id: string }) {
     }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause : new Error('Fendora could not load this request.')); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [id, reload]);
+  useLiveRefresh(() => Promise.all([getOrderRequest(id), getOrderRemedy(id)]).then(([orderResult, remedyResult]) => { setOrder(orderResult.order); setRemedy(remedyResult); }).catch(() => {}));
 
   async function submit(event: FormEvent) {
     event.preventDefault(); if (!order) return; setSubmitting(true); setNotice('');

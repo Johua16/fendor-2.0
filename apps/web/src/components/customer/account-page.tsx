@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { useLiveRefresh } from '../../lib/client/live';
 import { accountDestination, AuthApiError, currentUser, CurrentUser, resendVerification, signOut } from '../../lib/client/auth';
 import { listNotifications, listSupportCases } from '../../lib/client/customer-service';
 import { listOrderRequests, OrderRequest } from '../../lib/client/marketplace';
@@ -12,7 +13,8 @@ import home from './home-page.module.css';
 import styles from './account-page.module.css';
 
 export function AccountPage() {
-  const [user, setUser] = useState<CurrentUser | null>(null); const [orders, setOrders] = useState<OrderRequest[]>([]); const [unread, setUnread] = useState(0); const [cases, setCases] = useState(0); const [loading, setLoading] = useState(true); const [error, setError] = useState<Error | null>(null); const [notice, setNotice] = useState('');
+  const [user, setUser] = useState<CurrentUser | null>(null); const [orders, setOrders] = useState<OrderRequest[]>([]); const [unread, setUnread] = useState(0); const [cases, setCases] = useState(0); const [loading, setLoading] = useState(true); const [error, setError] = useState<Error | null>(null); const [notice, setNotice] = useState(''); const [tick, setTick] = useState(0);
+  useLiveRefresh(() => setTick((value) => value + 1));
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -35,7 +37,7 @@ export function AccountPage() {
     }
     void load();
     return () => controller.abort();
-  }, []);
+  }, [tick]);
   async function logout() { await signOut(); window.location.href = '/'; }
   async function resend() { if (!user) return; try { const response = await resendVerification(user.email); setNotice(response.message); } catch (reason) { setNotice(reason instanceof Error ? reason.message : 'Fendora could not queue a verification email.'); } }
   const signedOut = error instanceof AuthApiError && error.status === 401;

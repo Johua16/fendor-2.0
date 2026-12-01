@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useLiveRefresh } from '../../lib/client/live';
 import { DeliveryDetails, DeliveryZone, getDeliveryDetails, getOrderHistory, getOrderRequest, listDeliveryZones, listPackagingOptions, PackagingOption, MarketplaceApiError, OrderHistoryEvent, OrderRequest, saveDeliveryDetails, saveOrderPersonalisation } from '../../lib/client/marketplace';
 import { CustomerHeader } from './customer-orders';
 import home from './home-page.module.css';
@@ -43,23 +44,13 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
   }, [id, reload]);
 
   const editable = !!order && ['checking_availability', 'reserved'].includes(order.state) && !order.orderConfirmed;
-  useEffect(() => {
-    if (!order || !order.orderConfirmed) return;
-    const controller = new AbortController();
-    let refreshing = false;
-    const refresh = async () => {
-      if (document.visibilityState !== 'visible' || refreshing) return;
-      refreshing = true;
-      try {
-        const [latest, delivery, history] = await Promise.all([getOrderRequest(id, controller.signal), getDeliveryDetails(id, controller.signal), getOrderHistory(id, controller.signal)]);
-        if (!controller.signal.aborted) { setOrder(latest.order); setDetails(delivery); setEvents(history.events); }
-      } catch { /* Keep the last confirmed view; the refresh button allows an explicit retry. */ }
-      finally { refreshing = false; }
-    };
-    const timer = setInterval(refresh, 10000);
-    window.addEventListener('focus', refresh);
-    return () => { controller.abort(); clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [id, order?.orderConfirmed]);
+  // Live: pick up vendor/Fendora changes to the order and its timeline without touching what the customer is typing.
+  useLiveRefresh(async () => {
+    try {
+      const [latest, delivery, history] = await Promise.all([getOrderRequest(id), getDeliveryDetails(id), getOrderHistory(id)]);
+      setOrder(latest.order); setDetails(delivery); setEvents(history.events);
+    } catch { /* Keep the last view; the refresh button allows an explicit retry. */ }
+  });
 
   const grouped = useMemo(() => zones.reduce<Record<string, DeliveryZone[]>>((all, zone) => { (all[zone.state] ??= []).push(zone); return all; }, {}), [zones]);
 
@@ -79,13 +70,13 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
       setNotice('Gift and delivery details saved. Once stock is confirmed, continue to checkout.');
       setReload((value) => value + 1);
     } catch (reason) {
-      setNotice(giftSaved ? 'Gift details were saved, but delivery details were not. Your entries are still here; try saving again.' : reason instanceof MarketplaceApiError && reason.code === 'STALE_VERSION' ? 'This request changed. Reload before saving; your unsaved entries may be lost.' : reason instanceof Error ? reason.message : 'Fendora could not save these details.');
+      setNotice(giftSaved ? `Gift details were saved, but delivery details were not: ${!form.zoneId ? 'choose a delivery area from the suggestions.' : reason instanceof Error ? reason.message : 'please try again.'} Your entries are still here.` : reason instanceof MarketplaceApiError && reason.code === 'STALE_VERSION' ? 'This request changed. Reload before saving; your unsaved entries may be lost.' : reason instanceof Error ? reason.message : 'Fendora could not save these details.');
     } finally { setSaving(false); }
   }
 
   const signedOut = error instanceof MarketplaceApiError && error.status === 401;
   return <div className={home.page}><CustomerHeader />{notice && <button className={home.toast} onClick={() => setNotice('')} aria-live="polite">{notice}<span>×</span></button>}<main className={`${home.shell} ${styles.main}`}>
-    <nav className={styles.back}><Link href={`/orders/${id}`}>← Back to request</Link>{details && order?.state==='reserved' && <Link href={`/orders/${id}/checkout`} style={{marginLeft:20}}>Continue to checkout →</Link>}</nav>
+    <nav className={styles.back}><Link href={`/orders/${id}`}>← Back to request</Link>{details && order?.state==='reserved' && <Link className={styles.checkoutButton} href={`/orders/${id}/checkout`}>Continue to checkout <span aria-hidden="true">→</span></Link>}</nav>
     {loading ? <section className={styles.state}><i /><h1>Loading delivery information</h1></section> : error ? <section className={styles.state} role="alert"><span>!</span><h1>{signedOut ? 'Sign in to manage delivery' : 'We couldn’t load delivery information'}</h1><p>{signedOut ? 'Recipient and tracking details are private to your Fendora account.' : error.message}</p>{signedOut ? <Link href={`/login?next=${encodeURIComponent(`/orders/${id}/delivery`)}`}>Sign in</Link> : <button onClick={() => setReload((value) => value + 1)}>Try again</button>}</section> : order ? <>
       <div className={styles.head}><div><p className={home.kicker}>YOUR GIFT & DELIVERY</p><h1>{order.product.title}</h1><p>{order.orderConfirmed ? 'Payment is verified. Follow preparation, dispatch and delivery here.' : 'Tell us about your gift and recipient while the vendor checks availability.'}</p></div><span>{details?.trackingReference ? `Tracking: ${details.trackingReference}` : order.orderConfirmed ? order.state==='delivered'?'Delivered':order.state==='delivery_failed'?'Delivery needs attention':'Fulfilment in progress' : 'Planning delivery'}</span></div>
       <button type="button" onClick={()=>setReload(value=>value+1)}>Refresh order status</button><div className={styles.grid}><DeliveryForm order={order} details={details} grouped={grouped} form={form} setForm={setForm} gift={gift} setGift={setGift} packaging={packaging} editable={editable} saving={saving} save={save} saveGiftForLater={saveGiftForLater} /><Tracking order={order} details={details} events={events} /></div>
@@ -102,7 +93,9 @@ function DeliveryForm({ order, grouped, form, setForm, gift,setGift,packaging,ed
   useEffect(() => { setArea(selected ? areaLabel(selected) : ''); }, [form.zoneId]);
   function chooseArea(value: string) {
     setArea(value);
-    const matches = zones.filter(zone => areaLabel(zone).toLowerCase() === value.trim().toLowerCase() || zone.city.toLowerCase() === value.trim().toLowerCase());
+    const typed = value.trim().toLowerCase();
+    const exact = zones.filter(zone => areaLabel(zone).toLowerCase() === typed || zone.city.toLowerCase() === typed || zone.name.toLowerCase() === typed);
+    const matches = exact.length ? exact : zones.filter(zone => zone.state.toLowerCase() === typed);
     setForm({...form, zoneId: matches.length === 1 ? matches[0].id : ''});
   }
   return <form className={styles.form} onSubmit={save}><div className={styles.formHead}><div><h2>Gift and recipient details</h2><p>Save your gift and delivery details together. Your recipient’s phone and street address stay private from the vendor.</p></div>{editable && <button disabled={saving}>{saving ? 'Saving…' : 'Save details'}</button>}</div>{order.quoteId && editable && <div className={styles.quoteWarning}><b>Changing details removes the current total.</b><span>Calculate and review the updated total before paying.</span></div>}<div className={styles.fields}>

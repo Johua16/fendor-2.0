@@ -18,7 +18,7 @@ export function fulfilment(db:Database,key:string) {
    // Delivery timing is coordinated by Fendora; customer input is not a promised date.
    const day=null;
    return db.transaction(async tx=>{const {by,row}=await lockOrder(tx,id,secret,'customer',input.version);
-    if(!['checking_availability','reserved'].includes(row.state)||row.payment_verified||(await tx.query('SELECT id FROM payment_records WHERE order_id=$1',[id])).rows.length) fail(409,'DELIVERY_LOCKED','Contact Fendor to change this delivery.');
+    if(!['checking_availability','reserved'].includes(row.state)||row.payment_verified||(await tx.query('SELECT id FROM payment_records WHERE order_id=$1 AND status<>$$discrepancy$$',[id])).rows.length) fail(409,'DELIVERY_LOCKED','Contact Fendor to change this delivery.');
     const zone=(await tx.query('SELECT id,state,city FROM delivery_zones WHERE id=$1 AND active FOR SHARE',[zoneId])).rows[0];if(!zone) fail(400,'UNSUPPORTED_ZONE','Delivery zone unavailable.');
     const details=seal({recipientName,phone,address,instructions,state:zone.state,city:zone.city,country:'NG'},key);
     await tx.query('INSERT INTO order_deliveries(order_id,zone_id,private_details,delivery_date) VALUES($1,$2,$3,$4) ON CONFLICT(order_id) DO UPDATE SET zone_id=$2,private_details=$3,delivery_date=$4',[id,zoneId,details,day]);

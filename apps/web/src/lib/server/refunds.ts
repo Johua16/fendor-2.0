@@ -3,7 +3,7 @@ import type { Database,Sql } from './database.ts';
 import { actor,uuid } from './catalogue.ts';
 import { fail,text } from './identity.ts';
 export async function balances(tx:Sql,id:string) {
- const rows=(await tx.query<{id:string;received_kobo:string;refunded_kobo:string;status:string}>(`SELECT p.id,(p.received_kobo+COALESCE((SELECT sum(c.delta_kobo) FROM payment_corrections c WHERE c.payment_id=p.id),0))::text AS received_kobo,p.status,COALESCE((SELECT sum(r.amount_kobo) FROM payment_refunds r WHERE r.payment_id=p.id),0)::text AS refunded_kobo FROM payment_records p WHERE p.order_id=$1 ORDER BY p.id`,[id])).rows;
+ const rows=(await tx.query<{id:string;received_kobo:string;refunded_kobo:string;status:string}>(`SELECT p.id,(p.received_kobo+COALESCE((SELECT sum(c.delta_kobo) FROM payment_corrections c WHERE c.payment_id=p.id),0))::text AS received_kobo,p.status,COALESCE((SELECT sum(r.amount_kobo) FROM payment_refunds r WHERE r.payment_id=p.id),0)::text AS refunded_kobo FROM payment_records p WHERE p.order_id=$1 AND p.status<>$$discrepancy$$ ORDER BY p.id`,[id])).rows;
  const net=rows.reduce((sum,r)=>sum+BigInt(r.received_kobo)-BigInt(r.refunded_kobo),0n);
  return {rows,net};
 }

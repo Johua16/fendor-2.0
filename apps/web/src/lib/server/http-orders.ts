@@ -12,7 +12,7 @@ export async function orderResponse(req:Request,path:string[],db:Database,secret
   const payments=checkout(db,Date.now,{reviewMode:false});
   const online=onlinePayments(db,process.env.APP_ORIGIN!);
   if(req.method==='GET') {
-    if(rest.length===2 && rest[1]==='checkout' && scope!=='vendor') return Response.json({...await payments.summary(secret,rest[0],scope==='admin'),paymentProviders:online.providers()},{headers});
+    if(rest.length===2 && rest[1]==='checkout' && scope!=='vendor') return Response.json({...await payments.summary(secret,rest[0],scope==='admin'),paymentProviders:scope==='customer'?await online.providers(secret):[]},{headers});
     if(rest.length===0) return Response.json(await service.list(secret,scope,new URL(req.url).searchParams),{headers});
     if(rest.length===1) return Response.json({order:await service.detail(secret,rest[0],scope)},{headers});
   } else if(req.method==='POST') {
@@ -28,11 +28,11 @@ export async function orderResponse(req:Request,path:string[],db:Database,secret
       const input=await body(req);if(Object.keys(input).some(k=>!['version','packagingId'].includes(k)))fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
       return Response.json(await payments.change(secret,rest[0],input,'auto-quote'),{headers});
     }
-    if(rest.length===2 && (scope==='admin'?['quote','record-payment','verify-payment','simulate-payment'].includes(paymentAction):scope==='customer'&&paymentAction==='accept-quote')) {
+    if(rest.length===2 && (scope==='admin'?['quote','record-payment','reject-payment','verify-payment','simulate-payment'].includes(paymentAction):scope==='customer'&&paymentAction==='accept-quote')) {
       const input=await body(req);
-      const allowed:Record<string,string[]>={quote:['version','packagingKobo','deliveryKobo','fulfilmentChecked','fulfilmentPlan'],'record-payment':['version','bankReference','receivedKobo','receiptNote'],'verify-payment':['version','paymentId','bankReceiptChecked'],'simulate-payment':['version','reviewModeAcknowledged'],'accept-quote':['version','quoteId','totalKobo']};
+      const allowed:Record<string,string[]>={quote:['version','packagingKobo','deliveryKobo','fulfilmentChecked','fulfilmentPlan'],'record-payment':['version','bankReference','receivedKobo','receiptNote'],'verify-payment':['version','paymentId','bankReceiptChecked'],'reject-payment':['version','paymentId','reviewNote'],'simulate-payment':['version','reviewModeAcknowledged'],'accept-quote':['version','quoteId','totalKobo']};
       if(Object.keys(input).some(k=>!allowed[paymentAction].includes(k))) fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
-      return Response.json(await payments.change(secret,rest[0],input,paymentAction as 'quote'|'record-payment'|'verify-payment'|'simulate-payment'|'accept-quote'),{headers});
+      return Response.json(await payments.change(secret,rest[0],input,paymentAction as 'quote'|'record-payment'|'reject-payment'|'verify-payment'|'simulate-payment'|'accept-quote'),{headers});
     }
     const create=scope==='customer' && rest.length===0;
     const action=rest[1];

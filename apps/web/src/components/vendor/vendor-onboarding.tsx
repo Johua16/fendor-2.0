@@ -3,6 +3,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useLiveRefresh } from '../../lib/client/live';
 import {
   AuthApiError, currentUser, CurrentUser, saveOnboardingProfile,
   resendVerification, submitVendorApplication, vendorApplication, VendorApplication,
@@ -237,11 +238,7 @@ function Status({ application, refresh }: { application: VendorApplication; refr
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not refresh your application.'); }
     finally { setChecking(false); }
   }
-  useEffect(() => {
-    if (!['submitted', 'under_review'].includes(application.status)) return;
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void checkStatus(); }, 30000);
-    return () => window.clearInterval(timer);
-  }, [application.status]);
+  useLiveRefresh(checkStatus, ['submitted', 'under_review'].includes(application.status));
   const content = statusContent[application.status] ?? statusContent.submitted;
   return <main className={styles.page}><header><Link href="/"><Image src="/icons/home/logo.svg" width={39} height={39} alt="" /><b>Fendora</b></Link></header>
     <section className={`${styles.card} ${styles.status}`}><span aria-hidden="true"><Icon name={application.status === 'approved' ? 'check-circle' : application.status === 'rejected' || application.status === 'suspended' ? 'alert-triangle' : 'clock'} size={34}/></span>
