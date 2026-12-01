@@ -71,6 +71,17 @@ export async function operationsResponse(req:Request,path:string[],db:Database,s
   }
  }}
  if(req.method==='POST') {
+  if(key==='admin/packaging-options'){
+   const input=await body(req);fields(input,['name','priceKobo']);
+   const name=typeof input.name==='string'?input.name.trim().replace(/\s+/g,' '):'';
+   if(name.length<2||name.length>80)fail(400,'INVALID_INPUT','Give the packaging option a name of 2–80 characters.');
+   if(!Number.isSafeInteger(input.priceKobo)||Number(input.priceKobo)<0)fail(400,'INVALID_INPUT','Enter a non-negative price.');
+   const id=name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,60)||'packaging';
+   return result(await db.transaction(async tx=>{const by=await actor(tx,secret,'admin');
+    const row=(await tx.query<{id:string}>('INSERT INTO packaging_options(id,name,price_kobo) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING RETURNING id',[id,name,input.priceKobo])).rows[0];
+    if(!row)fail(409,'DUPLICATE','A packaging option with this name already exists.');
+    await tx.query('INSERT INTO operation_audit(id,actor_id,action,note) VALUES(gen_random_uuid(),$1,$2,$3)',[by,'packaging_option_created',`${id} at ${input.priceKobo} kobo`]);return {id};}),201);
+  }
   if(key==='admin/standard-prices'){
    const input=await body(req);fields(input,['kind','id','priceKobo','previousPriceKobo']);
    if(!['packaging','zone'].includes(String(input.kind))||typeof input.id!=='string'||!Number.isSafeInteger(input.priceKobo)||Number(input.priceKobo)<0)fail(400,'INVALID_INPUT','Choose a rate and non-negative integer price.');
