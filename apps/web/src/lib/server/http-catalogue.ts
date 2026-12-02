@@ -3,12 +3,17 @@ import { catalogue } from './catalogue.ts';
 import { body } from './http-input.ts';
 import { fail } from './identity.ts';
 import { stores, storeProfile } from './stores.ts';
+import { vendorSales } from './vendor-sales.ts';
 const fields=['title','description','category','imagePath','sku','priceKobo','compareAtKobo','stockQuantity'];
 export async function catalogueResponse(req:Request,path:string[],db:Database,secret:string|undefined,headers:Headers,settings?:{outboxKey:string;origin:string}):Promise<Response|null> {
   if(path[0]==='stores') {
     if(req.method!=='GET'||path.length>2) fail(404,'NOT_FOUND','Endpoint not found.');
     const service=stores(db);
     return Response.json(path.length===1?await service.list():await service.detail(path[1],new URL(req.url).searchParams),{headers});
+  }
+  if(path[0]==='vendor'&&path[1]==='sales'&&path.length===2) {
+    if(req.method!=='GET') fail(404,'NOT_FOUND','Endpoint not found.');
+    return Response.json(await vendorSales(db).summary(secret,new URL(req.url).searchParams),{headers});
   }
   if(path[0]==='vendor'&&path[1]==='store'&&path.length===2) {
     const service=storeProfile(db);

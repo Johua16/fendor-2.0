@@ -177,3 +177,11 @@ export async function getOrderHistory(id: string, signal?: AbortSignal) {
 }
 export async function getStoreBranding(){return requestJson<StoreBranding>('/api/vendor/store');}
 export async function saveStoreBranding(input:Omit<StoreBranding,'version'>&{version:number}){return requestJson<StoreBranding>('/api/vendor/store',{method:'POST',body:JSON.stringify(input)});}
+export type SalesPeriod='7d'|'30d'|'90d'|'12m'|'all';
+export type VendorPayoutStatus='eligible'|'in_progress'|'on_hold';
+export type VendorSalesSummary={period:SalesPeriod;currency:'NGN';generatedAt:string;
+  totals:{salesKobo:number;previousSalesKobo:number|null;deliveredKobo:number;paidOrders:number;previousPaidOrders:number|null;deliveredOrders:number;unitsSold:number;averageOrderKobo:number;openRequests:number;openRequestsKobo:number;cancelledOrders:number;reversedOrders:number;requests:number};
+  series:{key:string;label:string;salesKobo:number;orders:number}[];
+  topProducts:{productVariantId:string;title:string;imagePath:string|null;units:number;orders:number;salesKobo:number}[];
+  payouts:{eligibleKobo:number;inProgressKobo:number;onHoldKobo:number;more:number;orders:{orderId:string;reference:string;title:string;quantity:number;salesKobo:number;orderedAt:string;deliveredAt:string|null;status:VendorPayoutStatus}[]}};
+export const getVendorSales=(period:SalesPeriod,signal?:AbortSignal)=>requestJson<VendorSalesSummary>(`/api/vendor/sales?period=${period}`,{signal});
