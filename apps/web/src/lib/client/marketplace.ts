@@ -177,3 +177,9 @@ export async function getOrderHistory(id: string, signal?: AbortSignal) {
 }
 export async function getStoreBranding(){return requestJson<StoreBranding>('/api/vendor/store');}
 export async function saveStoreBranding(input:Omit<StoreBranding,'version'>&{version:number}){return requestJson<StoreBranding>('/api/vendor/store',{method:'POST',body:JSON.stringify(input)});}
+
+export type OrderUpdateChannel = 'sms' | 'whatsapp';
+export type OrderUpdateSettings = { available: boolean; channels: OrderUpdateChannel[]; preference: null | { channel: OrderUpdateChannel; phone: string; enabled: boolean; version: number } };
+export const getOrderUpdateSettings = (signal?: AbortSignal) => requestJson<OrderUpdateSettings>('/api/account/order-updates', { signal });
+export const saveOrderUpdateSettings = (input: { enabled: boolean; channel?: OrderUpdateChannel; phone?: string; version?: number }) =>
+  requestJson<{ enabled: boolean; channel?: OrderUpdateChannel; phone?: string; version: number }>('/api/account/order-updates', { method: 'POST', body: JSON.stringify(input) });

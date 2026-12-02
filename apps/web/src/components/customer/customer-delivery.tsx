@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useLiveRefresh } from '../../lib/client/live';
 import { DeliveryDetails, DeliveryZone, getDeliveryDetails, getOrderHistory, getOrderRequest, listDeliveryZones, listPackagingOptions, PackagingOption, MarketplaceApiError, OrderHistoryEvent, OrderRequest, saveDeliveryDetails, saveOrderPersonalisation } from '../../lib/client/marketplace';
 import { CustomerHeader } from './customer-orders';
+import { OrderTextUpdates } from './order-text-updates';
 import home from './home-page.module.css';
 import styles from './customer-delivery.module.css';
 
@@ -113,7 +114,28 @@ function DeliveryForm({ order, grouped, form, setForm, gift,setGift,packaging,ed
   </div>{!editable && <p className={styles.locked}>Contact Fendora support if these protected delivery details must change at the current order stage.</p>}</form>;
 }
 
+const steps = [
+  { state: 'confirmed', label: 'Order confirmed', events: ['payment_verified', 'online_payment_verified'] },
+  { state: 'preparing', label: 'Being prepared', events: ['prepare'] },
+  { state: 'ready_for_dispatch', label: 'Ready for dispatch', events: ['ready'] },
+  { state: 'out_for_delivery', label: 'Out for delivery', events: ['dispatch'] },
+  { state: 'delivered', label: 'Delivered', events: ['delivered'] },
+] as const;
+
+/** Five-step delivery progress, shown once payment is verified. */
+export function DeliverySteps({ order, details, events }: { order: OrderRequest; details: DeliveryDetails | null; events: OrderHistoryEvent[] }) {
+  const failed = order.state === 'delivery_failed';
+  const reached = failed ? 3 : steps.findIndex((step) => step.state === order.state);
+  if (reached < 0) return null;
+  const when = (types: readonly string[]) => [...events].reverse().find((event) => types.includes(event.event_type))?.created_at;
+  return <div className={styles.steps} aria-label="Delivery progress"><ol>{steps.map((step, index) => {
+    const at = when(step.events);
+    const status = index < reached || (index === reached && order.state === 'delivered') ? 'done' : index === reached ? (failed ? 'attention' : 'current') : 'todo';
+    return <li key={step.state} data-status={status} aria-current={index === reached ? 'step' : undefined}><i aria-hidden="true">{status === 'done' ? '✓' : index + 1}</i><div><b>{failed && index === reached ? 'Delivery needs attention' : step.label}</b>{at && <time>{new Date(at).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}</time>}{index === 3 && details?.trackingReference && index <= reached && <span>Ref {details.trackingReference}</span>}</div></li>;
+  })}</ol>{failed && <p className={styles.attention}>The last delivery attempt could not be completed. Fendora will contact you to arrange the next step.</p>}</div>;
+}
+
 function Tracking({ order, details, events }: { order: OrderRequest; details: DeliveryDetails | null; events: OrderHistoryEvent[] }) {
   const completed = ['delivered', 'returned', 'refunded'].includes(order.state);
-  return <aside className={styles.tracking}><h2>Order tracking</h2>{completed && <div className={styles.completed}><b>{order.state === 'delivered' ? '✓ Delivery completed' : order.state === 'refunded' ? 'Financial remedy completed' : 'Product returned'}</b><p>The protected order history below is the record of this fulfilment.</p>{details?.proofId && <a href={`/api/media/${details.proofId}`} target="_blank" rel="noreferrer"><img src={`/api/media/${details.proofId}`} alt="Delivery proof recorded for this order" /><span>Open delivery proof</span></a>}</div>}{details && <div className={styles.deliveryCard}><small>DELIVERY PLAN</small><b>{details.city}, {details.state}</b><span>{details.deliveryDate ? new Date(details.deliveryDate).toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Delivery timing to be confirmed'}</span>{details.attempts > 0 && <span>{details.attempts} dispatch {details.attempts === 1 ? 'attempt' : 'attempts'}</span>}</div>}<ol>{events.length ? events.map((item, index) => <li className={index === events.length - 1 ? styles.current : ''} key={item.id}><i /><div><b>{labels[item.event_type] ?? item.event_type.replaceAll('_', ' ')}</b><time>{new Date(item.created_at).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}</time></div></li>) : <li className={styles.current}><i /><div><b>Request created</b><time>Waiting for the first fulfilment update</time></div></li>}</ol><div className={styles.privacy}><b>Private by design</b><p>The vendor never receives the recipient’s phone number or street address through this workflow.</p></div></aside>;
+  return <aside className={styles.tracking}><h2>Order tracking</h2>{order.orderConfirmed && <DeliverySteps order={order} details={details} events={events} />}{order.state !== 'delivered' && !['cancelled','refunded','returned','unavailable'].includes(order.state) && <OrderTextUpdates />}{completed && <div className={styles.completed}><b>{order.state === 'delivered' ? '✓ Delivery completed' : order.state === 'refunded' ? 'Financial remedy completed' : 'Product returned'}</b><p>The protected order history below is the record of this fulfilment.</p>{details?.proofId && <a href={`/api/media/${details.proofId}`} target="_blank" rel="noreferrer"><img src={`/api/media/${details.proofId}`} alt="Delivery proof recorded for this order" /><span>Open delivery proof</span></a>}</div>}{details && <div className={styles.deliveryCard}><small>DELIVERY PLAN</small><b>{details.city}, {details.state}</b><span>{details.deliveryDate ? new Date(details.deliveryDate).toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Delivery timing to be confirmed'}</span>{details.attempts > 0 && <span>{details.attempts} dispatch {details.attempts === 1 ? 'attempt' : 'attempts'}</span>}</div>}<ol>{events.length ? events.map((item, index) => <li className={index === events.length - 1 ? styles.current : ''} key={item.id}><i /><div><b>{labels[item.event_type] ?? item.event_type.replaceAll('_', ' ')}</b><time>{new Date(item.created_at).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}</time></div></li>) : <li className={styles.current}><i /><div><b>Request created</b><time>Waiting for the first fulfilment update</time></div></li>}</ol><div className={styles.privacy}><b>Private by design</b><p>The vendor never receives the recipient’s phone number or street address through this workflow.</p></div></aside>;
 }
