@@ -89,7 +89,7 @@ function StoreProductCard({ product, onAdd }: { product: StoreProduct; onAdd: ()
     <Link href={`/product/${product.id}`} className={styles.cardMedia} aria-label={product.title}>
       {product.imagePath ? <Image src={product.imagePath} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /> : <ProductArt type={visual.art} tint={visual.tint} />}
       <span className={styles.cardTag}>{label(product.category)}</span>
-      {product.badge && <span className={styles.badge}>{product.badge === 'bestseller' ? <><Icon name="sparkles" size={12} /> Bestseller</> : 'New'}</span>}
+      {product.flashSale ? <span className={styles.badge}><Icon name="tag" size={12} /> {product.flashSale.percentOff}% off · flash sale</span> : product.badge && <span className={styles.badge}>{product.badge === 'bestseller' ? <><Icon name="sparkles" size={12} /> Bestseller</> : 'New'}</span>}
     </Link>
     <div className={styles.cardBody}>
       <h3><Link href={`/product/${product.id}`}>{product.title}</Link></h3>

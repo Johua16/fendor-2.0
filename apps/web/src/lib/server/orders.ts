@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor, uuid } from './catalogue.ts';
+import { flashSaleSql, parseFlashSale, salePrice } from '../promotion-pricing.ts';
 import { fail, text } from './identity.ts';
 import { transition, DomainError, type Order, type OrderState } from '../../../../../server/src/order.ts';
 type Scope='customer'|'vendor'|'admin';
@@ -59,9 +60,9 @@ export function orders(db:Database,options:{now?:()=>number;reservationMinutes?:
         await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[by]);
         const old=(await tx.query<Stored>('SELECT * FROM order_requests WHERE customer_id=$1 AND client_request_id=$2',[by,key])).rows[0];
         if(old) {if(old.product_variant_id!==variant||old.quantity!==quantity) fail(409,'IDEMPOTENCY_CONFLICT','This request ID was already used for different items.');return present(old,'customer');}
-        const product=(await tx.query<Record<string,unknown>&{vendor_user_id:string;title:string;price_kobo:string;sku:string;image_path:string;status:string}>(`SELECT p.vendor_user_id,p.title,p.status,p.version,p.image_path,v.sku,v.price_kobo FROM product_variants v JOIN products p ON p.id=v.product_id
+        const product=(await tx.query<Record<string,unknown>&{vendor_user_id:string;title:string;price_kobo:string;sku:string;image_path:string;status:string}>(`SELECT p.vendor_user_id,p.title,p.status,p.version,p.image_path,v.sku,v.price_kobo,${flashSaleSql('$2::timestamptz')} AS flash_sale FROM product_variants v JOIN products p ON p.id=v.product_id
           WHERE v.id=$1 AND p.status='approved' AND EXISTS(SELECT 1 FROM vendor_applications a WHERE a.user_id=p.vendor_user_id AND a.status='approved')
-          AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=p.vendor_user_id AND r.role='vendor') FOR SHARE OF p,v`,[variant])).rows[0];
+          AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=p.vendor_user_id AND r.role='vendor') FOR SHARE OF p,v`,[variant,new Date(now())])).rows[0];
         if(!product) fail(404,'NOT_FOUND','Product is not available to request.');
         const window=(await tx.query<{window_start:Date;window_end:Date}>('SELECT window_start,window_end FROM vendor_profiles WHERE user_id=$1',[product.vendor_user_id])).rows[0];
         if(!window||new Date(window.window_start).getTime()>now()||new Date(window.window_end).getTime()<=now()) fail(409,'VENDOR_OFFLINE','Vendor is outside its declared selling window.');
@@ -69,7 +70,11 @@ export function orders(db:Database,options:{now?:()=>number;reservationMinutes?:
         if(!Number.isInteger(responseMinutes)||responseMinutes<1||responseMinutes>1440)fail(503,'RESPONSE_POLICY_REQUIRED','Configure vendor response policy.');
         const deadline=new Date(Math.min(now()+responseMinutes*60000,new Date(window.window_end).getTime()));
         const id=randomUUID();
-        const snapshot={title:product.title,imagePath:product.image_path,unitPriceKobo:Number(product.price_kobo),currency:'NGN',productVersion:product.version};
+        // A live flash sale sets the unit price for this request; later quotes use this snapshot even
+        // if the sale ends, so the customer pays the price they were shown.
+        const listPrice=Number(product.price_kobo),flash=parseFlashSale(product.flash_sale);
+        const snapshot={title:product.title,imagePath:product.image_path,unitPriceKobo:flash?salePrice(listPrice,flash.percentOff):listPrice,currency:'NGN',productVersion:product.version,
+          ...(flash?{listPriceKobo:listPrice,flashSale:{id:flash.id,title:flash.title,percentOff:flash.percentOff,fundedBy:flash.fundedBy}}:{})};
         await tx.query("INSERT INTO order_requests(id,customer_id,vendor_id,product_variant_id,quantity,state,client_request_id,product_snapshot) VALUES($1,$2,$3,$4,$5,'checking_availability',$6,$7)",[id,by,product.vendor_user_id,variant,quantity,key,JSON.stringify(snapshot)]);
         await tx.query('UPDATE order_requests SET availability_deadline=$2 WHERE id=$1',[id,deadline]);
         await tx.query("INSERT INTO order_events(id,order_id,actor_id,from_state,to_state,order_version,event_type) VALUES($1,$2,$3,'draft','checking_availability',0,'request_created')",[randomUUID(),id,by]);

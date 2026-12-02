@@ -16,6 +16,7 @@ import { storeHref } from '../../lib/store-slug';
 export function ProductDetailPage({ slug }: { slug: string }) {
   const [product, setProduct] = useState<DisplayProduct | null>(null);
   const [productError, setProductError] = useState('');
+  const [flashSale, setFlashSale] = useState<{ title: string; percentOff: number; endsAt: string } | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [gallery, setGallery] = useState(0);
   const [saved, setSaved] = useState(false);
@@ -34,6 +35,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     setProductError('');
     getProduct(slug, controller.signal).then(({ product: result }) => {
       const visual = result.category === 'fashion' ? { art: 'fashion', tint: '#d8ded8' } : result.category === 'home' ? { art: 'tea', tint: '#ead9cc' } : { art: 'bag', tint: '#ead8c6' };
+      setFlashSale(result.flashSale ?? null);
       setProduct({ id: result.id, variantId: result.variantId, name: result.title, description: result.description, category: result.category, vendor: result.vendor?.name ?? 'Approved Fendora vendor', storeSlug: result.vendor?.storeSlug, price: `₦${Math.round(result.priceKobo / 100).toLocaleString('en-NG')}`, old: result.compareAtKobo && result.compareAtKobo > result.priceKobo ? `₦${Math.round(result.compareAtKobo / 100).toLocaleString('en-NG')}` : undefined, imagePath: result.imagePath, ...visual });
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setProductError(error instanceof Error ? error.message : 'Fendora could not load this product.');
@@ -134,7 +136,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
 
         <aside className={styles.sidebar}>
           <section className={styles.vendorCard} id="vendor"><div className={styles.vendorTitle}><span>{product.storeSlug ? product.vendor.trim().charAt(0).toUpperCase() : 'FV'}</span><div><small>APPROVED MARKETPLACE VENDOR</small><h2>{product.storeSlug ? product.vendor : 'Fendora vendor'}</h2></div></div><div className={styles.vendorFacts}><span><b>Marketplace status</b>Approved</span><span><b>Exact stock</b>Confirmed after request</span></div>{product.storeSlug ? <Link href={storeHref(product.storeSlug)}>Visit {product.vendor}’s store</Link> : <Link href="/shop">Browse approved listings</Link>}</section>
-          <section className={styles.orderCard}><small>PRODUCT PRICE</small><div className={styles.price}><strong>₦{(unitPrice * quantity).toLocaleString()}</strong>{oldUnitPrice !== null && <del>₦{(oldUnitPrice * quantity).toLocaleString()}</del>}</div><p>Delivery and optional packaging are calculated after recipient details are confirmed.</p><button className={styles.secondaryAction} onClick={addProductToCart}>Add to cart</button><button className={styles.primaryAction} disabled={requesting} onClick={requestOrder}>{requesting ? 'Sending request…' : 'Request to order'}</button><div className={styles.delivery}><h3>FULFILMENT</h3><p><b>Stock:</b> Confirmed by the vendor after request</p><p><b>Delivery:</b> Priced from the recipient’s location</p><p><b>Returns:</b> Reviewed under Fendora’s return policy</p></div></section>
+          <section className={styles.orderCard}><small>PRODUCT PRICE</small><div className={styles.price}><strong>₦{(unitPrice * quantity).toLocaleString()}</strong>{oldUnitPrice !== null && <del>₦{(oldUnitPrice * quantity).toLocaleString()}</del>}</div>{flashSale && <p className={styles.flashSale} role="note"><b>{flashSale.title}: {flashSale.percentOff}% off</b> until {new Date(flashSale.endsAt).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Request it before then to keep this price.</p>}<p>Delivery and optional packaging are calculated after recipient details are confirmed.</p><button className={styles.secondaryAction} onClick={addProductToCart}>Add to cart</button><button className={styles.primaryAction} disabled={requesting} onClick={requestOrder}>{requesting ? 'Sending request…' : 'Request to order'}</button><div className={styles.delivery}><h3>FULFILMENT</h3><p><b>Stock:</b> Confirmed by the vendor after request</p><p><b>Delivery:</b> Priced from the recipient’s location</p><p><b>Returns:</b> Reviewed under Fendora’s return policy</p></div></section>
         </aside>
       </section>
 
