@@ -111,3 +111,9 @@ Updated: 11 October 2026
 - Vendors may enter an optional original price; it is shown crossed out only when higher than the current price, and is never used for quotes or payment.
 - No vendor WhatsApp, Instagram or TikTok links: customers still order and get support through Fendora. Trust claims on store pages stay limited to what Fendora actually does.
 
+
+## Wishlists and back-in-stock alerts — 2 December 2026
+
+- The founder asked for wishlists and "notify me when back in stock" alerts. Signed-in customers' wishlists are saved to their account and follow them across devices; signed-out visitors keep the browser-only list, which moves to the account when they sign in.
+- Product pages now say "Sold out right now" when no unreserved stock is left. Exact quantities stay private, and customers can still request a sold-out product for the vendor to confirm.
+- Alerts go out by email and as a Fendora notification once, when the listing is live and has stock again. The vendor still confirms stock before payment; an alert is not a reservation.

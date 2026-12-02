@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { CurrentUser } from '../../lib/client/auth';
 import type { OrderRequest } from '../../lib/client/marketplace';
 import { useCart } from '../../lib/client/use-cart';
-import { useSaved } from '../../lib/client/use-saved';
+import { useWishlist } from '../../lib/client/use-wishlist';
 import { cartItemCount } from '../../lib/client/cart';
 import { Icon, type IconName } from '../ui/icon';
 import styles from './account-page.module.css';
@@ -28,7 +28,7 @@ export function AccountOverview({ user, orders, unread, cases, logout }: {
   user: CurrentUser; orders: OrderRequest[]; unread: number; cases: number; logout: () => Promise<void>;
 }) {
   const { items: cart, ready: cartReady } = useCart();
-  const { items: saved, ready: savedReady } = useSaved();
+  const { count: savedCount, ready: savedReady } = useWishlist();
   const firstName = user.fullName.trim().split(/\s+/)[0];
   const initials = user.fullName.trim().split(/\s+/).slice(0, 2).map((name) => name[0]).join('');
   return <>
@@ -49,7 +49,7 @@ export function AccountOverview({ user, orders, unread, cases, logout }: {
           <Link href="/notifications"><span className={styles.statIcon}><Icon name="bell" /></span><div><b>{unread}</b><span>Unread updates</span></div><Icon name="chevron-right" size={17} /></Link>
           <Link href="/support"><span className={styles.statIcon}><Icon name="message-circle" /></span><div><b>{cases}</b><span>Open support cases</span></div><Icon name="chevron-right" size={17} /></Link>
         </section>
-        <section className={styles.shortcuts} aria-labelledby="shortcuts-heading"><div className={styles.sectionHeading}><h2 id="shortcuts-heading">What would you like to do?</h2><span>Make yourself at home.</span></div><div className={styles.shortcutGrid}>{shortcuts.map((item) => <Link key={item.href} href={item.href}><span className={styles.shortcutIcon}><Icon name={item.icon} size={23} /></span><div><h3>{item.title}{item.href === '/cart' && cartReady && cart.length > 0 ? ` (${cartItemCount(cart)})` : item.href === '/saved' && savedReady && saved.length > 0 ? ` (${saved.length})` : ''}</h3><p>{item.text}</p></div><Icon name="arrow-right" size={17} /></Link>)}</div></section>
+        <section className={styles.shortcuts} aria-labelledby="shortcuts-heading"><div className={styles.sectionHeading}><h2 id="shortcuts-heading">What would you like to do?</h2><span>Make yourself at home.</span></div><div className={styles.shortcutGrid}>{shortcuts.map((item) => <Link key={item.href} href={item.href}><span className={styles.shortcutIcon}><Icon name={item.icon} size={23} /></span><div><h3>{item.title}{item.href === '/cart' && cartReady && cart.length > 0 ? ` (${cartItemCount(cart)})` : item.href === '/saved' && savedReady && savedCount > 0 ? ` (${savedCount})` : ''}</h3><p>{item.text}</p></div><Icon name="arrow-right" size={17} /></Link>)}</div></section>
         <section className={styles.recent} aria-labelledby="recent-heading"><div className={styles.sectionHeading}><div><h2 id="recent-heading">Your latest requests</h2><p>From the first thought to the final delivery.</p></div><Link href="/orders">View all <Icon name="arrow-right" size={15} /></Link></div>
           {orders.length ? <div className={styles.orderList}>{orders.slice(0, 4).map((order) => <Link key={order.id} href={`/orders/${order.id}`}><span className={styles.orderIcon}><Icon name="gift" size={23} /></span><div><b>{order.product.title}</b><small>Request #{order.id.slice(0, 8).toUpperCase()} · {order.quantity} {order.quantity === 1 ? 'item' : 'items'}</small></div><span className={styles.status} data-state={order.state}>{order.state.replaceAll('_', ' ')}</span><Icon name="chevron-right" size={17} /></Link>)}</div> : <div className={styles.empty}><span><Icon name="gift" size={32} /></span><h3>Your next thoughtful moment starts here.</h3><p>Once you send a request, you can follow every update here.</p><Link href="/shop">Explore the marketplace <Icon name="arrow-right" size={16} /></Link></div>}
         </section>

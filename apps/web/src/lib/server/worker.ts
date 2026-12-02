@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {Database} from './database.ts';
 import {orders} from './orders.ts';
 import {produceNotifications} from './notifications.ts';
+import {produceRestockAlerts} from './wishlist.ts';
 import {deliverOne} from './mail.ts';
 import type {OutgoingMail} from './mail.ts';
 import {processPendingPaymentWebhooks} from './online-payments.ts';
@@ -13,10 +14,10 @@ export async function runWorker(db:Database,key:string,origin:string,send:(mail:
  if(!acquired)return {busy:true};
  let failures=0,sent=0,suppressed=0,deferred=0;
  try {
-  const expired=await orders(db).expireBatch();const paymentWebhooks=await processPendingPaymentWebhooks(db,origin);const notifications=await produceNotifications(db,key,origin);
+  const expired=await orders(db).expireBatch();const paymentWebhooks=await processPendingPaymentWebhooks(db,origin);const notifications=await produceNotifications(db,key,origin);const restockAlerts=await produceRestockAlerts(db,key,origin);
   for(let i=0;i<deliveryLimit;i++) {const renewed=(await db.query("UPDATE worker_health SET lease_until=now()+interval '5 minutes' WHERE name='operations' AND lease_token=$1 RETURNING name",[lease])).rows.length;if(!renewed)throw Error('Worker lease lost');const outcome=await deliverOne(db,key,send,blockTestRecipients,replyContacts,policy);if(outcome==='empty')break;if(outcome==='failed')failures++;else if(outcome==='suppressed')suppressed++;else if(outcome==='deferred')deferred++;else sent++;}
   await db.query('DELETE FROM sessions WHERE expires_at<now()');await db.query('DELETE FROM identity_tokens WHERE expires_at<now()');await db.query('DELETE FROM auth_limits WHERE expires_at<now()');
   await db.query(`UPDATE worker_health SET ${failures?'last_failed':'last_succeeded'}=now(),lease_until=NULL WHERE name='operations' AND lease_token=$1`,[lease]);
-  return {busy:false,expired,paymentWebhooks,notifications,sent,failures,suppressed,deferred};
+  return {busy:false,expired,paymentWebhooks,notifications,restockAlerts,sent,failures,suppressed,deferred};
  }catch(error){await db.query("UPDATE worker_health SET last_failed=now(),lease_until=NULL WHERE name='operations' AND lease_token=$1",[lease]);throw error;}
 }
