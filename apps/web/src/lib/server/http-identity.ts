@@ -2,6 +2,7 @@ import { operationsResponse } from './http-operations.ts';
 import { orderResponse } from './http-orders.ts';
 import { body } from './http-input.ts';
 import { catalogueResponse } from './http-catalogue.ts';
+import { reviewResponse } from './http-reviews.ts';
 import { database, type Database } from './database.ts';
 import { config } from './config.ts';
 import { identity, ApiError, fail } from './identity.ts';
@@ -27,6 +28,8 @@ export async function handleIdentity(req: Request, path: string[], dependencies?
     if(operationsResult)return operationsResult;
     const orderResult=await orderResponse(req,path,db,secret,headers);
     if(orderResult) return orderResult;
+    const reviewResult = await reviewResponse(req,path,db,secret,headers,settings);
+    if(reviewResult) return reviewResult;
     const catalogueResult = await catalogueResponse(req,path,db,secret,headers,settings);
     if(catalogueResult) return catalogueResult;
     if (req.method === 'GET') {

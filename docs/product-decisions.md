@@ -111,3 +111,12 @@ Updated: 11 October 2026
 - Vendors may enter an optional original price; it is shown crossed out only when higher than the current price, and is never used for quotes or payment.
 - No vendor WhatsApp, Instagram or TikTok links: customers still order and get support through Fendora. Trust claims on store pages stay limited to what Fendora actually does.
 
+
+## Ratings and reviews — 2 December 2026
+
+- The founder asked for ratings and reviews on products and stores so new customers can trust vendors.
+- Only the customer of a delivered, payment-verified order can review it, once per order (1 to 5 stars, optional text up to 1,000 characters). They can edit it later. Reviews are labelled "Verified purchase".
+- Public reviews show the first name and last initial ("Adaeze O."), the stars, the text and the date. Never an email, phone, address, order id or user id.
+- Stores show the average across all their products' reviews. Hidden products and suspended stores hide their reviews.
+- Vendors can read reviews of their products (`/api/vendor/reviews`) but cannot remove or reply to them. Vendors get an in-app notification for each new review.
+- Fendora admins take reviews down at `/admin/reviews` with a note; a taken-down review is hidden, never deleted, can be restored, and every action is in the operations audit. A customer cannot edit a review Fendora took down.

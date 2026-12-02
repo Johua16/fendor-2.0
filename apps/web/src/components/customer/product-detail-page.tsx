@@ -12,6 +12,7 @@ import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
 import styles from './product-detail-page.module.css';
 import { storeHref } from '../../lib/store-slug';
+import { RatingLine, ReviewsSection } from './reviews';
 
 export function ProductDetailPage({ slug }: { slug: string }) {
   const [product, setProduct] = useState<DisplayProduct | null>(null);
@@ -122,6 +123,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
         <div className={styles.details}>
           <div className={styles.brandRow}><Link href="#vendor">{product.storeSlug ? <>Sold by {product.vendor}</> : <>Sold by an {product.vendor.toLowerCase()}</>}</Link><span>Listing ID: {slug.slice(0, 8).toUpperCase()}</span></div>
           <h1>{product.name}</h1>
+          {product.id && <RatingLine kind="product" id={product.id} />}
           <div className={styles.confirmation}><b><i /> Confirmation required</b><span>Vendor checks current stock after your request</span></div>
 
           <div className={styles.benefits}><h2>PRODUCT HIGHLIGHTS</h2><ul><li><b>Verified listing:</b> reviewed before publication on Fendora.</li><li><b>Clear product details:</b> price and selected options are recorded with your request.</li><li><b>Protected communication:</b> order updates stay inside the Fendora process.</li><li><b>Flexible gifting:</b> choose packaging and add a recipient message.</li></ul></div>
@@ -139,6 +141,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
       </section>
 
       <section className={styles.information}><article><h2>Product details</h2><p>{product.description ?? 'This approved listing includes the product and quantity selected above. Final availability, packaging options, delivery fee, and delivery timeline are confirmed before payment.'}</p><dl><div><dt>Seller</dt><dd>{product.vendor}</dd></div><div><dt>Category</dt><dd>{product.category ?? 'Marketplace product'}</dd></div><div><dt>Order type</dt><dd>{gift === 'gift' ? 'Gift preparation requested' : 'Standard product order'}</dd></div></dl></article><article><h2>Availability and fulfilment</h2><p>The vendor must confirm and reserve the exact quantity. Fendora then records your recipient, packaging and delivery details before checkout becomes available.</p></article></section>
+      {product.id && <ReviewsSection kind="product" id={product.id} />}
     </main>
     <footer className={home.footer} id="support"><div className={`${home.shell} ${home.copyright}`}>Fendora is operated by Fendora Innovations Limited · RC 9980315 · Nigeria · © 2026</div></footer>
   </div>;

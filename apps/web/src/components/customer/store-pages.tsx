@@ -15,6 +15,7 @@ import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
 import shop from './storefront-page.module.css';
 import styles from './store-pages.module.css';
+import { RatingLine, ReviewsSection } from './reviews';
 
 const categoryArt: Record<string, Pick<DisplayProduct, 'art' | 'tint'>> = {
   flowers: { art: 'tea', tint: '#ead9cc' }, cakes: { art: 'tea', tint: '#f1dfd8' }, hampers: { art: 'bag', tint: '#ead8c6' },
@@ -186,6 +187,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
               <div className={styles.titleBlock}>
                 <h1>{store.name} <Icon name="shield-check" size={22} /></h1>
                 <p className={styles.verified}>Verified by Fendora{since(store) && <span> · since {since(store)}</span>}</p>
+                <RatingLine kind="store" id={store.slug} />
               </div>
               <div className={styles.profileActions}>
                 <button type="button" className={styles.primaryAction} onClick={share}><Icon name="arrow-right" size={15} /> Share store</button>
@@ -224,6 +226,8 @@ export function VendorStorePage({ slug }: { slug: string }) {
               : <StatePanel title={`${store.name} is stocking up`} text="New listings appear here as soon as the vendor publishes them. Browse the marketplace in the meantime." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />}
             {cursor && <button className={styles.more} disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading…' : 'Show more products'}</button>}
           </section>
+
+          <ReviewsSection kind="store" id={store.slug} title={`What customers say about ${store.name}`} />
 
           <section className={styles.steps} aria-labelledby="how-it-works">
             <h2 id="how-it-works">How ordering from {store.name} works</h2>
