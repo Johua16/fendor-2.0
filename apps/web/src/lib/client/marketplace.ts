@@ -12,6 +12,8 @@ export type CatalogueProduct = {
   currency: 'NGN';
   availability: 'confirmation_required';
   vendor: { name: string; storeSlug: string };
+  /** Present only once the ratings feature is live; null means no published reviews yet. */
+  rating?: { average: number; count: number } | null;
 };
 export type PublicStore = { name: string; slug: string; verifiedSince: string | null; headline?: string; tagline?: string; accent?: string | null; logoPath?: string | null; bannerPath?: string | null };
 export type StoreProduct = CatalogueProduct & { badge?: 'bestseller' | 'new' | null };
@@ -89,11 +91,18 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return payload;
 }
 
-export async function listProducts(filters: { q?: string; category?: string; limit?: number }, signal?: AbortSignal) {
+export type ProductSort = 'default' | 'newest' | 'popular' | 'price_asc' | 'price_desc' | 'rating';
+export type ProductFilters = { q?: string; category?: string; limit?: number; after?: string; sort?: ProductSort; minPriceKobo?: number; maxPriceKobo?: number; minRating?: number };
+export async function listProducts(filters: ProductFilters, signal?: AbortSignal) {
   const params = new URLSearchParams({ limit: String(filters.limit ?? 50) });
   if (filters.q) params.set('q', filters.q);
   if (filters.category) params.set('category', filters.category);
-  return requestJson<{ products: CatalogueProduct[]; nextCursor: string | null }>(`/api/products?${params}`, { signal });
+  if (filters.after) params.set('after', filters.after);
+  if (filters.sort && filters.sort !== 'default') params.set('sort', filters.sort);
+  if (filters.minPriceKobo !== undefined) params.set('minPriceKobo', String(filters.minPriceKobo));
+  if (filters.maxPriceKobo !== undefined) params.set('maxPriceKobo', String(filters.maxPriceKobo));
+  if (filters.minRating) params.set('minRating', String(filters.minRating));
+  return requestJson<{ products: CatalogueProduct[]; nextCursor: string | null; ratingsAvailable?: boolean }>(`/api/products?${params}`, { signal });
 }
 
 export async function getStore(slug: string, after?: string, signal?: AbortSignal) {
