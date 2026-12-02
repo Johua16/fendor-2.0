@@ -122,7 +122,7 @@ export function HomePage() {
 
   return <div className={styles.page}>
     <header className={styles.header}>
-      <div className={styles.utility}><div className={styles.shell}><span className={styles.betaBadge}>PUBLIC BETA</span><span>Help & Support</span><span>Sell on Fendora</span></div></div>
+      <div className={styles.utility}><div className={styles.shell}><span className={styles.betaBadge}>PUBLIC BETA</span><Link className={styles.utilityLink} href="/help">Help & Support</Link><Link className={styles.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
       <div className={`${styles.shell} ${styles.mainHeader}`}>
         <Link href="/" className={styles.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
         <form className={styles.search} onSubmit={handleSearch} role="search">

@@ -35,7 +35,7 @@ export function CustomerHeader() {
   const { items } = useCart();
   const count = cartItemCount(items);
   return <header className={home.header}>
-    <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><span>Help & Support</span><span>Sell on Fendora</span></div></div>
+    <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><Link className={home.utilityLink} href="/help">Help & Support</Link><Link className={home.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
     <div className={`${home.shell} ${home.mainHeader}`}>
       <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
       <form className={home.search} action="/shop"><input name="q" placeholder="Search products, brands or vendors" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>

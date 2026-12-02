@@ -32,7 +32,7 @@ function Chrome({ children, notice, clearNotice }: { children: ReactNode; notice
   function search(event: FormEvent) { event.preventDefault(); router.push(query.trim() ? `/shop?q=${encodeURIComponent(query.trim())}` : '/shop'); }
   return <div className={home.page}>
     <header className={home.header}>
-      <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><Link className={styles.plainLink} href="/help">Help & Support</Link><Link className={styles.plainLink} href="/welcome">Sell on Fendora</Link></div></div>
+      <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><Link className={home.utilityLink} href="/help">Help & Support</Link><Link className={home.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
       <div className={`${home.shell} ${home.mainHeader}`}>
         <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
         <form className={home.search} onSubmit={search} role="search"><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search products across Fendora" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>

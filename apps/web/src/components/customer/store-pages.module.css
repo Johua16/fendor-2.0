@@ -135,3 +135,9 @@
 .storeCard .storeTagline{color:var(--c-6f6460);font-weight:500;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .storeCard footer b{color:var(--accent)}
 @media(max-width:760px){.hero{height:240px}.hero::before{background:linear-gradient(180deg,rgb(15 10 8 / 72%) 0,rgb(15 10 8 / 50%) 60%,rgb(15 10 8 / 20%))}.badge~.cardTag,.cardTag:has(~.badge){display:none}.heroText{left:16px;right:16px;max-width:none;transform:translateY(-70%)}.heroText h2{font-size:26px}.heroText p{font-size:14px;margin-bottom:12px}.heroButton{padding:9px 16px;font-size:14px}}
+
+/* Keep the store logo clearly separate from the banner in both themes (founder request 2026-12-02):
+   a fixed light frame, an accent ring and a stronger shadow, with less of the logo overlapping the banner. */
+.profile .logo{border-color:rgb(255 255 255);box-shadow:0 0 0 2px var(--accent),0 12px 28px rgb(0 0 0 / 35%)}
+.identity{margin-top:-36px;z-index:3}.titleBlock{padding-top:50px}.profileActions{padding-top:52px}
+@media(max-width:760px){.identity{margin-top:-28px}.titleBlock,.profileActions{padding-top:0}}
