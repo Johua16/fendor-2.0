@@ -39,7 +39,7 @@ export function CustomerHeader() {
     <div className={`${home.shell} ${home.mainHeader}`}>
       <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
       <form className={home.search} action="/shop"><input name="q" placeholder="Search products, brands or vendors" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>
-      <nav className={home.actions} aria-label="Account actions"><Link href="/account" aria-label="My Account"><Icon name="user" size={21}/><span>My Account</span></Link><Link href="/support"><Icon name="circle-help" size={21}/><span>Help</span></Link><Link href="/cart" className={home.cart}><Icon name="shopping-cart" size={23}/><span>Cart</span>{count > 0 && <b>{count}</b>}</Link></nav>
+      <nav className={home.actions} aria-label="Account actions"><Link href="/account" aria-label="My Account"><Icon name="user" size={21}/><span>My Account</span></Link><Link href="/support"><Icon name="circle-help" size={21}/><span>Help</span></Link><Link href="/messages" aria-label="Messages"><Icon name="message-circle" size={21}/><span>Messages</span></Link><Link href="/cart" className={home.cart}><Icon name="shopping-cart" size={23}/><span>Cart</span>{count > 0 && <b>{count}</b>}</Link></nav>
     </div>
   </header>;
 }

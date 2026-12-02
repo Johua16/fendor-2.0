@@ -111,3 +111,12 @@ Updated: 11 October 2026
 - Vendors may enter an optional original price; it is shown crossed out only when higher than the current price, and is never used for quotes or payment.
 - No vendor WhatsApp, Instagram or TikTok links: customers still order and get support through Fendora. Trust claims on store pages stay limited to what Fendora actually does.
 
+
+## Buyer and vendor chat — 2 December 2026
+
+- The founder asked for buyer and vendor chat that keeps phone numbers private. This replaces the earlier "no open customer-to-vendor chat" rule with chat that stays inside Fendora.
+- Signed-in, verified customers start a conversation from a store page ("Message store") or a product page ("Ask … a question"). Vendors can reply but cannot start conversations. One conversation per customer and store; the latest product asked about is shown.
+- Privacy: vendors see the customer's first name only; customers see the store's business name. Emails, phone numbers, addresses and user ids are never shown. Phone numbers, emails, links (including WhatsApp, Instagram, TikTok) and @handles are masked before a message is saved, so ordering and payment stay in Fendora checkout. Email alerts say a message arrived but never include its text, and are sent at most once an hour per conversation.
+- Either side can report a conversation. Fendora operators can read a conversation only after it is reported (`/admin/messages`); each read is recorded in the operations audit. Operators can dismiss the report, close the conversation (with a note; neither side can then send) or reopen it.
+- Limits: 30 messages per person per 10 minutes, 20 new conversations per customer per day. Suspended stores stop receiving messages.
+- Orders, stock confirmation, quotes and payment are unchanged: chat is for questions, and the order still goes through Fendora.

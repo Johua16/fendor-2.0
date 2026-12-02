@@ -189,6 +189,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
               </div>
               <div className={styles.profileActions}>
                 <button type="button" className={styles.primaryAction} onClick={share}><Icon name="arrow-right" size={15} /> Share store</button>
+                <Link className={styles.secondaryAction} href={`/messages?store=${encodeURIComponent(store.slug)}`}><Icon name="message-circle" size={15} /> Message store</Link>
                 {!(store.headline || store.tagline) && <a className={styles.secondaryAction} href="#products">Shop now</a>}
               </div>
             </div>
