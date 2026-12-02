@@ -33,7 +33,7 @@ it `/api/internal/ops-status` returns 401 to everyone).
   never the Worker). The runner takes an advisory lock, wraps all pending
   files in one transaction and records a SHA-256 checksum per file.
 - A changed checksum aborts the run: never edit an applied file; add a new
-  numbered one. `/api/ready` returns 503 until 001–013 are recorded
+  numbered one. `/api/ready` returns 503 until 001–014 are recorded
   (`lib/server/migrations.ts#checkDatabase`); add each new migration name there.
 - Write migrations additive and backward compatible (nullable/defaulted
   columns, new tables, `CREATE INDEX` on small tables) so a Worker rollback
