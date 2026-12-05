@@ -195,3 +195,9 @@ export type VendorSalesSummary={period:SalesPeriod;currency:'NGN';generatedAt:st
   topProducts:{productVariantId:string;title:string;imagePath:string|null;units:number;orders:number;salesKobo:number}[];
   payouts:{eligibleKobo:number;inProgressKobo:number;onHoldKobo:number;more:number;orders:{orderId:string;reference:string;title:string;quantity:number;salesKobo:number;orderedAt:string;deliveredAt:string|null;status:VendorPayoutStatus}[]}};
 export const getVendorSales=(period:SalesPeriod,signal?:AbortSignal)=>requestJson<VendorSalesSummary>(`/api/vendor/sales?period=${period}`,{signal});
+
+export type OrderUpdateChannel = 'sms' | 'whatsapp';
+export type OrderUpdateSettings = { available: boolean; channels: OrderUpdateChannel[]; preference: null | { channel: OrderUpdateChannel; phone: string; enabled: boolean; version: number } };
+export const getOrderUpdateSettings = (signal?: AbortSignal) => requestJson<OrderUpdateSettings>('/api/account/order-updates', { signal });
+export const saveOrderUpdateSettings = (input: { enabled: boolean; channel?: OrderUpdateChannel; phone?: string; version?: number }) =>
+  requestJson<{ enabled: boolean; channel?: OrderUpdateChannel; phone?: string; version: number }>('/api/account/order-updates', { method: 'POST', body: JSON.stringify(input) });
