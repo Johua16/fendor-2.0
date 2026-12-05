@@ -1,17 +1,19 @@
 import type { MetadataRoute } from 'next';
+import { siteOrigin } from '@/lib/seo';
 
-const origin = process.env.APP_ORIGIN?.startsWith('https://')
-  ? process.env.APP_ORIGIN.replace(/\/$/, '')
-  : 'https://fendoraworld.com';
-
+// Public pages are crawlable.  Private pages (account, admin, cart, checkout,
+// orders, messages, vendor tools) are not blocked here on purpose: they send
+// `X-Robots-Tag: noindex` from the middleware, and Google can only see that
+// header on a page it is allowed to fetch.  API routes are blocked, except the
+// product images served from /api/media/ so they can appear in search.
 export default function robots(): MetadataRoute.Robots {
+  const origin = siteOrigin();
   return {
     rules: {
       userAgent: '*',
-      allow: ['/', '/shop', '/product/', '/help', '/policies/'],
-      disallow: ['/api/', '/account', '/admin', '/cart', '/forgot-password', '/login', '/messages', '/notifications', '/orders', '/reset-password', '/review-access', '/saved', '/signup', '/support', '/vendor', '/verify-email'],
+      allow: ['/', '/api/media/'],
+      disallow: ['/api/'],
     },
     sitemap: `${origin}/sitemap.xml`,
-    host: origin,
   };
 }

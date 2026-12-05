@@ -52,4 +52,4 @@ Secrets live in Cloudflare Worker secrets / GitHub Actions secrets only.
 
 `docs/runbooks/` — deployment and migrations, DNS migration, production
 domain, Neon→AWS reconciliation, AWS security, monitoring/backup/recovery,
-incident and rollback.
+incident and rollback, search and SEO (Search Console, noindex rules).

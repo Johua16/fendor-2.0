@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { canonicalReviewOrigin, REVIEW_ACCESS_COOKIE, reviewAccessEnabled, reviewAccessToken } from '@/lib/review-access';
 import { officialRedirectUrl } from '@/lib/official-origin';
+import { robotsHeaderFor } from '@/lib/seo';
 
 // OpenNext currently supports Edge middleware.  Retaining the middleware
 // entrypoint keeps this small redirect/access guard portable; it contains no
@@ -14,7 +15,7 @@ export async function middleware(request: NextRequest) {
   const officialUrl = officialRedirectUrl(request.url);
   if (officialUrl) return NextResponse.redirect(officialUrl, 308);
 
-  if (!reviewAccessEnabled()) return NextResponse.next();
+  if (!reviewAccessEnabled()) return withRobotsHeader(request, NextResponse.next());
 
   const canonicalOrigin = canonicalReviewOrigin(process.env.APP_ORIGIN, request.url);
   if (request.nextUrl.origin !== canonicalOrigin) {
@@ -32,6 +33,14 @@ export async function middleware(request: NextRequest) {
   const url = new URL('/review-access', canonicalOrigin);
   url.searchParams.set('next', destination);
   return NextResponse.redirect(url);
+}
+
+// Keeps account, admin, checkout and other private pages, and every
+// non-official host (previews, workers.dev), out of search results.
+function withRobotsHeader(request: NextRequest, response: NextResponse) {
+  const value = robotsHeaderFor(request.nextUrl.hostname, request.nextUrl.pathname);
+  if (value) response.headers.set('X-Robots-Tag', value);
+  return response;
 }
 
 export const config = {
