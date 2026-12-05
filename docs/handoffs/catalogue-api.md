@@ -72,6 +72,8 @@ Vendor/admin product adds `status,version,reviewNote,sku,stockQuantity,reservedQ
 
 All list routes accept `limit` (default 20, maximum 50), `after` (nextCursor from previous page), `category`, and `q` (literal case-insensitive title substring, maximum 100 characters). Vendor/admin lists also accept `status`. Results use ascending UUID keyset order; no popularity or recency ranking is implied. Pagination is not a frozen snapshot: new listings may require a refresh. Unknown or repeated query parameters are rejected.
 
+Shop search (2026-12-02): `q` also matches the description and the approved vendor's business name. Lists accept `minPriceKobo` / `maxPriceKobo` (whole kobo, inclusive; min must not exceed max), `minRating` (1-5) and `sort` = `default` (UUID keyset, as above) | `newest` | `popular` (verified-paid orders) | `price_asc` | `price_desc` | `rating`. For any sort other than `default`, `nextCursor` is a position (digits) rather than an id, capped at about 10,000 results. The response also returns `ratingsAvailable`: `false` until the ratings feature's `product_rating_summary` view exists, in which case `minRating` matches nothing and `rating` sort falls back to `popular`. When it is `true`, each listed product carries `rating: {average,count}` or `null`. There is no location filter: delivery is Abuja only for now (founder, 2 Dec 2026).
+
 ### Error and retry behaviour
 
 - 400: invalid field, image required, invalid filters, unknown fields.

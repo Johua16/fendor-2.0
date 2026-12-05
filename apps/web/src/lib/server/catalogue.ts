@@ -71,6 +71,12 @@ async function get(tx:Sql,id:string):Promise<Row> {
   return row;
 }
 type NotificationSettings={outboxKey:string;origin:string};
+export const sortOrders=['default','newest','popular','price_asc','price_desc','rating'] as const;
+const MAX_SORTED_OFFSET=9950;
+async function ratingSummaryExists(tx:Sql) {
+  // Unqualified so it follows search_path (tests run in their own schema).
+  return Boolean((await tx.query<{found:boolean}>(`SELECT to_regclass('product_rating_summary') IS NOT NULL AS found`)).rows[0]?.found);
+}
 export function catalogue(db:Database,notifications?:NotificationSettings) {
   async function audit(tx:Sql,id:string,by:string,from:string|null,to:string,version:number,note:string) {
     const eventId=randomUUID();
@@ -167,24 +173,61 @@ export function catalogue(db:Database,notifications?:NotificationSettings) {
       });
     },
     async list(query:URLSearchParams,secret?:string,scope:'public'|'vendor'|'admin'='public') {
-      const allowed=['limit','after','category','q','status'];
+      const allowed=['limit','after','category','q','status','sort','minPriceKobo','maxPriceKobo','minRating'];
       if([...query.keys()].some(k=>!allowed.includes(k)||query.getAll(k).length!==1)) fail(400,'INVALID_INPUT','Unsupported or repeated query parameter.');
       const raw=query.get('limit')??'20';
       if(!/^\d+$/.test(raw)) fail(400,'INVALID_INPUT','Invalid page size.');
       const limit=integer(Number(raw),'limit',1,50);
-      const after=query.get('after'); if(after) uuid(after);
+      const sort=query.get('sort')??'default';
+      if(!(sortOrders as readonly string[]).includes(sort)) fail(400,'INVALID_INPUT','Invalid sort order.');
+      // The default order pages by product id; the other orders page by position (capped) because
+      // their keys (price, rating, sales) are not unique.
+      const after=query.get('after');
+      let afterId:string|null=null, offset=0;
+      if(after && sort==='default') afterId=uuid(after);
+      else if(after) { if(!/^\d{1,4}$/.test(after)) fail(400,'INVALID_INPUT','Invalid page cursor.'); offset=Number(after); }
       const category=query.get('category'); if(category && !categories.includes(category as typeof categories[number])) fail(400,'INVALID_INPUT','Invalid category.');
-      const search=query.get('q')??''; if(search.length>100) fail(400,'INVALID_INPUT','Search too long.');
+      const search=(query.get('q')??'').trim(); if(search.length>100) fail(400,'INVALID_INPUT','Search too long.');
       const status=query.get('status');
       if(status && (scope==='public'||!['draft','under_review','approved','paused','rejected'].includes(status))) fail(400,'INVALID_INPUT','Invalid status filter.');
+      const money=(name:string)=>{const v=query.get(name); if(v===null||v==='') return null; if(!/^\d{1,15}$/.test(v)) fail(400,'INVALID_INPUT','Invalid price filter.'); return Number(v);};
+      const minPrice=money('minPriceKobo'), maxPrice=money('maxPriceKobo');
+      if(minPrice!==null&&maxPrice!==null&&minPrice>maxPrice) fail(400,'INVALID_INPUT','The minimum price must not be above the maximum price.');
+      const ratingRaw=query.get('minRating');
+      if(ratingRaw!==null&&!/^[1-5]$/.test(ratingRaw)) fail(400,'INVALID_INPUT','Invalid rating filter.');
+      const minRating=ratingRaw===null?null:Number(ratingRaw);
       return db.transaction(async tx=>{
         const by=scope==='public'?null:await actor(tx,secret,scope);
-        const rows=(await tx.query<Row>(`SELECT ${columns} FROM products p JOIN product_variants v ON v.product_id=p.id
-          WHERE ($1::uuid IS NULL OR p.id>$1) AND ($2::text IS NULL OR p.category=$2)
-          AND strpos(lower(p.title),lower($3))>0 AND ($4::text IS NULL OR p.status=$4)
-          ${scope==='public'?`AND ${publicGate}`:scope==='vendor'?'AND p.vendor_user_id=$6':''}
-          ORDER BY p.id LIMIT $5`,scope==='vendor'?[after,category,search,status,limit+1,by]:[after,category,search,status,limit+1])).rows;
-        return {products:rows.slice(0,limit).map(r=>present(r,scope!=='public')),nextCursor:rows.length>limit?rows[limit-1].id:null};
+        // Ratings live in a separate feature; until its summary view exists, a rating filter matches
+        // nothing and rating sort falls back to popularity. No rating is ever invented.
+        const ratingsAvailable=await ratingSummaryExists(tx);
+        const ratingJoin=ratingsAvailable?'LEFT JOIN product_rating_summary rs ON rs.product_id=p.id':'';
+        const ratingColumns=ratingsAvailable?',rs.average_rating,rs.review_count':'';
+        const values:unknown[]=[afterId,category,search,status,minPrice,maxPrice];
+        const where=[`($1::uuid IS NULL OR p.id>$1)`,`($2::text IS NULL OR p.category=$2)`,
+          // Search matches the title, description or the approved vendor's business name.
+          `($3::text='' OR strpos(lower(p.title||' '||p.description||' '||COALESCE((SELECT sa.business_name FROM vendor_applications sa WHERE sa.user_id=p.vendor_user_id),'')),lower($3))>0)`,
+          `($4::text IS NULL OR p.status=$4)`,`($5::bigint IS NULL OR v.price_kobo>=$5)`,`($6::bigint IS NULL OR v.price_kobo<=$6)`];
+        if(minRating!==null) where.push(ratingsAvailable?`rs.average_rating>=${minRating}`:'false');
+        if(scope==='public') where.push(publicGate);
+        if(scope==='vendor') { values.push(by); where.push(`p.vendor_user_id=$${values.length}`); }
+        const popularity=`(SELECT count(*) FROM order_requests o WHERE o.product_variant_id=v.id AND o.payment_verified)`;
+        const orders:Record<typeof sortOrders[number],string>={default:'p.id',newest:'p.created_at DESC,p.id',
+          price_asc:'v.price_kobo,p.id',price_desc:'v.price_kobo DESC,p.id',popular:`${popularity} DESC,p.created_at DESC,p.id`,
+          rating:ratingsAvailable?`rs.average_rating DESC NULLS LAST,rs.review_count DESC NULLS LAST,${popularity} DESC,p.id`:`${popularity} DESC,p.created_at DESC,p.id`};
+        values.push(limit+1,offset);
+        const rows=(await tx.query<Row&{average_rating?:string|number|null;review_count?:number|null}>(`SELECT ${columns}${ratingColumns} FROM products p JOIN product_variants v ON v.product_id=p.id ${ratingJoin}
+          WHERE ${where.join(' AND ')} ORDER BY ${orders[sort as typeof sortOrders[number]]} LIMIT $${values.length-1} OFFSET $${values.length}`,values)).rows;
+        const page=rows.slice(0,limit);
+        const more=rows.length>limit&&(sort==='default'||offset+limit<=MAX_SORTED_OFFSET);
+        return {
+          products:page.map(r=>{
+            const product=present(r,scope!=='public');
+            return ratingsAvailable?{...product,rating:r.review_count?{average:Number(r.average_rating),count:Number(r.review_count)}:null}:product;
+          }),
+          nextCursor:more?(sort==='default'?page[limit-1].id:String(offset+limit)):null,
+          ratingsAvailable,
+        };
       });
     }
   };

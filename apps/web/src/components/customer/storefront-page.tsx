@@ -3,7 +3,8 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { CatalogueProduct, listProducts, MarketplaceApiError } from '../../lib/client/marketplace';
+import { CatalogueProduct, listProducts, MarketplaceApiError, ProductSort } from '../../lib/client/marketplace';
+import { normalisePrice, parseNaira, pricePresets, PriceRange, readShopParams, shopRatings, sortOptions, writeShopParams } from '../../lib/client/shop-filters';
 import { addCartItem, cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
 import { DisplayProduct, displayProductToCartItem, ProductCard } from './home-page';
@@ -21,6 +22,10 @@ const categoryArt: Record<string, Pick<DisplayProduct, 'art' | 'tint'>> = {
   'personalised-gifts': { art: 'tamper', tint: '#ddd1c4' }, fashion: { art: 'fashion', tint: '#d8ded8' }, home: { art: 'tea', tint: '#ead9cc' }, other: { art: 'bag', tint: '#dedfe4' },
 };
 
+const ratingOptions: [string, number][] = [['Any rating', 0], ...shopRatings.map((value): [string, number] => [`${value}★ & up`, value])];
+
+function formatNaira(value: number) { return `₦${value.toLocaleString('en-NG')}`; }
+
 function toDisplayProduct(product: CatalogueProduct): DisplayProduct {
   const visual = categoryArt[product.category] ?? categoryArt.other;
   return { id: product.id, variantId: product.variantId, name: product.title, vendor: product.vendor?.name ?? 'Approved Fendora vendor', storeSlug: product.vendor?.storeSlug, price: `₦${Math.round(product.priceKobo / 100).toLocaleString('en-NG')}`, old: product.compareAtKobo && product.compareAtKobo > product.priceKobo ? `₦${Math.round(product.compareAtKobo / 100).toLocaleString('en-NG')}` : undefined, imagePath: product.imagePath, description: product.description, category: product.category, ...visual };
@@ -30,7 +35,15 @@ export function StorefrontPage() {
   const [query, setQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [category, setCategory] = useState('');
-  const [sort, setSort] = useState('popular');
+  const [sort, setSort] = useState<ProductSort>('popular');
+  const [price, setPrice] = useState<PriceRange>({ min: null, max: null });
+  const [minDraft, setMinDraft] = useState('');
+  const [maxDraft, setMaxDraft] = useState('');
+  const [minRating, setMinRating] = useState(0);
+  const [ratingsAvailable, setRatingsAvailable] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [ready, setReady] = useState(false);
   const { items: cartItems } = useCart();
   const cartCount = cartItemCount(cartItems);
   const [notice, setNotice] = useState('');
@@ -40,40 +53,72 @@ export function StorefrontPage() {
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const requested = params.get('q')?.trim() ?? '';
-    if (requested) { setQuery(requested); setSubmittedQuery(requested); }
-    const requestedCategory = params.get('category') ?? '';
-    if (categoryOptions.some(([, value]) => value && value === requestedCategory)) setCategory(requestedCategory);
+    const initial = readShopParams(window.location.search);
+    setQuery(initial.q); setSubmittedQuery(initial.q); setCategory(initial.category); setSort(initial.sort);
+    setPrice(initial.price); setMinDraft(initial.price.min === null ? '' : String(initial.price.min)); setMaxDraft(initial.price.max === null ? '' : String(initial.price.max));
+    setMinRating(initial.minRating);
+    setReady(true);
   }, []);
 
+  const filters = useMemo(() => ({
+    q: submittedQuery || undefined, category: category || undefined, sort, limit: 48,
+    minPriceKobo: price.min === null ? undefined : price.min * 100, maxPriceKobo: price.max === null ? undefined : price.max * 100,
+    minRating: minRating || undefined,
+  }), [submittedQuery, category, sort, price, minRating]);
+
   useEffect(() => {
+    if (!ready) return;
+    // Keep the address bar in step so a filtered search can be shared or bookmarked.
+    const search = writeShopParams({ q: submittedQuery, category, sort, price, minRating });
+    if (search !== window.location.search) window.history.replaceState(null, '', `${window.location.pathname}${search}`);
     const controller = new AbortController();
     setLoading(true);
     setLoadError('');
-    listProducts({ q: submittedQuery || undefined, category: category || undefined, limit: 50 }, controller.signal)
-      .then(({ products: result }) => setCatalogue(result.map(toDisplayProduct)))
+    listProducts(filters, controller.signal)
+      .then(({ products: result, nextCursor: cursor, ratingsAvailable: rated }) => { setCatalogue(result.map(toDisplayProduct)); setNextCursor(cursor); setRatingsAvailable(Boolean(rated)); })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setCatalogue([]);
+        setCatalogue([]); setNextCursor(null);
         setLoadError(error instanceof MarketplaceApiError && error.status === 503 ? 'The marketplace catalogue is temporarily unavailable. Please try again shortly.' : error instanceof Error ? error.message : 'Fendora could not load the catalogue.');
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [category, submittedQuery, reloadKey]);
+  }, [ready, filters, reloadKey, submittedQuery, category, sort, price, minRating]);
 
-  const visibleProducts = useMemo(() => {
-    return [...catalogue].sort((a, b) => {
-      if (sort === 'price-low') return Number(a.price.replace(/\D/g, '')) - Number(b.price.replace(/\D/g, ''));
-      if (sort === 'price-high') return Number(b.price.replace(/\D/g, '')) - Number(a.price.replace(/\D/g, ''));
-      return 0;
-    });
-  }, [catalogue, sort]);
+  function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    listProducts({ ...filters, after: nextCursor })
+      .then(({ products: result, nextCursor: cursor }) => { setCatalogue((current) => [...current, ...result.map(toDisplayProduct)]); setNextCursor(cursor); })
+      .catch(() => setNotice('Fendora could not load more products. Please try again.'))
+      .finally(() => setLoadingMore(false));
+  }
+
+  function applyPrice(event?: FormEvent) {
+    event?.preventDefault();
+    const range = normalisePrice(parseNaira(minDraft), parseNaira(maxDraft));
+    setMinDraft(range.min === null ? '' : String(range.min)); setMaxDraft(range.max === null ? '' : String(range.max));
+    setPrice(range);
+  }
+
+  function choosePreset(min: number | null, max: number | null) {
+    const same = price.min === min && price.max === max;
+    const range = same ? { min: null, max: null } : { min, max };
+    setPrice(range); setMinDraft(range.min === null ? '' : String(range.min)); setMaxDraft(range.max === null ? '' : String(range.max));
+  }
+
+  function clearFilters() {
+    setCategory(''); setQuery(''); setSubmittedQuery(''); setPrice({ min: null, max: null }); setMinDraft(''); setMaxDraft(''); setMinRating(0); setSort('popular');
+  }
+
+  const visibleProducts = catalogue;
+  const filtered = Boolean(submittedQuery || category || price.min !== null || price.max !== null || minRating);
+  const priceLabel = price.min !== null && price.max !== null ? `${formatNaira(price.min)} – ${formatNaira(price.max)}` : price.min !== null ? `From ${formatNaira(price.min)}` : price.max !== null ? `Up to ${formatNaira(price.max)}` : '';
 
   function runSearch(event: FormEvent) {
     event.preventDefault();
     setSubmittedQuery(query.trim());
-    setNotice(query.trim() ? `Results for “${query.trim()}”` : 'Showing all products');
+    if (!query.trim()) setNotice('Showing all products');
   }
 
   function addToCart(product: DisplayProduct) {
@@ -112,9 +157,27 @@ export function StorefrontPage() {
       </section>
 
       <section className={`${home.shell} ${styles.catalogue}`}>
-        <div className={styles.catalogueHead}><div><p className={home.kicker}>BROWSE THE MARKETPLACE</p><h2>Popular on Fendora</h2><p>{`${visibleProducts.length} product${visibleProducts.length === 1 ? '' : 's'} available to request`}</p></div><label>Sort by<select value={sort} onChange={(event) => setSort(event.target.value)}><option value="popular">Popular</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select></label></div>
-        <div className={styles.filters} aria-label="Filter by category">{categoryOptions.map(([label, value]) => <button key={value || 'all'} className={category === value ? styles.activeFilter : ''} onClick={() => setCategory(value)}>{label}</button>)}</div>
-        {loading ? <div className={styles.statePanel} aria-live="polite"><span className={styles.loader} /><h3>Loading approved products</h3><p>Fendora is checking the current public catalogue.</p></div> : loadError ? <div className={styles.statePanel} role="alert"><span><Icon name="alert-triangle" size={28}/></span><h3>We couldn’t load the marketplace</h3><p>{loadError}</p><button onClick={() => setReloadKey((key) => key + 1)}>Try again</button></div> : visibleProducts.length ? <div className={styles.grid}>{visibleProducts.map((product) => <ProductCard key={product.id ?? product.name} product={product} onAdd={() => addToCart(product)} />)}</div> : <div className={styles.empty}><span><Icon name="search" size={28}/></span><h3>{submittedQuery || category ? 'No approved products match this search' : 'Our approved catalogue is being prepared'}</h3><p>{submittedQuery || category ? 'Try another keyword or clear the current category.' : 'No product is available to request until its vendor and listing pass Fendora review.'}</p>{(submittedQuery || category) && <button onClick={() => { setCategory(''); setQuery(''); setSubmittedQuery(''); }}>Clear filters</button>}</div>}
+        <div className={styles.catalogueHead}><div><p className={home.kicker}>BROWSE THE MARKETPLACE</p><h2>{submittedQuery ? `Results for “${submittedQuery}”` : 'Shop the marketplace'}</h2><p>{loading ? 'Searching approved listings…' : `${visibleProducts.length}${nextCursor ? '+' : ''} product${visibleProducts.length === 1 ? '' : 's'} available to request`}</p></div><label>Sort by<select value={sort} onChange={(event) => setSort(event.target.value as ProductSort)}>{sortOptions.map(([label, value]) => <option key={value} value={value} disabled={value === 'rating' && !ratingsAvailable}>{value === 'rating' && !ratingsAvailable ? 'Top rated (coming soon)' : label}</option>)}</select></label></div>
+        <div className={styles.filters} aria-label="Filter by category">{categoryOptions.map(([label, value]) => <button key={value || 'all'} aria-pressed={category === value} className={category === value ? styles.activeFilter : ''} onClick={() => setCategory(value)}>{label}</button>)}</div>
+        <div className={styles.refine}>
+          <form className={styles.priceForm} onSubmit={applyPrice} aria-label="Filter by price">
+            <span className={styles.refineLabel}>Price (₦)</span>
+            <input inputMode="numeric" value={minDraft} onChange={(event) => setMinDraft(event.target.value)} placeholder="Min" aria-label="Minimum price in naira" />
+            <span aria-hidden="true">–</span>
+            <input inputMode="numeric" value={maxDraft} onChange={(event) => setMaxDraft(event.target.value)} placeholder="Max" aria-label="Maximum price in naira" />
+            <button>Apply</button>
+          </form>
+          <div className={styles.presets} aria-label="Price ranges">{pricePresets.map(([label, min, max]) => <button key={label} aria-pressed={price.min === min && price.max === max} className={price.min === min && price.max === max ? styles.activeFilter : ''} onClick={() => choosePreset(min, max)}>{label}</button>)}</div>
+          <label className={styles.ratingSelect}><span className={styles.refineLabel}>Rating</span><select value={minRating} disabled={!ratingsAvailable && !minRating} onChange={(event) => setMinRating(Number(event.target.value))}>{ratingOptions.map(([label, value]) => <option key={value} value={value}>{label}</option>)}</select>{!ratingsAvailable && <small>Ratings coming soon</small>}</label>
+        </div>
+        {filtered && <div className={styles.activeChips} aria-label="Active filters">
+          {submittedQuery && <button onClick={() => { setQuery(''); setSubmittedQuery(''); }}>“{submittedQuery}” <span aria-hidden="true">×</span><span className={styles.srOnly}>Remove search</span></button>}
+          {category && <button onClick={() => setCategory('')}>{categoryOptions.find(([, value]) => value === category)?.[0]} <span aria-hidden="true">×</span><span className={styles.srOnly}>Remove category</span></button>}
+          {priceLabel && <button onClick={() => choosePreset(price.min, price.max)}>{priceLabel} <span aria-hidden="true">×</span><span className={styles.srOnly}>Remove price filter</span></button>}
+          {minRating > 0 && <button onClick={() => setMinRating(0)}>{minRating}★ & up <span aria-hidden="true">×</span><span className={styles.srOnly}>Remove rating filter</span></button>}
+          <button className={styles.clearAll} onClick={clearFilters}>Clear all</button>
+        </div>}
+        {loading ? <div className={styles.statePanel} aria-live="polite"><span className={styles.loader} /><h3>Loading approved products</h3><p>Fendora is checking the current public catalogue.</p></div> : loadError ? <div className={styles.statePanel} role="alert"><span><Icon name="alert-triangle" size={28}/></span><h3>We couldn’t load the marketplace</h3><p>{loadError}</p><button onClick={() => setReloadKey((key) => key + 1)}>Try again</button></div> : visibleProducts.length ? <><div className={styles.grid}>{visibleProducts.map((product) => <ProductCard key={product.id ?? product.name} product={product} onAdd={() => addToCart(product)} />)}</div>{nextCursor && <div className={styles.more}><button onClick={loadMore} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Show more products'}</button></div>}</> : <div className={styles.empty}><span><Icon name="search" size={28}/></span><h3>{filtered ? 'No approved products match these filters' : 'Our approved catalogue is being prepared'}</h3><p>{minRating && !ratingsAvailable ? 'Product ratings are coming soon. Clear the rating filter to see every product.' : filtered ? 'Try another keyword, widen the price range or clear the filters.' : 'No product is available to request until its vendor and listing pass Fendora review.'}</p>{filtered && <button onClick={clearFilters}>Clear filters</button>}</div>}
       </section>
 
       <section className={`${home.shell} ${home.newsletter}`}><div><span className={home.pill}>CURATED UPDATES</span><h2>Stay in the loop</h2><p>Receive new collections, vendor stories, and thoughtful gift ideas.</p></div><form onSubmit={(event) => { event.preventDefault(); setNotice('You’re on the Fendora updates list.'); }}><div><input required type="email" placeholder="Enter your email address" aria-label="Email address" /><button>Subscribe</button></div><small>No spam. Unsubscribe at any time.</small></form></section>
