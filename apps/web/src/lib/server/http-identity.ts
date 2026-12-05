@@ -1,4 +1,5 @@
 import { operationsResponse } from './http-operations.ts';
+import { chatResponse } from './http-chat.ts';
 import { orderResponse } from './http-orders.ts';
 import { body } from './http-input.ts';
 import { catalogueResponse } from './http-catalogue.ts';
@@ -25,6 +26,8 @@ export async function handleIdentity(req: Request, path: string[], dependencies?
     const db = dependencies?.db ?? ownedDatabase!;
     const service = identity(db, settings), secret = sessionCookie(req), key = path.join('/');
     if(req.method==='POST') await service.throttleWrites();
+    const chatResult=await chatResponse(req,path,db,secret,headers,settings);
+    if(chatResult)return chatResult;
     const operationsResult=await operationsResponse(req,path,db,secret,headers,settings);
     if(operationsResult)return operationsResult;
     const orderResult=await orderResponse(req,path,db,secret,headers);
