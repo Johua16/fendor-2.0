@@ -131,10 +131,10 @@ test('vendor product edits preserve moderation version and complete catalogue da
     return Response.json({ product: { id: 'product-1', status: 'draft', version: 4 } });
   };
   try {
-    await editVendorProduct('product-1', { version: 3, title: 'Celebration hamper', description: 'A complete celebration gift hamper.', category: 'hampers', imagePath: '/api/media/image-1', sku: 'HAMPER-1', priceKobo: 2500000, stockQuantity: 8 });
+    await editVendorProduct('product-1', { version: 3, title: 'Celebration hamper', description: 'A complete celebration gift hamper.', category: 'hampers', imagePath: '/api/media/image-1', priceKobo: 2500000, stockQuantity: 8 });
     assert.deepEqual(call, {
       path: '/api/vendor/products/product-1/edit', method: 'POST', body: {
-        version: 3, title: 'Celebration hamper', description: 'A complete celebration gift hamper.', category: 'hampers', imagePath: '/api/media/image-1', sku: 'HAMPER-1', priceKobo: 2500000, stockQuantity: 8,
+        version: 3, title: 'Celebration hamper', description: 'A complete celebration gift hamper.', category: 'hampers', imagePath: '/api/media/image-1', priceKobo: 2500000, stockQuantity: 8,
       },
     });
   } finally { globalThis.fetch = originalFetch; }
