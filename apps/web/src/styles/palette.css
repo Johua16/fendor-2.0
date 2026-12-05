@@ -15,6 +15,7 @@
   --c-190f0b33: #190f0b33;
   --c-19120f: #19120f;
   --c-19120f33: #19120f33;
+  --c-19120f66: #19120f66;
   --c-196039: #196039;
   --c-1f2a24: #1f2a24;
   --c-1f5d6e: #1f5d6e;
@@ -211,7 +212,6 @@
   --c-ce592d: #ce592d;
   --c-cf673b: #cf673b;
   --c-d6c5bd: #d6c5bd;
-  --c-d7cecb: #d7cecb;
   --c-d8cbc6: #d8cbc6;
   --c-d8cdc8: #d8cdc8;
   --c-d8cfcb: #d8cfcb;
@@ -308,6 +308,7 @@
   --c-f2e8e4: #f2e8e4;
   --c-f2e9e3: #f2e9e3;
   --c-f2ece9: #f2ece9;
+  --c-f3c9b6: #f3c9b6;
   --c-f3d2c4: #f3d2c4;
   --c-f3d9cf: #f3d9cf;
   --c-f3e5df: #f3e5df;
@@ -345,7 +346,6 @@
   --c-fdf8f6: #fdf8f6;
   --c-fdf9f7: #fdf9f7;
   --c-fe5a01: #fe5a01;
-  --c-ff8657: #ff8657;
   --c-ff8a5d: #ff8a5d;
   --c-ff8d57: #ff8d57;
   --c-ff8d62: #ff8d62;
@@ -419,6 +419,7 @@
   --c-ffffff: #ffffff;
   --c-ffffffd9: #ffffffd9;
   --c-ffffffdf: #ffffffdf;
+  --c-ffffffeb: #ffffffeb;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -434,6 +435,7 @@
   --c-190f0b33: #eee5e133;
   --c-19120f: #eae3e0;
   --c-19120f33: #eae3e033;
+  --c-19120f66: #19120f66;
   --c-196039: #77ba8e;
   --c-1f2a24: #cad3ce;
   --c-1f5d6e: #74b0c3;
@@ -630,7 +632,6 @@
   --c-ce592d: #e16a3f;
   --c-cf673b: #d97045;
   --c-d6c5bd: #49403c;
-  --c-d7cecb: #3f3b3a;
   --c-d8cbc6: #433c3a;
   --c-d8cdc8: #413b39;
   --c-d8cfcb: #3f3a38;
@@ -727,6 +728,7 @@
   --c-f2e8e4: #292423;
   --c-f2e9e3: #282422;
   --c-f2ece9: #252221;
+  --c-f3c9b6: #48342b;
   --c-f3d2c4: #3f302a;
   --c-f3d9cf: #382c28;
   --c-f3e5df: #2c2623;
@@ -764,7 +766,6 @@
   --c-fdf8f6: #191716;
   --c-fdf9f7: #181716;
   --c-fe5a01: #f2580e;
-  --c-ff8657: #e16b3b;
   --c-ff8a5d: #de6d40;
   --c-ff8d57: #dd6e37;
   --c-ff8d62: #dc6e43;
@@ -838,6 +839,7 @@
   --c-ffffff: #202020;
   --c-ffffffd9: #202020d9;
   --c-ffffffdf: #202020df;
+  --c-ffffffeb: #202020eb;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -854,6 +856,7 @@
     --c-190f0b33: #eee5e133;
     --c-19120f: #eae3e0;
     --c-19120f33: #eae3e033;
+    --c-19120f66: #19120f66;
     --c-196039: #77ba8e;
     --c-1f2a24: #cad3ce;
     --c-1f5d6e: #74b0c3;
@@ -1050,7 +1053,6 @@
     --c-ce592d: #e16a3f;
     --c-cf673b: #d97045;
     --c-d6c5bd: #49403c;
-    --c-d7cecb: #3f3b3a;
     --c-d8cbc6: #433c3a;
     --c-d8cdc8: #413b39;
     --c-d8cfcb: #3f3a38;
@@ -1147,6 +1149,7 @@
     --c-f2e8e4: #292423;
     --c-f2e9e3: #282422;
     --c-f2ece9: #252221;
+    --c-f3c9b6: #48342b;
     --c-f3d2c4: #3f302a;
     --c-f3d9cf: #382c28;
     --c-f3e5df: #2c2623;
@@ -1184,7 +1187,6 @@
     --c-fdf8f6: #191716;
     --c-fdf9f7: #181716;
     --c-fe5a01: #f2580e;
-    --c-ff8657: #e16b3b;
     --c-ff8a5d: #de6d40;
     --c-ff8d57: #dd6e37;
     --c-ff8d62: #dc6e43;
@@ -1258,5 +1260,6 @@
     --c-ffffff: #202020;
     --c-ffffffd9: #202020d9;
     --c-ffffffdf: #202020df;
+    --c-ffffffeb: #202020eb;
   }
 }
