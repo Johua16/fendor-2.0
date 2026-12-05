@@ -15,6 +15,8 @@ export type CatalogueProduct = {
   vendor: { name: string; storeSlug: string };
   /** Present only once the ratings feature is live; null means no published reviews yet. */
   rating?: { average: number; count: number } | null;
+  /** Live flash sale: priceKobo is already the sale price and compareAtKobo the regular price. */
+  flashSale?: null | { id: string; title: string; percentOff: number; endsAt: string; fundedBy: 'vendor' | 'fendora' };
 };
 export type PublicStore = { name: string; slug: string; verifiedSince: string | null; headline?: string; tagline?: string; accent?: string | null; logoPath?: string | null; bannerPath?: string | null };
 export type StoreProduct = CatalogueProduct & { badge?: 'bestseller' | 'new' | null };
@@ -43,7 +45,7 @@ export type CheckoutSummary = {
   orderId: string;
   version: number;
   state: OrderRequest['state'];
-  quote: null | { id: string; details: { productSubtotalKobo: number; packagingKobo: number; deliveryKobo: number; totalKobo: number; currency: 'NGN'; fulfilmentPlan: string; fulfilmentChecked: true } };
+  quote: null | { id: string; details: { productSubtotalKobo: number; packagingKobo: number; deliveryKobo: number; totalKobo: number; currency: 'NGN'; fulfilmentPlan: string; fulfilmentChecked: true; discountKobo?: number; promoCode?: string; flashSale?: { title: string; percentOff: number; savedKobo: number } } };
   acceptedQuoteId: string | null;
   orderConfirmed: boolean;
   financialHold?: boolean;
@@ -62,7 +64,7 @@ export type CheckoutSummary = {
 export type DeliveryZone = { id: string; name: string; state: string; city: string; version: number };
 export type PackagingOption = {id:string;name:string;priceKobo:string};
 export const listPackagingOptions=()=>requestJson<{options:PackagingOption[]}>('/api/packaging-options');
-export const calculateOrderTotal=(id:string,version:number,packagingId:string)=>requestJson(`/api/orders/${encodeURIComponent(id)}/auto-quote`,{method:'POST',body:JSON.stringify({version,packagingId})});
+export const calculateOrderTotal=(id:string,version:number,packagingId:string,promoCode?:string)=>requestJson(`/api/orders/${encodeURIComponent(id)}/auto-quote`,{method:'POST',body:JSON.stringify({version,packagingId,...(promoCode?{promoCode}:{})})});
 export type DeliveryDetails = { zoneId:string; recipientName: string; phone: string; address: string; instructions: string; state: string; city: string; country: 'NG'; deliveryDate: string | null; proofId: string | null; trackingReference: string | null; attempts: number };
 export type OrderHistoryEvent = { id: string; from_state: string; to_state: string; event_type: string; order_version: number; created_at: string };
 
@@ -201,3 +203,14 @@ export type OrderUpdateSettings = { available: boolean; channels: OrderUpdateCha
 export const getOrderUpdateSettings = (signal?: AbortSignal) => requestJson<OrderUpdateSettings>('/api/account/order-updates', { signal });
 export const saveOrderUpdateSettings = (input: { enabled: boolean; channel?: OrderUpdateChannel; phone?: string; version?: number }) =>
   requestJson<{ enabled: boolean; channel?: OrderUpdateChannel; phone?: string; version: number }>('/api/account/order-updates', { method: 'POST', body: JSON.stringify(input) });
+
+// Promo codes and flash sales. Vendors manage their own; admins manage Fendora's and see everyone's.
+export type PromoScope = 'vendor' | 'admin';
+export type FlashSale = { id: string; title: string; percentOff: number; startsAt: string; endsAt: string; stoppedAt: string | null; fendoraRun: boolean; vendorName: string | null; products: { id: string; title: string }[] };
+export type PromoCode = { id: string; code: string; kind: 'percent' | 'fixed'; value: string; minSubtotalKobo: string; maxRedemptions: number | null; startsAt: string; endsAt: string | null; active: boolean; fendoraRun: boolean; vendorName: string | null; uses: number; paidUses: number; paidDiscountKobo: string };
+export type Promotions = { now: string; flashSales: FlashSale[]; promoCodes: PromoCode[]; products: { id: string; title: string; priceKobo: string; vendorName: string | null }[] };
+export const listPromotions = (scope: PromoScope) => requestJson<Promotions>(`/api/${scope}/promotions`);
+export const createFlashSale = (scope: PromoScope, input: { title: string; percentOff: number; startsAt: string; endsAt: string; productIds: string[] }) => requestJson<{ id: string }>(`/api/${scope}/promotions/flash-sales`, { method: 'POST', body: JSON.stringify(input) });
+export const stopFlashSale = (scope: PromoScope, id: string) => requestJson(`/api/${scope}/promotions/flash-sales/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' });
+export const createPromoCode = (scope: PromoScope, input: { code: string; kind: 'percent' | 'fixed'; value: number; minSubtotalKobo?: number; maxRedemptions?: number | null; startsAt?: string; endsAt?: string | null }) => requestJson<{ id: string; code: string }>(`/api/${scope}/promotions/codes`, { method: 'POST', body: JSON.stringify(input) });
+export const setPromoCodeActive = (scope: PromoScope, id: string, active: boolean) => requestJson(`/api/${scope}/promotions/codes/${encodeURIComponent(id)}/active`, { method: 'POST', body: JSON.stringify({ active }) });

@@ -42,7 +42,7 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 ## Customer order text updates (SMS / WhatsApp)
 
 Off unless `ORDER_MESSAGES_PROVIDER` is set **and** its keys are present. Apply
-migration `016-order-tracking-messages.sql` before turning it on. While off,
+migration `017-order-tracking-messages.sql` before turning it on. While off,
 nothing touches the message tables.
 
 | Name | Where | Rule |

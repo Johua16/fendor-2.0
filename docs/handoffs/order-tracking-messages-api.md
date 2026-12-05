@@ -2,7 +2,7 @@
 
 Customers can opt in to a text at each delivery step. Off until a provider is
 configured (see `docs/environment-variables.md`). Migration
-`016-order-tracking-messages.sql` adds `order_update_preferences` and
+`017-order-tracking-messages.sql` adds `order_update_preferences` and
 `order_message_outbox` (add-only).
 
 | Method | Path | Auth | Result |

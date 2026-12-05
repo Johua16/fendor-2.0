@@ -25,7 +25,7 @@ export async function orderResponse(req:Request,path:string[],db:Database,secret
     const paymentAction=rest[1];
     if(rest.length===2 && scope==='customer'&&paymentAction==='pay') {const input=await body(req);if(Object.keys(input).some(k=>k!=='provider'))fail(400,'UNKNOWN_FIELD','Unexpected request fields.');return Response.json(await online.start(secret,rest[0],String(input.provider) as never),{headers});}
     if(rest.length===2 && scope==='customer' && paymentAction==='auto-quote') {
-      const input=await body(req);if(Object.keys(input).some(k=>!['version','packagingId'].includes(k)))fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
+      const input=await body(req);if(Object.keys(input).some(k=>!['version','packagingId','promoCode'].includes(k)))fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
       return Response.json(await payments.change(secret,rest[0],input,'auto-quote'),{headers});
     }
     if(rest.length===2 && (scope==='admin'?['quote','record-payment','reject-payment','verify-payment','simulate-payment'].includes(paymentAction):scope==='customer'&&paymentAction==='accept-quote')) {

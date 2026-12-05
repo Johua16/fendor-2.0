@@ -7,3 +7,4 @@
 .notifyButton{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--c-eaded9);background:var(--c-ffffff);color:var(--c-2f2623);border-radius:99px;padding:8px 14px;font-size:12px;font-weight:800;cursor:pointer;min-height:36px}
 .notifyButton[aria-pressed=true]{background:var(--c-fd7a49);border-color:var(--c-fd7a49)}
 .notifyButton:disabled{opacity:.6;cursor:default}
+.flashSale{margin:8px 0 0;padding:10px 12px;border-radius:10px;background:var(--c-fff1e9);color:var(--c-8b3b20);font-size:13px;line-height:1.45}

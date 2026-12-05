@@ -1,6 +1,6 @@
 # Ratings and reviews API
 
-Migration `server/db/015-product-reviews.sql` (add-only): table `product_reviews` and view
+Migration `server/db/016-product-reviews.sql` (add-only): table `product_reviews` and view
 `product_rating_summary(product_id, average_rating, review_count)` counting published reviews only.
 Until the migration is applied, the public endpoints return an empty summary instead of failing.
 
