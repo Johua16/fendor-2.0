@@ -55,14 +55,15 @@ test('shop search filters by price, matches vendor names and sorts on the server
     assert.deepEqual(second.products.map(p => p.id), [hamper]);
     assert.equal(second.nextCursor, null);
 
-    // Ratings are built separately: until the summary view exists, nothing is invented.
+    // With the reviews migration applied but no reviews yet, nothing is invented.
     const unrated = await list({});
-    assert.equal(unrated.ratingsAvailable, false);
-    assert.equal('rating' in unrated.products[0], false);
+    assert.equal(unrated.ratingsAvailable, true);
+    assert.equal((unrated.products[0] as { rating?: unknown }).rating, null);
     assert.deepEqual(await ids({ minRating: '4' }), []);
-    assert.equal((await ids({ sort: 'rating' })).length, 3, 'rating sort falls back to popularity');
+    assert.equal((await ids({ sort: 'rating' })).length, 3, 'rating sort with no reviews falls back to popularity');
 
-    await db.exec(`CREATE TABLE test_ratings(product_id uuid, average_rating numeric, review_count integer);
+    await db.exec(`DROP VIEW product_rating_summary;
+      CREATE TABLE test_ratings(product_id uuid, average_rating numeric, review_count integer);
       CREATE VIEW product_rating_summary AS SELECT product_id,average_rating,review_count FROM test_ratings`);
     await db.query('INSERT INTO test_ratings VALUES($1,4.5,8),($2,3.2,3)', [roses, cake]);
     const rated = await list({ sort: 'rating' });
