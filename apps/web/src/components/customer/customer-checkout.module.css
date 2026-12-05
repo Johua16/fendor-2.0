@@ -7,3 +7,7 @@
 .quote select{display:block;width:100%;max-width:100%;padding:12px;margin:10px 0;border:1px solid var(--c-ddcfca);border-radius:9px;background:var(--c-ffffff);color:var(--c-2f2623);font:inherit}.quote{margin-bottom:18px}.quote a{color:var(--c-a63b0c)}.quote button:disabled{opacity:.6;cursor:not-allowed}
 
 .quote a.recipientButton{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:11px 20px;border-radius:12px;font-size:14px;font-weight:800;text-decoration:none;cursor:pointer;transition:transform .15s ease,box-shadow .15s ease,background .15s ease;background:var(--c-ffffff);color:var(--c-a63b0c);border:1px solid var(--c-fd7a49)}.quote a.recipientButton:hover{background:var(--c-fff4ee);transform:translateY(-1px)}.quote a.recipientButton:focus-visible{outline:3px solid var(--c-a63b0c);outline-offset:2px}
+.quote label input{display:block;width:100%;max-width:100%;box-sizing:border-box;padding:12px;margin:10px 0;border:1px solid var(--c-ddcfca);border-radius:9px;background:var(--c-ffffff);color:var(--c-2f2623);font:inherit;letter-spacing:.06em}
+.quote label small{color:var(--c-81736d);font-weight:500}
+.saving{display:block;color:var(--c-1f7a4d);font-weight:700;font-size:11px;margin-top:3px}
+.quote dl>.discount{color:var(--c-1f7a4d);font-weight:800}

@@ -15,6 +15,7 @@ import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
 import shop from './storefront-page.module.css';
 import styles from './store-pages.module.css';
+import { RatingLine, ReviewsSection } from './reviews';
 
 const categoryArt: Record<string, Pick<DisplayProduct, 'art' | 'tint'>> = {
   flowers: { art: 'tea', tint: '#ead9cc' }, cakes: { art: 'tea', tint: '#f1dfd8' }, hampers: { art: 'bag', tint: '#ead8c6' },
@@ -89,7 +90,7 @@ function StoreProductCard({ product, onAdd }: { product: StoreProduct; onAdd: ()
     <Link href={`/product/${product.id}`} className={styles.cardMedia} aria-label={product.title}>
       {product.imagePath ? <Image src={product.imagePath} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /> : <ProductArt type={visual.art} tint={visual.tint} />}
       <span className={styles.cardTag}>{label(product.category)}</span>
-      {product.badge && <span className={styles.badge}>{product.badge === 'bestseller' ? <><Icon name="sparkles" size={12} /> Bestseller</> : 'New'}</span>}
+      {product.flashSale ? <span className={styles.badge}><Icon name="tag" size={12} /> {product.flashSale.percentOff}% off · flash sale</span> : product.badge && <span className={styles.badge}>{product.badge === 'bestseller' ? <><Icon name="sparkles" size={12} /> Bestseller</> : 'New'}</span>}
     </Link>
     <div className={styles.cardBody}>
       <h3><Link href={`/product/${product.id}`}>{product.title}</Link></h3>
@@ -186,9 +187,11 @@ export function VendorStorePage({ slug }: { slug: string }) {
               <div className={styles.titleBlock}>
                 <h1>{store.name} <Icon name="shield-check" size={22} /></h1>
                 <p className={styles.verified}>Verified by Fendora{since(store) && <span> · since {since(store)}</span>}</p>
+                <RatingLine kind="store" id={store.slug} />
               </div>
               <div className={styles.profileActions}>
                 <button type="button" className={styles.primaryAction} onClick={share}><Icon name="arrow-right" size={15} /> Share store</button>
+                <Link className={styles.secondaryAction} href={`/messages?store=${encodeURIComponent(store.slug)}`}><Icon name="message-circle" size={15} /> Message store</Link>
                 {!(store.headline || store.tagline) && <a className={styles.secondaryAction} href="#products">Shop now</a>}
               </div>
             </div>
@@ -224,6 +227,8 @@ export function VendorStorePage({ slug }: { slug: string }) {
               : <StatePanel title={`${store.name} is stocking up`} text="New listings appear here as soon as the vendor publishes them. Browse the marketplace in the meantime." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />}
             {cursor && <button className={styles.more} disabled={loadingMore} onClick={loadMore}>{loadingMore ? 'Loading…' : 'Show more products'}</button>}
           </section>
+
+          <ReviewsSection kind="store" id={store.slug} title={`What customers say about ${store.name}`} />
 
           <section className={styles.steps} aria-labelledby="how-it-works">
             <h2 id="how-it-works">How ordering from {store.name} works</h2>

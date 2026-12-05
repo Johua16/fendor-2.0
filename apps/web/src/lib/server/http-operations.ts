@@ -10,6 +10,7 @@ import {support} from './support.ts';
 import {vendorProfile} from './vendor-profile.ts';
 import {unseal} from './security.ts';
 import {adminActivity} from './activity.ts';
+import {orderMessagesConfig,orderUpdatePreferences} from './order-messages.ts';
 // One cheap fingerprint of everything a signed-in user can see change; pages refetch when it moves.
 const LIVE_VERSION_SQL=`SELECT md5(concat_ws('|',
  (SELECT count(*)||':'||count(read_at)||':'||coalesce(max(created_at)::text,'') FROM notifications WHERE user_id=$1),
@@ -35,6 +36,7 @@ export async function operationsResponse(req:Request,path:string[],db:Database,s
  if(req.method==='GET') {
   if(key==='admin/standard-prices'){await actor(db,secret,'admin');return result({packaging:(await db.query('SELECT id,name,price_kobo::text AS "priceKobo" FROM packaging_options WHERE active ORDER BY name')).rows,zones:(await db.query('SELECT id,name,city,state,fee_kobo::text AS "priceKobo" FROM delivery_zones WHERE active ORDER BY state,city,name')).rows});}
   if(path[0]==='media'&&path.length===2){const bytes=await files.read(secret,path[1]);return new Response(new Uint8Array(bytes),{headers:{'Content-Type':'image/webp','X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store','Content-Security-Policy':"default-src 'none'",'Content-Disposition':'inline'}});}
+  if(key==='account/order-updates')return result(await orderUpdatePreferences(db,settings.outboxKey).read(secret));
   if(key==='delivery-zones')return result({zones:await ship.zones()});
   if(key==='packaging-options')return result({options:(await db.query('SELECT id,name,price_kobo::text AS "priceKobo" FROM packaging_options WHERE active ORDER BY price_kobo,id')).rows});
   if(key==='vendor/profile')return result(await vendorProfile(db,settings.outboxKey,settings.origin).read(secret));
@@ -54,6 +56,8 @@ export async function operationsResponse(req:Request,path:string[],db:Database,s
    remedies:(await db.query("SELECT id,order_id,status,kind FROM order_remedies WHERE status IN ('requested','approved') ORDER BY created_at LIMIT 100")).rows,
    workers:(await db.query('SELECT name,last_started,last_succeeded,last_failed,lease_until FROM worker_health')).rows,
    mail:{...(await db.query("SELECT count(*) FILTER(WHERE sent_at IS NULL AND next_attempt_at<>'infinity'::timestamptz)::int AS pending,count(*) FILTER(WHERE sent_at IS NULL AND attempts>=5 AND next_attempt_at<>'infinity'::timestamptz)::int AS failed,count(*) FILTER(WHERE sent_at IS NULL AND next_attempt_at='infinity'::timestamptz)::int AS suppressed,count(*) FILTER(WHERE provider=$1 AND sent_at>=date_trunc('day',now()))::int AS \"sentToday\",count(*) FILTER(WHERE sent_at IS NOT NULL AND provider_status IN ('failed','complained'))::int AS \"providerFailures\" FROM email_outbox",[(process.env.EMAIL_PROVIDER??'smtp').toLowerCase()])).rows[0],provider:(process.env.EMAIL_PROVIDER??'smtp').toLowerCase(),dailyLimit:Number(process.env.EMAIL_DAILY_LIMIT??((process.env.EMAIL_PROVIDER??'smtp').toLowerCase()==='brevo'?300:0))}});}
+  if(key==='admin/order-messages'){await actor(db,secret,'admin');const texts=orderMessagesConfig();if(!texts.channels.length)return result({provider:texts.provider,channels:[],dailyLimit:texts.dailyLimit});
+   return result({provider:texts.provider,channels:texts.channels,dailyLimit:texts.dailyLimit,...(await db.query("SELECT count(*) FILTER(WHERE sent_at IS NULL AND next_attempt_at<>'infinity'::timestamptz AND attempts<5)::int AS pending,count(*) FILTER(WHERE sent_at IS NULL AND attempts>=5)::int AS failed,count(*) FILTER(WHERE sent_at>=date_trunc('day',now()))::int AS \"sentToday\" FROM order_message_outbox")).rows[0],subscribers:Number((await db.query<{n:number}>('SELECT count(*)::int AS n FROM order_update_preferences WHERE enabled')).rows[0]?.n??0)});}
   if(key==='admin/activity'){await actor(db,secret,'admin');return result(await adminActivity(db));}
   if(key==='admin/audit'){await actor(db,secret,'admin');const after=query.get('after');if(after)uuid(after);return result({events:(await db.query('SELECT * FROM operation_audit WHERE ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 100',[after])).rows});}
   if(key==='admin/mail-failures'){await actor(db,secret,'admin');return result({failures:(await db.query("SELECT id,attempts,created_at,next_attempt_at,provider,provider_status,last_error_code,(sent_at IS NULL AND payload<>'') AS retryable FROM email_outbox WHERE (sent_at IS NULL AND attempts>=5 AND next_attempt_at<>'infinity'::timestamptz) OR provider_status IN ('failed','complained') ORDER BY created_at LIMIT 100")).rows});}
@@ -101,6 +105,7 @@ export async function operationsResponse(req:Request,path:string[],db:Database,s
   }
   if(admin&&path[1]==='uploads'&&path.length===4&&path[3]==='review'){const input=await body(req);fields(input,['status','note']);return result(await files.review(secret,path[2],input));}
   if(key==='vendor/profile'){const input=await body(req);fields(input,['version','phone','backupPhone','pickupAddress','documentId','windowStart','windowEnd']);return result(await vendorProfile(db,settings.outboxKey,settings.origin).save(secret,input));}
+  if(key==='account/order-updates'){const input=await body(req);fields(input,['enabled','channel','phone','version']);return result(await orderUpdatePreferences(db,settings.outboxKey).save(secret,input));}
   if(key==='admin/delivery-zones'){const input=await body(req);fields(input,['id','name','state','city','active','version']);return result(await ship.zone(secret,input));}
   if(path[0]==='notifications'&&path.length===3&&path[2]==='read'){const u=await identity(db,settings).me(secret);const input=await body(req);fields(input,[]);const row=(await db.query('UPDATE notifications SET read_at=COALESCE(read_at,now()) WHERE id=$1 AND user_id=$2 RETURNING id',[uuid(path[1]),u.id])).rows[0];if(!row)fail(404,'NOT_FOUND','Notification not found.');return result(row);}
   if(admin&&path[1]==='mail-failures'&&path.length===4&&path[3]==='retry'){await actor(db,secret,'admin');fields(await body(req),[]);await db.query("UPDATE email_outbox SET attempts=0,next_attempt_at=now() WHERE id=$1 AND sent_at IS NULL AND next_attempt_at<>'infinity'::timestamptz",[uuid(path[2])]);return result({message:'Queued for retry.'});}

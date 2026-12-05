@@ -111,3 +111,27 @@ Updated: 11 October 2026
 - Vendors may enter an optional original price; it is shown crossed out only when higher than the current price, and is never used for quotes or payment.
 - No vendor WhatsApp, Instagram or TikTok links: customers still order and get support through Fendora. Trust claims on store pages stay limited to what Fendora actually does.
 
+
+## Wishlists and back-in-stock alerts — 2 December 2026
+
+- The founder asked for wishlists and "notify me when back in stock" alerts. Signed-in customers' wishlists are saved to their account and follow them across devices; signed-out visitors keep the browser-only list, which moves to the account when they sign in.
+- Product pages now say "Sold out right now" when no unreserved stock is left. Exact quantities stay private, and customers can still request a sold-out product for the vendor to confirm.
+- Alerts go out by email and as a Fendora notification once, when the listing is live and has stock again. The vendor still confirms stock before payment; an alert is not a reservation.
+
+## Ratings and reviews — 2 December 2026
+
+- The founder asked for ratings and reviews on products and stores so new customers can trust vendors.
+- Only the customer of a delivered, payment-verified order can review it, once per order (1 to 5 stars, optional text up to 1,000 characters). They can edit it later. Reviews are labelled "Verified purchase".
+- Public reviews show the first name and last initial ("Adaeze O."), the stars, the text and the date. Never an email, phone, address, order id or user id.
+- Stores show the average across all their products' reviews. Hidden products and suspended stores hide their reviews.
+- Vendors can read reviews of their products (`/api/vendor/reviews`) but cannot remove or reply to them. Vendors get an in-app notification for each new review.
+- Fendora admins take reviews down at `/admin/reviews` with a note; a taken-down review is hidden, never deleted, can be restored, and every action is in the operations audit. A customer cannot edit a review Fendora took down.
+
+## Buyer and vendor chat — 2 December 2026
+
+- The founder asked for buyer and vendor chat that keeps phone numbers private. This replaces the earlier "no open customer-to-vendor chat" rule with chat that stays inside Fendora.
+- Signed-in, verified customers start a conversation from a store page ("Message store") or a product page ("Ask … a question"). Vendors can reply but cannot start conversations. One conversation per customer and store; the latest product asked about is shown.
+- Privacy: vendors see the customer's first name only; customers see the store's business name. Emails, phone numbers, addresses and user ids are never shown. Phone numbers, emails, links (including WhatsApp, Instagram, TikTok) and @handles are masked before a message is saved, so ordering and payment stay in Fendora checkout. Email alerts say a message arrived but never include its text, and are sent at most once an hour per conversation.
+- Either side can report a conversation. Fendora operators can read a conversation only after it is reported (`/admin/messages`); each read is recorded in the operations audit. Operators can dismiss the report, close the conversation (with a note; neither side can then send) or reopen it.
+- Limits: 30 messages per person per 10 minutes, 20 new conversations per customer per day. Suspended stores stop receiving messages.
+- Orders, stock confirmation, quotes and payment are unchanged: chat is for questions, and the order still goes through Fendora.

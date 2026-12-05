@@ -29,6 +29,8 @@ export const getAudit=()=>request<{events:Record<string,unknown>[]}>('/api/admin
 export const getAdminDelivery=(id:string)=>request<AdminDelivery|null>(`/api/admin/orders/${id}/delivery`);
 export const getAdminRemedy=(id:string)=>request<AdminRemedy|null>(`/api/admin/orders/${id}/remedy`);
 export const listMailFailures=()=>request<{failures:MailFailure[]}>('/api/admin/mail-failures');
+export type OrderMessageStatus={provider:'termii'|'twilio'|null;channels:('sms'|'whatsapp')[];dailyLimit:number;pending?:number;failed?:number;sentToday?:number;subscribers?:number};
+export const getOrderMessageStatus=()=>request<OrderMessageStatus>('/api/admin/order-messages');
 export const retryMail=(id:string)=>request(`/api/admin/mail-failures/${id}/retry`,{});
 export const saveDeliveryZone=(input:{id?:string;name:string;state:string;city:string;active:boolean;version:number})=>request('/api/admin/delivery-zones',input);
 export async function uploadAdminProof(file:File){const response=await fetch('/api/uploads?purpose=proof',{method:'POST',credentials:'same-origin',headers:{'Content-Type':file.type},body:file});const value=await response.json().catch(()=>({})) as {id?:string;status?:string;error?:{message?:string}};if(!response.ok)throw new AdminApiError(response.status,'UPLOAD_FAILED',value.error?.message??'Fendor could not upload this proof.');return value as {id:string;status:'approved'};}

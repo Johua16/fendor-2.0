@@ -6,19 +6,25 @@ import { FormEvent, useEffect, useState } from 'react';
 import { createOrderRequest, getProduct, MarketplaceApiError, saveOrderPersonalisation } from '../../lib/client/marketplace';
 import { addCartItem, cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
-import { isSaved, toggleSavedItem } from '../../lib/client/saved';
+import { useWishlist } from '../../lib/client/use-wishlist';
 import { CategoryNav, DisplayProduct, displayProductToCartItem, ProductArt } from './home-page';
 import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
 import styles from './product-detail-page.module.css';
 import { storeHref } from '../../lib/store-slug';
+import { RatingLine, ReviewsSection } from './reviews';
 
 export function ProductDetailPage({ slug }: { slug: string }) {
   const [product, setProduct] = useState<DisplayProduct | null>(null);
   const [productError, setProductError] = useState('');
+  const [flashSale, setFlashSale] = useState<{ title: string; percentOff: number; endsAt: string } | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [gallery, setGallery] = useState(0);
-  const [saved, setSaved] = useState(false);
+  const [soldOut, setSoldOut] = useState(false);
+  const [alerting, setAlerting] = useState(false);
+  const wishlist = useWishlist();
+  const saved = wishlist.isSaved(product?.id);
+  const alertOn = wishlist.hasAlert(product?.id);
   const [gift, setGift] = useState('standard');
   const [message, setMessage] = useState('');
   const [notice, setNotice] = useState('');
@@ -34,16 +40,14 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     setProductError('');
     getProduct(slug, controller.signal).then(({ product: result }) => {
       const visual = result.category === 'fashion' ? { art: 'fashion', tint: '#d8ded8' } : result.category === 'home' ? { art: 'tea', tint: '#ead9cc' } : { art: 'bag', tint: '#ead8c6' };
+      setSoldOut(result.availability === 'out_of_stock');
+      setFlashSale(result.flashSale ?? null);
       setProduct({ id: result.id, variantId: result.variantId, name: result.title, description: result.description, category: result.category, vendor: result.vendor?.name ?? 'Approved Fendora vendor', storeSlug: result.vendor?.storeSlug, price: `₦${Math.round(result.priceKobo / 100).toLocaleString('en-NG')}`, old: result.compareAtKobo && result.compareAtKobo > result.priceKobo ? `₦${Math.round(result.compareAtKobo / 100).toLocaleString('en-NG')}` : undefined, imagePath: result.imagePath, ...visual });
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setProductError(error instanceof Error ? error.message : 'Fendora could not load this product.');
     });
     return () => controller.abort();
   }, [slug]);
-
-  useEffect(() => {
-    if (product) setSaved(isSaved(displayProductToCartItem(product).id));
-  }, [product]);
 
   function runSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -82,12 +86,30 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     setNotice(`${product.name} added to your cart.`);
   }
 
-  function saveProduct() {
-    if (!product) return;
-    const item = displayProductToCartItem(product);
-    const result = toggleSavedItem(item);
-    setSaved(result.saved);
-    setNotice(result.saved ? `${product.name} saved.` : `${product.name} removed from saved products.`);
+  async function saveProduct() {
+    if (!product?.id || !product.variantId) return;
+    const item = { ...displayProductToCartItem(product), productId: product.id, variantId: product.variantId };
+    try {
+      const nowSaved = await wishlist.toggle(item);
+      setNotice(nowSaved ? `${product.name} added to your wishlist.` : `${product.name} removed from your wishlist.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Fendora could not update your wishlist.');
+    }
+  }
+
+  async function toggleRestockAlert() {
+    if (!product?.id) return;
+    setAlerting(true);
+    try {
+      const result = await wishlist.toggleAlert(product.id);
+      if (result === 'sign-in') { window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`; return; }
+      setNotice(result ? `We will email you when ${product.name} is back in stock.` : `Back-in-stock alert turned off for ${product.name}.`);
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'IN_STOCK') setSoldOut(false);
+      setNotice(error instanceof Error ? error.message : 'Fendora could not update this alert.');
+    } finally {
+      setAlerting(false);
+    }
   }
 
   if (!product) return <div className={home.page}><main className={`${home.shell} ${styles.remoteState}`} aria-live="polite"><span>{productError ? <Icon name="alert-triangle" size={30}/> : null}</span><h1>{productError ? 'Product unavailable' : 'Loading product details'}</h1>{productError && <><p>{productError}</p><Link href="/shop">Return to the marketplace</Link></>}</main></div>;
@@ -113,7 +135,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
           <div className={styles.mainVisual}>
             {product.imagePath ? <Image className={styles.liveProductImage} src={product.imagePath} fill sizes="(max-width: 720px) 100vw, 40vw" alt={product.name} /> : <ProductArt type={product.art} tint={[product.tint, '#f2dfd6', '#dedfe4'][gallery]} />}
             <div className={styles.badges}><span>APPROVED LISTING</span><small>Stock confirmation required</small></div>
-            <button className={`${styles.save} ${saved ? styles.saved : ''}`} onClick={saveProduct} aria-label={saved ? 'Remove from saved items' : 'Save product'}><Icon name="heart" size={20} fill={saved?'currentColor':'none'}/></button>
+            <button className={`${styles.save} ${saved ? styles.saved : ''}`} onClick={saveProduct} aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'} aria-pressed={saved}><Icon name="heart" size={20} fill={saved?'currentColor':'none'}/></button>
           </div>
           {!product.imagePath && <div className={styles.thumbnails}>{[product.tint, '#f2dfd6', '#dedfe4'].map((tint, index) => <button key={tint} className={gallery === index ? styles.activeThumb : ''} onClick={() => setGallery(index)} aria-label={`View product image ${index + 1}`}><ProductArt type={product.art} tint={tint} /></button>)}</div>}
           <div className={styles.microProof}><span>✓ Public catalogue approved</span><span>Communication stays on Fendora</span></div>
@@ -122,7 +144,8 @@ export function ProductDetailPage({ slug }: { slug: string }) {
         <div className={styles.details}>
           <div className={styles.brandRow}><Link href="#vendor">{product.storeSlug ? <>Sold by {product.vendor}</> : <>Sold by an {product.vendor.toLowerCase()}</>}</Link><span>Listing ID: {slug.slice(0, 8).toUpperCase()}</span></div>
           <h1>{product.name}</h1>
-          <div className={styles.confirmation}><b><i /> Confirmation required</b><span>Vendor checks current stock after your request</span></div>
+          {product.id && <RatingLine kind="product" id={product.id} />}
+          {soldOut ? <div className={`${styles.confirmation} ${styles.soldOut}`}><b><i /> Sold out right now</b><span>Get an email and a Fendora notification as soon as the vendor restocks.</span><button type="button" className={styles.notifyButton} disabled={alerting || !wishlist.ready} aria-pressed={alertOn} onClick={toggleRestockAlert}><Icon name="bell" size={16}/>{alertOn ? 'Alert on · turn off' : wishlist.mode === 'account' ? 'Notify me when back in stock' : 'Sign in to get a restock alert'}</button></div> : <div className={styles.confirmation}><b><i /> Confirmation required</b><span>Vendor checks current stock after your request</span></div>}
 
           <div className={styles.benefits}><h2>PRODUCT HIGHLIGHTS</h2><ul><li><b>Verified listing:</b> reviewed before publication on Fendora.</li><li><b>Clear product details:</b> price and selected options are recorded with your request.</li><li><b>Protected communication:</b> order updates stay inside the Fendora process.</li><li><b>Flexible gifting:</b> choose packaging and add a recipient message.</li></ul></div>
 
@@ -133,12 +156,13 @@ export function ProductDetailPage({ slug }: { slug: string }) {
         </div>
 
         <aside className={styles.sidebar}>
-          <section className={styles.vendorCard} id="vendor"><div className={styles.vendorTitle}><span>{product.storeSlug ? product.vendor.trim().charAt(0).toUpperCase() : 'FV'}</span><div><small>APPROVED MARKETPLACE VENDOR</small><h2>{product.storeSlug ? product.vendor : 'Fendora vendor'}</h2></div></div><div className={styles.vendorFacts}><span><b>Marketplace status</b>Approved</span><span><b>Exact stock</b>Confirmed after request</span></div>{product.storeSlug ? <Link href={storeHref(product.storeSlug)}>Visit {product.vendor}’s store</Link> : <Link href="/shop">Browse approved listings</Link>}</section>
-          <section className={styles.orderCard}><small>PRODUCT PRICE</small><div className={styles.price}><strong>₦{(unitPrice * quantity).toLocaleString()}</strong>{oldUnitPrice !== null && <del>₦{(oldUnitPrice * quantity).toLocaleString()}</del>}</div><p>Delivery and optional packaging are calculated after recipient details are confirmed.</p><button className={styles.secondaryAction} onClick={addProductToCart}>Add to cart</button><button className={styles.primaryAction} disabled={requesting} onClick={requestOrder}>{requesting ? 'Sending request…' : 'Request to order'}</button><div className={styles.delivery}><h3>FULFILMENT</h3><p><b>Stock:</b> Confirmed by the vendor after request</p><p><b>Delivery:</b> Priced from the recipient’s location</p><p><b>Returns:</b> Reviewed under Fendora’s return policy</p></div></section>
+          <section className={styles.vendorCard} id="vendor"><div className={styles.vendorTitle}><span>{product.storeSlug ? product.vendor.trim().charAt(0).toUpperCase() : 'FV'}</span><div><small>APPROVED MARKETPLACE VENDOR</small><h2>{product.storeSlug ? product.vendor : 'Fendora vendor'}</h2></div></div><div className={styles.vendorFacts}><span><b>Marketplace status</b>Approved</span><span><b>Exact stock</b>Confirmed after request</span></div>{product.storeSlug ? <><Link href={storeHref(product.storeSlug)}>Visit {product.vendor}’s store</Link><Link href={`/messages?store=${encodeURIComponent(product.storeSlug)}&product=${encodeURIComponent(product.id ?? slug)}`}>Ask {product.vendor} a question</Link></> : <Link href="/shop">Browse approved listings</Link>}</section>
+          <section className={styles.orderCard}><small>PRODUCT PRICE</small><div className={styles.price}><strong>₦{(unitPrice * quantity).toLocaleString()}</strong>{oldUnitPrice !== null && <del>₦{(oldUnitPrice * quantity).toLocaleString()}</del>}</div>{flashSale && <p className={styles.flashSale} role="note"><b>{flashSale.title}: {flashSale.percentOff}% off</b> until {new Date(flashSale.endsAt).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Request it before then to keep this price.</p>}<p>Delivery and optional packaging are calculated after recipient details are confirmed.</p><button className={styles.secondaryAction} onClick={addProductToCart}>Add to cart</button><button className={styles.primaryAction} disabled={requesting} onClick={requestOrder}>{requesting ? 'Sending request…' : 'Request to order'}</button><div className={styles.delivery}><h3>FULFILMENT</h3><p><b>Stock:</b> Confirmed by the vendor after request</p><p><b>Delivery:</b> Priced from the recipient’s location</p><p><b>Returns:</b> Reviewed under Fendora’s return policy</p></div></section>
         </aside>
       </section>
 
       <section className={styles.information}><article><h2>Product details</h2><p>{product.description ?? 'This approved listing includes the product and quantity selected above. Final availability, packaging options, delivery fee, and delivery timeline are confirmed before payment.'}</p><dl><div><dt>Seller</dt><dd>{product.vendor}</dd></div><div><dt>Category</dt><dd>{product.category ?? 'Marketplace product'}</dd></div><div><dt>Order type</dt><dd>{gift === 'gift' ? 'Gift preparation requested' : 'Standard product order'}</dd></div></dl></article><article><h2>Availability and fulfilment</h2><p>The vendor must confirm and reserve the exact quantity. Fendora then records your recipient, packaging and delivery details before checkout becomes available.</p></article></section>
+      {product.id && <ReviewsSection kind="product" id={product.id} />}
     </main>
     <footer className={home.footer} id="support"><div className={`${home.shell} ${home.copyright}`}>Fendora is operated by Fendora Innovations Limited · RC 9980315 · Nigeria · © 2026</div></footer>
   </div>;

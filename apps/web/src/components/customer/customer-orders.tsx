@@ -9,6 +9,7 @@ import { cancelOrderRequest, getOrderRequest, listOrderRequests, MarketplaceApiE
 import { cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
 import { Icon } from '../ui/icon';
+import { OrderReviewCard } from './reviews';
 import home from './home-page.module.css';
 import styles from './customer-orders.module.css';
 
@@ -39,7 +40,7 @@ export function CustomerHeader() {
     <div className={`${home.shell} ${home.mainHeader}`}>
       <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
       <form className={home.search} action="/shop"><input name="q" placeholder="Search products, brands or vendors" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>
-      <nav className={home.actions} aria-label="Account actions"><Link href="/account" aria-label="My Account"><Icon name="user" size={21}/><span>My Account</span></Link><Link href="/support"><Icon name="circle-help" size={21}/><span>Help</span></Link><Link href="/cart" className={home.cart}><Icon name="shopping-cart" size={23}/><span>Cart</span>{count > 0 && <b>{count}</b>}</Link></nav>
+      <nav className={home.actions} aria-label="Account actions"><Link href="/account" aria-label="My Account"><Icon name="user" size={21}/><span>My Account</span></Link><Link href="/support"><Icon name="circle-help" size={21}/><span>Help</span></Link><Link href="/messages" aria-label="Messages"><Icon name="message-circle" size={21}/><span>Messages</span></Link><Link href="/cart" className={home.cart}><Icon name="shopping-cart" size={23}/><span>Cart</span>{count > 0 && <b>{count}</b>}</Link></nav>
     </div>
   </header>;
 }
@@ -117,6 +118,7 @@ export function CustomerOrderDetailPage({ id }: { id: string }) {
       <section className={styles.detailHead}><div><p className={home.kicker}>REQUEST {order.id.slice(0, 8).toUpperCase()}</p><h1>{order.product.title}</h1><p>{status.detail}</p></div><div className={styles.statusLarge} data-state={order.state}><small>CURRENT STATUS</small><b>{status.label}</b></div></section>
       <section className={styles.panel} aria-label="Your next step"><h2>{next.title}</h2><p>{next.detail}</p><Link className={styles.nextButton} href={next.href}>{next.action} <span aria-hidden="true">→</span></Link></section>
       <div className={styles.detailGrid}><div className={styles.detailMain}>
+        {order.state === 'delivered' && <OrderReviewCard orderId={order.id} />}
         <section className={styles.panel}><h2>Request progress</h2><ol className={styles.timeline}><li className={styles.done}><b>Request received</b><span>Fendora recorded your chosen product and quantity.</span></li><li className={order.state === 'checking_availability' ? styles.current : styles.done}><b>Vendor availability</b><span>The vendor checks the exact item without receiving your private details.</span></li><li className={order.orderConfirmed ? styles.done : order.state==='reserved'||order.state==='awaiting_payment' ? styles.current : ''}><b>Checkout and payment</b><span>Choose packaging, save delivery details and approve the total.</span></li><li className={order.state==='delivered' ? styles.done : order.orderConfirmed ? styles.current : ''}><b>Preparation and delivery</b><span>Preparation starts only after Fendora verifies payment.</span></li></ol></section>
       </div><aside className={styles.summary}><div className={styles.summaryVisual}>{order.product.imagePath ? <Image src={order.product.imagePath} fill sizes="320px" alt={order.product.title} /> : <span>Fendora verified product</span>}</div><h2>Request summary</h2><dl><div><dt>Quantity</dt><dd>{order.quantity}</dd></div><div><dt>Product subtotal</dt><dd>{money(order.product.unitPriceKobo * order.quantity)}</dd></div><div><dt>Packaging</dt><dd>{checkoutTotal?money(checkoutTotal.packagingKobo):'Choose at checkout'}</dd></div><div><dt>Delivery</dt><dd>{checkoutTotal?money(checkoutTotal.deliveryKobo):'Select delivery area'}</dd></div></dl><p>No payment is requested until availability and the complete quote are confirmed.</p><Link className={styles.deliveryLink} href={`/orders/${order.id}/delivery`}>{order.orderConfirmed ? 'Track delivery' : 'Add gift and recipient details'}</Link>{(order.quoteId || order.state==='reserved') && <Link className={styles.checkout} href={`/orders/${order.id}/checkout`}>{order.orderConfirmed ? 'View payment status' : order.acceptedQuoteId ? 'Continue to payment' : 'Continue to checkout'}</Link>}{order.orderConfirmed && <Link className={styles.remedyLink} href={`/orders/${order.id}/remedy`}>Request cancellation or return</Link>}{cancellable && <button disabled={saving} className={styles.cancel} onClick={cancel}>Cancel request</button>}</aside></div>
     </> : null}

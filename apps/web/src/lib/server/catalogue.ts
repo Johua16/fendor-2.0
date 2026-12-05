@@ -4,6 +4,7 @@ import { fail, text } from './identity.ts';
 import { digest } from './security.ts';
 import { notify, notifyAdmins } from './notifications.ts';
 import { storeSlug } from '../store-slug.ts';
+import { flashSaleSql, parseFlashSale, salePrice, type FlashSaleInfo } from '../promotion-pricing.ts';
 
 export function uuid(value: unknown): string {
   if(typeof value!=='string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) fail(400,'INVALID_INPUT','Invalid ID.');
@@ -46,20 +47,30 @@ export const publicGate=`p.status='approved' AND EXISTS(SELECT 1 FROM vendor_app
  AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=p.vendor_user_id AND r.role='vendor')`;
 export const columns=`p.id,p.vendor_user_id,p.title,p.description,p.category,p.image_path,p.status,p.version,p.review_note,
  v.id AS variant_id,v.sku,v.price_kobo,v.compare_at_kobo,v.stock_quantity,v.reserved_quantity,p.created_at,
- (SELECT va.business_name FROM vendor_applications va WHERE va.user_id=p.vendor_user_id) AS vendor_name`;
-export type Row=Record<string,unknown>&{id:string;vendor_user_id:string;vendor_name:string|null;title:string;description:string;category:string;image_path:string|null;status:string;version:number;review_note:string|null;variant_id:string;sku:string;price_kobo:string|number;compare_at_kobo:string|number|null;created_at:Date|string;stock_quantity:number;reserved_quantity:number};
+ (SELECT va.business_name FROM vendor_applications va WHERE va.user_id=p.vendor_user_id) AS vendor_name,
+ ${flashSaleSql('now()')} AS flash_sale`;
+export type Row=Record<string,unknown>&{id:string;vendor_user_id:string;vendor_name:string|null;title:string;description:string;category:string;image_path:string|null;status:string;version:number;review_note:string|null;variant_id:string;sku:string;price_kobo:string|number;compare_at_kobo:string|number|null;created_at:Date|string;stock_quantity:number;reserved_quantity:number;flash_sale?:unknown};
 // Founder-facing storefront change 2026-12-01: public products name their approved vendor and link to its store.
 // Only the business name and store slug are public; contact, address and registration details stay private.
-type PublicProduct={id:string;title:string;description:string;category:string;imagePath:string|null;variantId:string;priceKobo:number;compareAtKobo:number|null;currency:string;availability:string;vendor:{name:string;storeSlug:string}};
+type PublicProduct={id:string;title:string;description:string;category:string;imagePath:string|null;variantId:string;priceKobo:number;compareAtKobo:number|null;currency:string;availability:string;vendor:{name:string;storeSlug:string};flashSale:FlashSaleInfo|null};
 type ManagedProduct=PublicProduct&{status:string;version:number;reviewNote:string|null;sku:string;stockQuantity:number;reservedQuantity:number};
+// Public listings say only whether any unreserved stock is left; quantities stay private.
+export function availability(row:{stock_quantity:number;reserved_quantity:number}):'confirmation_required'|'out_of_stock' {
+  return Number(row.stock_quantity)-Number(row.reserved_quantity)>0?'confirmation_required':'out_of_stock';
+}
 export function present(row:Row,internal:true):ManagedProduct;
 export function present(row:Row,internal?:false):PublicProduct;
 export function present(row:Row,internal:boolean):PublicProduct|ManagedProduct;
 export function present(row:Row,internal=false):PublicProduct|ManagedProduct {
+  const base=Number(row.price_kobo),flashSale=parseFlashSale(row.flash_sale);
   const product={id:row.id,title:row.title,description:row.description,category:row.category,imagePath:row.image_path,
-    variantId:row.variant_id,priceKobo:Number(row.price_kobo),compareAtKobo:row.compare_at_kobo!==null&&row.compare_at_kobo!==undefined&&Number(row.compare_at_kobo)>Number(row.price_kobo)?Number(row.compare_at_kobo):null,currency:'NGN',availability:'confirmation_required',
-    vendor:{name:row.vendor_name??'Fendora vendor',storeSlug:storeSlug(row.vendor_name??'',row.vendor_user_id)}};
-  return internal ? {...product,status:row.status,version:row.version,reviewNote:row.review_note,sku:row.sku,stockQuantity:row.stock_quantity,reservedQuantity:row.reserved_quantity} : product;
+    variantId:row.variant_id,priceKobo:base,compareAtKobo:row.compare_at_kobo!==null&&row.compare_at_kobo!==undefined&&Number(row.compare_at_kobo)>base?Number(row.compare_at_kobo):null,currency:'NGN',availability:availability(row),
+    vendor:{name:row.vendor_name??'Fendora vendor',storeSlug:storeSlug(row.vendor_name??'',row.vendor_user_id)},flashSale};
+  // Vendors and admins edit the base price, so they see it unchanged alongside any live sale.
+  if(internal) return {...product,status:row.status,version:row.version,reviewNote:row.review_note,sku:row.sku,stockQuantity:row.stock_quantity,reservedQuantity:row.reserved_quantity};
+  // Customers see the flash price with the regular price crossed out. Order requests snapshot the
+  // same price on the server (orders.ts), so what is shown is what is quoted.
+  return flashSale?{...product,priceKobo:salePrice(base,flashSale.percentOff),compareAtKobo:base}:product;
 }
 async function get(tx:Sql,id:string):Promise<Row> {
   const row=(await tx.query<Row>(`SELECT ${columns} FROM products p JOIN product_variants v ON v.product_id=p.id WHERE p.id=$1`,[id])).rows[0];
@@ -67,6 +78,12 @@ async function get(tx:Sql,id:string):Promise<Row> {
   return row;
 }
 type NotificationSettings={outboxKey:string;origin:string};
+export const sortOrders=['default','newest','popular','price_asc','price_desc','rating'] as const;
+const MAX_SORTED_OFFSET=9950;
+async function ratingSummaryExists(tx:Sql) {
+  // Unqualified so it follows search_path (tests run in their own schema).
+  return Boolean((await tx.query<{found:boolean}>(`SELECT to_regclass('product_rating_summary') IS NOT NULL AS found`)).rows[0]?.found);
+}
 export function catalogue(db:Database,notifications?:NotificationSettings) {
   async function audit(tx:Sql,id:string,by:string,from:string|null,to:string,version:number,note:string) {
     const eventId=randomUUID();
@@ -163,24 +180,61 @@ export function catalogue(db:Database,notifications?:NotificationSettings) {
       });
     },
     async list(query:URLSearchParams,secret?:string,scope:'public'|'vendor'|'admin'='public') {
-      const allowed=['limit','after','category','q','status'];
+      const allowed=['limit','after','category','q','status','sort','minPriceKobo','maxPriceKobo','minRating'];
       if([...query.keys()].some(k=>!allowed.includes(k)||query.getAll(k).length!==1)) fail(400,'INVALID_INPUT','Unsupported or repeated query parameter.');
       const raw=query.get('limit')??'20';
       if(!/^\d+$/.test(raw)) fail(400,'INVALID_INPUT','Invalid page size.');
       const limit=integer(Number(raw),'limit',1,50);
-      const after=query.get('after'); if(after) uuid(after);
+      const sort=query.get('sort')??'default';
+      if(!(sortOrders as readonly string[]).includes(sort)) fail(400,'INVALID_INPUT','Invalid sort order.');
+      // The default order pages by product id; the other orders page by position (capped) because
+      // their keys (price, rating, sales) are not unique.
+      const after=query.get('after');
+      let afterId:string|null=null, offset=0;
+      if(after && sort==='default') afterId=uuid(after);
+      else if(after) { if(!/^\d{1,4}$/.test(after)) fail(400,'INVALID_INPUT','Invalid page cursor.'); offset=Number(after); }
       const category=query.get('category'); if(category && !categories.includes(category as typeof categories[number])) fail(400,'INVALID_INPUT','Invalid category.');
-      const search=query.get('q')??''; if(search.length>100) fail(400,'INVALID_INPUT','Search too long.');
+      const search=(query.get('q')??'').trim(); if(search.length>100) fail(400,'INVALID_INPUT','Search too long.');
       const status=query.get('status');
       if(status && (scope==='public'||!['draft','under_review','approved','paused','rejected'].includes(status))) fail(400,'INVALID_INPUT','Invalid status filter.');
+      const money=(name:string)=>{const v=query.get(name); if(v===null||v==='') return null; if(!/^\d{1,15}$/.test(v)) fail(400,'INVALID_INPUT','Invalid price filter.'); return Number(v);};
+      const minPrice=money('minPriceKobo'), maxPrice=money('maxPriceKobo');
+      if(minPrice!==null&&maxPrice!==null&&minPrice>maxPrice) fail(400,'INVALID_INPUT','The minimum price must not be above the maximum price.');
+      const ratingRaw=query.get('minRating');
+      if(ratingRaw!==null&&!/^[1-5]$/.test(ratingRaw)) fail(400,'INVALID_INPUT','Invalid rating filter.');
+      const minRating=ratingRaw===null?null:Number(ratingRaw);
       return db.transaction(async tx=>{
         const by=scope==='public'?null:await actor(tx,secret,scope);
-        const rows=(await tx.query<Row>(`SELECT ${columns} FROM products p JOIN product_variants v ON v.product_id=p.id
-          WHERE ($1::uuid IS NULL OR p.id>$1) AND ($2::text IS NULL OR p.category=$2)
-          AND strpos(lower(p.title),lower($3))>0 AND ($4::text IS NULL OR p.status=$4)
-          ${scope==='public'?`AND ${publicGate}`:scope==='vendor'?'AND p.vendor_user_id=$6':''}
-          ORDER BY p.id LIMIT $5`,scope==='vendor'?[after,category,search,status,limit+1,by]:[after,category,search,status,limit+1])).rows;
-        return {products:rows.slice(0,limit).map(r=>present(r,scope!=='public')),nextCursor:rows.length>limit?rows[limit-1].id:null};
+        // Ratings live in a separate feature; until its summary view exists, a rating filter matches
+        // nothing and rating sort falls back to popularity. No rating is ever invented.
+        const ratingsAvailable=await ratingSummaryExists(tx);
+        const ratingJoin=ratingsAvailable?'LEFT JOIN product_rating_summary rs ON rs.product_id=p.id':'';
+        const ratingColumns=ratingsAvailable?',rs.average_rating,rs.review_count':'';
+        const values:unknown[]=[afterId,category,search,status,minPrice,maxPrice];
+        const where=[`($1::uuid IS NULL OR p.id>$1)`,`($2::text IS NULL OR p.category=$2)`,
+          // Search matches the title, description or the approved vendor's business name.
+          `($3::text='' OR strpos(lower(p.title||' '||p.description||' '||COALESCE((SELECT sa.business_name FROM vendor_applications sa WHERE sa.user_id=p.vendor_user_id),'')),lower($3))>0)`,
+          `($4::text IS NULL OR p.status=$4)`,`($5::bigint IS NULL OR v.price_kobo>=$5)`,`($6::bigint IS NULL OR v.price_kobo<=$6)`];
+        if(minRating!==null) where.push(ratingsAvailable?`rs.average_rating>=${minRating}`:'false');
+        if(scope==='public') where.push(publicGate);
+        if(scope==='vendor') { values.push(by); where.push(`p.vendor_user_id=$${values.length}`); }
+        const popularity=`(SELECT count(*) FROM order_requests o WHERE o.product_variant_id=v.id AND o.payment_verified)`;
+        const orders:Record<typeof sortOrders[number],string>={default:'p.id',newest:'p.created_at DESC,p.id',
+          price_asc:'v.price_kobo,p.id',price_desc:'v.price_kobo DESC,p.id',popular:`${popularity} DESC,p.created_at DESC,p.id`,
+          rating:ratingsAvailable?`rs.average_rating DESC NULLS LAST,rs.review_count DESC NULLS LAST,${popularity} DESC,p.id`:`${popularity} DESC,p.created_at DESC,p.id`};
+        values.push(limit+1,offset);
+        const rows=(await tx.query<Row&{average_rating?:string|number|null;review_count?:number|null}>(`SELECT ${columns}${ratingColumns} FROM products p JOIN product_variants v ON v.product_id=p.id ${ratingJoin}
+          WHERE ${where.join(' AND ')} ORDER BY ${orders[sort as typeof sortOrders[number]]} LIMIT $${values.length-1} OFFSET $${values.length}`,values)).rows;
+        const page=rows.slice(0,limit);
+        const more=rows.length>limit&&(sort==='default'||offset+limit<=MAX_SORTED_OFFSET);
+        return {
+          products:page.map(r=>{
+            const product=present(r,scope!=='public');
+            return ratingsAvailable?{...product,rating:r.review_count?{average:Number(r.average_rating),count:Number(r.review_count)}:null}:product;
+          }),
+          nextCursor:more?(sort==='default'?page[limit-1].id:String(offset+limit)):null,
+          ratingsAvailable,
+        };
       });
     }
   };

@@ -1,0 +1,132 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
+import { testDatabase } from './database.ts';
+import { migrate } from '../src/lib/server/migrations.ts';
+import { catalogue } from '../src/lib/server/catalogue.ts';
+import { chat, chatAdmin, maskContacts } from '../src/lib/server/chat.ts';
+import { handleIdentity } from '../src/lib/server/http-identity.ts';
+import { digest, token } from '../src/lib/server/security.ts';
+import { storeSlug } from '../src/lib/store-slug.ts';
+import type { Database } from '../src/lib/server/database.ts';
+
+const KEY = 'ab'.repeat(32), ORIGIN = 'http://localhost';
+async function account(db: Database, role: string, name = 'Adaeze Okafor', business = 'Mama’s Cakes & Gifts') {
+  const id = randomUUID(), secret = token();
+  await db.query('INSERT INTO users(id,email,password_hash,full_name,email_verified_at) VALUES($1,$2,$3,$4,now())', [id, `${id}@example.com`, 'fixture-no-login', name]);
+  await db.query('INSERT INTO user_roles(user_id,role) VALUES($1,$2)', [id, role]);
+  await db.query("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 day')", [digest(secret), id]);
+  if (role === 'vendor') await db.query(`INSERT INTO vendor_applications(id,user_id,business_name,business_location,registration_number,status,reviewed_at)
+    VALUES($1,$2,$3,'12 Private Close, Wuse','RC-SECRET-1','approved',now())`, [randomUUID(), id, business]);
+  return { id, secret };
+}
+const product = { title: 'Celebration hamper', description: 'A selection of gifts in a presentation box.', category: 'hampers', imagePath: '/media/catalogue/hamper.webp', sku: 'HAMPER-1', priceKobo: 2500000, stockQuantity: 5 };
+
+test('contact details are masked before a message is stored', () => {
+  const cases: [string, string][] = [
+    ['Call me on 0803 123 4567 please', 'Call me on [number hidden] please'],
+    ['+234-803-123-4567', '[number hidden]'],
+    ['WhatsApp 08031234567', 'WhatsApp [number hidden]'],
+    ['email ada.o@gmail.com', 'email [email hidden]'],
+    ['ada (at) gmail (dot) com', '[email hidden]'],
+    ['see https://example.com/x or www.shop.ng', 'see [link hidden] or [link hidden]'],
+    ['wa.me/2348031234567', '[link hidden]'],
+    ['DM me @mamascakes', 'DM me [handle hidden]'],
+  ];
+  for (const [input, expected] of cases) assert.deepEqual(maskContacts(input), { body: expected, masked: true }, input);
+  for (const keep of ['Can you deliver on 2026-12-24?', 'Is ₦25,000 the final price?', 'I need 2 cakes by 5pm', 'Order 3 of the 12 roses']) assert.deepEqual(maskContacts(keep), { body: keep, masked: false }, keep);
+});
+
+test('buyers and vendors chat privately; operators see only reported conversations', async () => {
+  const db = await testDatabase(); await migrate(db, resolve('../../server/db'));
+  try {
+    const vendor = await account(db, 'vendor', 'Funke Vendor-Owner'), other = await account(db, 'vendor', 'Other Owner', 'Other Shop');
+    const buyer = await account(db, 'customer'), stranger = await account(db, 'customer', 'Stranger Danger'), admin = await account(db, 'admin', 'Ops Person');
+    const listing = await catalogue(db).create(vendor.secret, product);
+    await catalogue(db).mutate(vendor.secret, listing.id, { version: 0 }, 'submit');
+    const slug = storeSlug('Mama’s Cakes & Gifts', vendor.id), service = chat(db, KEY, ORIGIN), ops = chatAdmin(db);
+
+    // Vendors cannot start conversations; buyers must name a real store or live product.
+    await assert.rejects(service.start(vendor.secret, { storeSlug: slug, message: 'hi', requestId: randomUUID() }), { code: 'FORBIDDEN' });
+    await assert.rejects(service.start(buyer.secret, { storeSlug: 'nobody-abcdef', message: 'hi', requestId: randomUUID() }), { code: 'NOT_FOUND' });
+    await assert.rejects(service.start(buyer.secret, { productId: listing.id, storeSlug: storeSlug('Other Shop', other.id), message: 'hi', requestId: randomUUID() }), { code: 'INVALID_INPUT' });
+
+    const first = randomUUID();
+    const started = await service.start(buyer.secret, { productId: listing.id, message: 'Hello! Is the hamper available for 24 Dec? My number is 08031234567', requestId: first });
+    assert.equal(started.masked, true);
+    // Retrying the same request is safe; reusing the key for different text is refused.
+    assert.deepEqual(await service.start(buyer.secret, { productId: listing.id, message: 'Hello! Is the hamper available for 24 Dec? My number is 08031234567', requestId: first }), started);
+    await assert.rejects(service.start(buyer.secret, { productId: listing.id, message: 'Different', requestId: first }), { code: 'IDEMPOTENCY_CONFLICT' });
+    // Starting again from the store page continues the same conversation.
+    assert.equal((await service.start(buyer.secret, { storeSlug: slug, message: 'Also, do you do gift wrap?', requestId: randomUUID() })).id, started.id);
+
+    const inbox = await service.list(vendor.secret, 'vendor');
+    assert.equal(inbox.conversations.length, 1);
+    assert.equal(inbox.conversations[0].customer, 'Adaeze');
+    assert.equal(inbox.conversations[0].unread, true);
+    assert.deepEqual(inbox.conversations[0].product, { id: listing.id, title: 'Celebration hamper' });
+    const vendorView = await service.read(vendor.secret, 'vendor', started.id);
+    assert.equal(vendorView.messages[0].body, 'Hello! Is the hamper available for 24 Dec? My number is [number hidden]');
+    assert.equal(vendorView.messages[0].masked, true);
+    assert.equal((await service.list(vendor.secret, 'vendor')).conversations[0].unread, false, 'opening marks it read');
+
+    await service.send(vendor.secret, 'vendor', started.id, { message: 'Yes it is! Reach me at funke@shop.ng or instagram.com/mamas', requestId: randomUUID() });
+    const buyerView = await service.read(buyer.secret, 'customer', started.id);
+    assert.equal(buyerView.store.name, 'Mama’s Cakes & Gifts');
+    assert.equal(buyerView.messages.at(-1)!.body, 'Yes it is! Reach me at [email hidden] or [link hidden]');
+    assert.equal(buyerView.messages.at(-1)!.mine, false);
+    // Nothing private leaks to either side.
+    const serialised = JSON.stringify([buyerView, vendorView, inbox, await service.list(buyer.secret, 'customer')]);
+    for (const secret of [buyer.id, vendor.id, '@example.com', 'Okafor', 'Vendor-Owner', 'Private Close', 'RC-SECRET-1', '08031234567']) assert.equal(serialised.includes(secret), false, secret);
+
+    // Both sides get an in-app notification (email text never includes the message).
+    const notes = (await db.query<{ user_id: string; message: string }>('SELECT user_id,message FROM notifications ORDER BY created_at')).rows;
+    assert.ok(notes.some(n => n.user_id === vendor.id && n.message.includes('Adaeze')));
+    assert.ok(notes.some(n => n.user_id === buyer.id && n.message.includes('Mama’s Cakes')));
+    assert.equal(notes.some(n => n.message.includes('hamper available')), false);
+
+    // Other users cannot read it; operators cannot read it before a report.
+    await assert.rejects(service.read(stranger.secret, 'customer', started.id), { code: 'NOT_FOUND' });
+    await assert.rejects(service.read(other.secret, 'vendor', started.id), { code: 'NOT_FOUND' });
+    await assert.rejects(ops.read(admin.secret, started.id), { code: 'NOT_FOUND' });
+
+    const report = await service.report(vendor.secret, 'vendor', started.id, { reason: 'Customer keeps asking to pay outside Fendora.' });
+    assert.deepEqual(await service.report(vendor.secret, 'vendor', started.id, { reason: 'Again' + '!'.repeat(5) }), report, 'one open report per member');
+    assert.equal((await service.read(vendor.secret, 'vendor', started.id)).reported, true);
+    const queue = await ops.reports(admin.secret);
+    assert.equal(queue.reports.length, 1);
+    assert.equal(queue.reports[0].reportedBy, 'vendor');
+    const opened = await ops.read(admin.secret, started.id);
+    assert.equal(opened.messages.length, 3);
+    assert.ok((await db.query("SELECT 1 FROM operation_audit WHERE action='chat_viewed'")).rows.length, 'operator reads are audited');
+    await assert.rejects(ops.reports(buyer.secret), { code: 'FORBIDDEN' });
+
+    await assert.rejects(ops.review(admin.secret, report.id, { decision: 'close' }), { code: 'INVALID_INPUT' });
+    await ops.review(admin.secret, report.id, { decision: 'close', note: 'Asked for off-platform payment.' });
+    await assert.rejects(service.send(buyer.secret, 'customer', started.id, { message: 'hello?', requestId: randomUUID() }), { code: 'CONVERSATION_CLOSED' });
+    await assert.rejects(service.start(buyer.secret, { storeSlug: slug, message: 'hello?', requestId: randomUUID() }), { code: 'CONVERSATION_CLOSED' });
+    assert.equal((await service.read(buyer.secret, 'customer', started.id)).status, 'closed');
+    await assert.rejects(ops.review(admin.secret, report.id, { decision: 'dismiss' }), { code: 'ALREADY_REVIEWED' });
+    await ops.review(admin.secret, report.id, { decision: 'reopen', note: 'Warned the customer.' });
+    await service.send(buyer.secret, 'customer', started.id, { message: 'Sorry about that.', requestId: randomUUID() });
+
+    // Suspended stores stop receiving messages.
+    await db.query("UPDATE vendor_applications SET status='suspended' WHERE user_id=$1", [vendor.id]);
+    await assert.rejects(service.send(buyer.secret, 'customer', started.id, { message: 'hello?', requestId: randomUUID() }), { code: 'STORE_UNAVAILABLE' });
+    await db.query("UPDATE vendor_applications SET status='approved' WHERE user_id=$1", [vendor.id]);
+
+    // HTTP routes: same-origin JSON, unknown fields refused.
+    const settings = { origin: ORIGIN, outboxKey: KEY, secure: false } as never;
+    const post = (path: string, payload: unknown, secret: string) => handleIdentity(new Request(`${ORIGIN}/api/${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `fendor_session=${secret}` }, body: JSON.stringify(payload) }), path.split('/'), { db, settings });
+    const get = (path: string, secret: string) => handleIdentity(new Request(`${ORIGIN}/api/${path}`, { headers: { cookie: `fendor_session=${secret}` } }), path.split('/'), { db, settings });
+    assert.equal((await post(`vendor/chat/${started.id}/messages`, { message: 'Thanks!', requestId: randomUUID() }, vendor.secret)).status, 201);
+    assert.equal((await post(`vendor/chat/${started.id}/messages`, { message: 'x', requestId: randomUUID(), customerId: buyer.id }, vendor.secret)).status, 400);
+    assert.equal((await post('chat', { storeSlug: storeSlug('Other Shop', other.id), message: 'Hi there', requestId: randomUUID() }, buyer.secret)).status, 201);
+    const list = await get('chat', buyer.secret);
+    assert.equal(list.status, 200);
+    assert.equal((await list.json()).conversations.length, 2);
+    assert.equal((await get('admin/chat/reports', admin.secret)).status, 200);
+    assert.equal((await get('vendor/chat', buyer.secret)).status, 403);
+  } finally { await db.close(); }
+});

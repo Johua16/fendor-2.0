@@ -39,6 +39,23 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME`, `MAIL_FROM`, `MAIL_REPLY_TO`, `MAIL_SUPPORT_REPLY_TO` | Var/secret | Sender identity; must be on the authenticated `fendoraworld.com` domain. |
 | `EMAIL_DAILY_LIMIT`, `EMAIL_DAILY_RESERVE` | Var | Brevo free-plan quota guard (default 300/day). |
 
+## Customer order text updates (SMS / WhatsApp)
+
+Off unless `ORDER_MESSAGES_PROVIDER` is set **and** its keys are present. Apply
+migration `017-order-tracking-messages.sql` before turning it on. While off,
+nothing touches the message tables.
+
+| Name | Where | Rule |
+| --- | --- | --- |
+| `ORDER_MESSAGES_PROVIDER` | Var | `termii` (SMS) or `twilio` (SMS and/or WhatsApp). Unset = off. |
+| `ORDER_MESSAGES_DAILY_LIMIT` | Var | Cost cap on texts sent per UTC day (default 200). Extra texts wait for the next day. |
+| `TERMII_API_KEY` | Secret | Termii API key. |
+| `TERMII_SENDER_ID` | Var | Approved Termii sender ID (e.g. `Fendora`). |
+| `TERMII_SMS_CHANNEL`, `TERMII_BASE_URL` | Var | Optional; default `dnd` and `https://v3.api.termii.com` (use the base URL shown in the Termii dashboard). |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Secret | Twilio account credentials. |
+| `TWILIO_SMS_FROM` or `TWILIO_MESSAGING_SERVICE_SID` | Var | Enables SMS through Twilio. |
+| `TWILIO_WHATSAPP_FROM`, `TWILIO_WHATSAPP_CONTENT_SID` | Var | Enables WhatsApp. The content SID is a Meta-approved utility template with three variables: `{{1}}` order reference, `{{2}}` status sentence, `{{3}}` tracking link, e.g. "Fendora update: your order {{1}} {{2}} Track it here: {{3}}". |
+
 ## Tooling only
 
 | Name | Used by |

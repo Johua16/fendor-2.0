@@ -18,7 +18,7 @@ export async function migrate(db: Database, directory: string) {
   });
 }
 export async function checkDatabase(db: Database) {
-  const result = await db.query<{ name: string }>("SELECT name FROM schema_migrations WHERE name IN ('001-foundation.sql','002-identity.sql','003-catalogue.sql','004-order-requests.sql','005-quotes-payments.sql','006-payment-refunds.sql','007-operations.sql','008-onboarding.sql','009-online-payments.sql','010-standard-pricing.sql','011-delivery-scheduling.sql','012-payment-safety.sql','013-email-delivery-monitoring.sql','014-store-branding.sql')");
-  if (result.rows.length !== 14) throw Error('Pending migrations');
+  const result = await db.query<{ name: string }>("SELECT name FROM schema_migrations WHERE name IN ('001-foundation.sql','002-identity.sql','003-catalogue.sql','004-order-requests.sql','005-quotes-payments.sql','006-payment-refunds.sql','007-operations.sql','008-onboarding.sql','009-online-payments.sql','010-standard-pricing.sql','011-delivery-scheduling.sql','012-payment-safety.sql','013-email-delivery-monitoring.sql','014-store-branding.sql','015-wishlists-restock-alerts.sql','016-product-reviews.sql','017-order-tracking-messages.sql','018-promotions.sql','019-buyer-vendor-chat.sql')");
+  if (result.rows.length !== 19) throw Error('Pending migrations');
   await db.query('SELECT token_hash FROM sessions LIMIT 0');
 }

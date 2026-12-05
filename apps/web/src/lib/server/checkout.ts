@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor, uuid } from './catalogue.ts';
 import { fail, text } from './identity.ts';
+import { applyPromo } from './promotions.ts';
 import { transition, DomainError, type Order, type OrderState, type Command } from '../../../../../server/src/order.ts';
-type Row=Record<string,unknown>&{id:string;customer_id:string;vendor_id:string;product_variant_id:string;quantity:number;state:OrderState;version:number;stock_held:boolean;reservation_expires_at:Date|null;product_snapshot:{unitPriceKobo:number;productVersion:number};total_kobo:string|null;accepted_total_kobo:string|null;payment_verified:boolean;financial_hold:boolean;quote_id:string|null;accepted_quote_id:string|null};
+type Row=Record<string,unknown>&{id:string;customer_id:string;vendor_id:string;product_variant_id:string;quantity:number;state:OrderState;version:number;stock_held:boolean;reservation_expires_at:Date|null;product_snapshot:{unitPriceKobo:number;productVersion:number;listPriceKobo?:number;flashSale?:{id:string;title:string;percentOff:number;fundedBy:string}};total_kobo:string|null;accepted_total_kobo:string|null;payment_verified:boolean;financial_hold:boolean;quote_id:string|null;accepted_quote_id:string|null};
 function amount(value:unknown,min=0):number {
  if(typeof value!=='number'||!Number.isSafeInteger(value)||value<min) fail(400,'INVALID_AMOUNT','Use a valid integer amount in kobo.');return value;
 }
@@ -116,9 +117,16 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
      const zone=(await tx.query<{name:string;fee_kobo:string|null}>('SELECT z.name,z.fee_kobo FROM order_deliveries d JOIN delivery_zones z ON z.id=d.zone_id WHERE d.order_id=$1 AND z.active FOR SHARE OF z',[id])).rows[0];
      if(!pack) fail(400,'PACKAGING_REQUIRED','Choose an available packaging option.');
      if(!zone || zone.fee_kobo===null) fail(409,'DELIVERY_REQUIRED','Save an address in a delivery area with a configured price.');
-     const packaging=amount(Number(pack.price_kobo)),delivery=amount(Number(zone.fee_kobo)),subtotal=amount(row.product_snapshot.unitPriceKobo*row.quantity,1),total=amount(subtotal+packaging+delivery,1);
-     const quoteId=randomUUID(),details={productSubtotalKobo:subtotal,packagingKobo:packaging,deliveryKobo:delivery,totalKobo:total,currency:'NGN',fulfilmentPlan:`${pack.name}; delivery to ${zone.name}.`,fulfilmentChecked:true,pricingSource:'standard_rates',packagingId:pack.id};
+     const packaging=amount(Number(pack.price_kobo)),delivery=amount(Number(zone.fee_kobo)),subtotal=amount(row.product_snapshot.unitPriceKobo*row.quantity,1);
+     // Optional promo code: reduces the product subtotal only. Validated and limit-checked here, under the order lock.
+     const promo=input.promoCode===undefined||input.promoCode===null||input.promoCode===''?null:await applyPromo(tx,{code:input.promoCode,orderId:id,customerId:row.customer_id,vendorId:row.vendor_id,subtotalKobo:subtotal,at:new Date(now())});
+     const discount=promo?amount(promo.discountKobo,1):0,total=amount(subtotal-discount+packaging+delivery,1);
+     const flash=row.product_snapshot.flashSale,listSubtotal=flash&&row.product_snapshot.listPriceKobo?row.product_snapshot.listPriceKobo*row.quantity:null;
+     const quoteId=randomUUID(),details={productSubtotalKobo:subtotal,packagingKobo:packaging,deliveryKobo:delivery,totalKobo:total,currency:'NGN',fulfilmentPlan:`${pack.name}; delivery to ${zone.name}.`,fulfilmentChecked:true,pricingSource:'standard_rates',packagingId:pack.id,
+      ...(flash&&listSubtotal?{flashSale:{title:flash.title,percentOff:flash.percentOff,savedKobo:listSubtotal-subtotal,fundedBy:flash.fundedBy}}:{}),
+      ...(promo?{discountKobo:discount,promoCode:promo.code,promoFundedBy:promo.fundedBy}:{})};
      await tx.query('INSERT INTO order_quotes(id,order_id,created_by,order_version,details) VALUES($1,$2,$3,$4,$5)',[quoteId,id,by,version+1,JSON.stringify(details)]);
+     if(promo) await tx.query('INSERT INTO promo_redemptions(id,promo_id,order_id,quote_id,customer_id,discount_kobo) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),promo.promoId,id,quoteId,row.customer_id,discount]);
      await tx.query("UPDATE order_requests SET quote_id=$2,accepted_quote_id=NULL,total_kobo=$3,accepted_total_kobo=NULL,version=version+1 WHERE id=$1",[id,quoteId,total]);
      await audit(tx,row,by,'reserved','quote_created');return {orderId:id,quoteId,version:version+1,totalKobo:total};
     }

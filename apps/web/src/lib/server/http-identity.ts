@@ -1,7 +1,10 @@
 import { operationsResponse } from './http-operations.ts';
+import { chatResponse } from './http-chat.ts';
 import { orderResponse } from './http-orders.ts';
 import { body } from './http-input.ts';
 import { catalogueResponse } from './http-catalogue.ts';
+import { wishlistResponse } from './http-wishlist.ts';
+import { reviewResponse } from './http-reviews.ts';
 import { database, type Database } from './database.ts';
 import { config } from './config.ts';
 import { identity, ApiError, fail } from './identity.ts';
@@ -23,12 +26,18 @@ export async function handleIdentity(req: Request, path: string[], dependencies?
     const db = dependencies?.db ?? ownedDatabase!;
     const service = identity(db, settings), secret = sessionCookie(req), key = path.join('/');
     if(req.method==='POST') await service.throttleWrites();
+    const chatResult=await chatResponse(req,path,db,secret,headers,settings);
+    if(chatResult)return chatResult;
     const operationsResult=await operationsResponse(req,path,db,secret,headers,settings);
     if(operationsResult)return operationsResult;
     const orderResult=await orderResponse(req,path,db,secret,headers);
     if(orderResult) return orderResult;
+    const reviewResult = await reviewResponse(req,path,db,secret,headers,settings);
+    if(reviewResult) return reviewResult;
     const catalogueResult = await catalogueResponse(req,path,db,secret,headers,settings);
     if(catalogueResult) return catalogueResult;
+    const wishlistResult = await wishlistResponse(req,path,db,secret,headers);
+    if(wishlistResult) return wishlistResult;
     if (req.method === 'GET') {
       let data: unknown;
       if (key === 'auth/me') data = { user: await service.me(secret) };
