@@ -52,12 +52,16 @@ export type Row=Record<string,unknown>&{id:string;vendor_user_id:string;vendor_n
 // Only the business name and store slug are public; contact, address and registration details stay private.
 type PublicProduct={id:string;title:string;description:string;category:string;imagePath:string|null;variantId:string;priceKobo:number;compareAtKobo:number|null;currency:string;availability:string;vendor:{name:string;storeSlug:string}};
 type ManagedProduct=PublicProduct&{status:string;version:number;reviewNote:string|null;sku:string;stockQuantity:number;reservedQuantity:number};
+// Public listings say only whether any unreserved stock is left; quantities stay private.
+export function availability(row:{stock_quantity:number;reserved_quantity:number}):'confirmation_required'|'out_of_stock' {
+  return Number(row.stock_quantity)-Number(row.reserved_quantity)>0?'confirmation_required':'out_of_stock';
+}
 export function present(row:Row,internal:true):ManagedProduct;
 export function present(row:Row,internal?:false):PublicProduct;
 export function present(row:Row,internal:boolean):PublicProduct|ManagedProduct;
 export function present(row:Row,internal=false):PublicProduct|ManagedProduct {
   const product={id:row.id,title:row.title,description:row.description,category:row.category,imagePath:row.image_path,
-    variantId:row.variant_id,priceKobo:Number(row.price_kobo),compareAtKobo:row.compare_at_kobo!==null&&row.compare_at_kobo!==undefined&&Number(row.compare_at_kobo)>Number(row.price_kobo)?Number(row.compare_at_kobo):null,currency:'NGN',availability:'confirmation_required',
+    variantId:row.variant_id,priceKobo:Number(row.price_kobo),compareAtKobo:row.compare_at_kobo!==null&&row.compare_at_kobo!==undefined&&Number(row.compare_at_kobo)>Number(row.price_kobo)?Number(row.compare_at_kobo):null,currency:'NGN',availability:availability(row),
     vendor:{name:row.vendor_name??'Fendora vendor',storeSlug:storeSlug(row.vendor_name??'',row.vendor_user_id)}};
   return internal ? {...product,status:row.status,version:row.version,reviewNote:row.review_note,sku:row.sku,stockQuantity:row.stock_quantity,reservedQuantity:row.reserved_quantity} : product;
 }

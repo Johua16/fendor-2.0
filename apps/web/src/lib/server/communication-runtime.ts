@@ -3,6 +3,7 @@ import { database } from './database.ts';
 import { drainMail } from './mail.ts';
 import { mailReplyContacts } from './mail-config.ts';
 import { produceNotifications } from './notifications.ts';
+import { produceRestockAlerts } from './wishlist.ts';
 import {createEmailTransport,emailProviderConfigured} from './email-provider.ts';
 
 /**
@@ -17,6 +18,7 @@ export async function flushPendingCommunications(limit=5) {
   const transport = createEmailTransport();
   try {
     const notifications = await produceNotifications(db, settings.outboxKey, settings.origin);
+    await produceRestockAlerts(db, settings.outboxKey, settings.origin);
     const delivery = await drainMail(db, settings.outboxKey, mail => transport.send(mail), limit, true, mailReplyContacts(),transport.policy);
     if (delivery.failures) console.error(JSON.stringify({ event: 'immediate_mail_retry_scheduled', failures: delivery.failures }));
     return { skipped: false as const, notifications, ...delivery };

@@ -10,7 +10,8 @@ export type CatalogueProduct = {
   /** Optional crossed-out "was" price; only set when higher than priceKobo. */
   compareAtKobo?: number | null;
   currency: 'NGN';
-  availability: 'confirmation_required';
+  /** 'out_of_stock' when nothing unreserved is left; quantities stay private. */
+  availability: 'confirmation_required' | 'out_of_stock';
   vendor: { name: string; storeSlug: string };
 };
 export type PublicStore = { name: string; slug: string; verifiedSince: string | null; headline?: string; tagline?: string; accent?: string | null; logoPath?: string | null; bannerPath?: string | null };
