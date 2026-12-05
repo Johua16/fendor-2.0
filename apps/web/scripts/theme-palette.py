@@ -44,7 +44,10 @@ def in_gamut_from(L,a,b):
         rgb=(4.0767416621*l-3.3077115913*m+0.2309699292*s, -1.2684380046*l+2.6097574011*m-0.3413193965*s, -0.0041960863*l-0.7034186147*m+1.7076147010*s)
         if all(-0.002<=c<=1.002 for c in rgb): return tuple(lin2srgb(c) for c in rgb)
     return from_oklab(L,0,0)
+# Scrims dim the page behind a sheet or dialog: they stay dark in both themes.
+KEEP_DARK = {'19120f66'}
 def dark(h):
+    if h in KEEP_DARK: return h
     r,g,b = int(h[0:2],16),int(h[2:4],16),int(h[4:6],16)
     L,a,bb = to_oklab(r,g,b); C = math.hypot(a,bb)
     if C > 0.09 and 0.55 <= L <= 0.86:

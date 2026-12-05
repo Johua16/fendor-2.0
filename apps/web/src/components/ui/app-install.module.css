@@ -5,3 +5,6 @@
 .install { flex: none; min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--c-fe5a01); color: var(--c-ffffff); font: inherit; font-weight: 700; cursor: pointer; }
 .close { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--color-muted); font-size: 22px; line-height: 1; cursor: pointer; }
 @media print { .banner { display: none; } }
+/* Sit above the floating bottom menu instead of covering it. */
+@media(max-width:900px){:global(body:has([data-bottom-nav="hub"])) .banner{bottom:calc(86px + env(safe-area-inset-bottom))}}
+@media(max-width:720px){:global(body:has([data-bottom-nav="shop"])) .banner{bottom:calc(86px + env(safe-area-inset-bottom))}}
