@@ -3,6 +3,7 @@ import type { Database, Sql } from './database.ts';
 import { fail } from './identity.ts';
 import { uuid, publicGate, columns, present, actor, type Row } from './catalogue.ts';
 import { storeSlug, storeSlugPrefix } from '../store-slug.ts';
+import { digest } from './security.ts';
 
 // Public vendor storefronts. Only approved vendors that still hold the vendor role are visible.
 // Exposes the business name, store link, approval date and vendor-chosen branding only: never contact details,
@@ -29,7 +30,7 @@ const NEW_DAYS = 14, BESTSELLER_MIN_PAID = 3;
 
 export function stores(db: Database) {
   return {
-    async detail(slug: string, query: URLSearchParams) {
+    async detail(slug: string, query: URLSearchParams, secret?: string) {
       if ([...query.keys()].some(k => !['limit', 'after'].includes(k) || query.getAll(k).length !== 1)) fail(400, 'INVALID_INPUT', 'Unsupported or repeated query parameter.');
       const raw = query.get('limit') ?? '50';
       if (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 50) fail(400, 'INVALID_INPUT', 'Invalid page size.');
@@ -51,8 +52,14 @@ export function stores(db: Database) {
           HAVING count(*)>=$2 ORDER BY n DESC,v.product_id LIMIT 3`, [vendor.user_id, BESTSELLER_MIN_PAID])).rows;
         const best = new Set(paid.map(p => p.product_id));
         const fresh = Date.now() - NEW_DAYS * 86400000;
+        // Only the store's own vendor is offered the share tools (vendor feedback 2026-12-05).
+        // The answer is a yes/no for the signed-in viewer; the vendor's id never leaves the server.
+        const viewer = secret && /^[A-Za-z0-9_-]{43}$/.test(secret)
+          ? (await tx.query<{ user_id: string }>('SELECT user_id FROM sessions WHERE token_hash=$1 AND expires_at>$2', [digest(secret), new Date()])).rows[0]?.user_id
+          : undefined;
         return {
           store: presentStore(vendor),
+          viewerOwnsStore: viewer === vendor.user_id,
           products: rows.slice(0, limit).map(r => ({ ...present(r), badge: best.has(r.id) ? 'bestseller' as const : new Date(r.created_at).getTime() >= fresh ? 'new' as const : null })),
           nextCursor: rows.length > limit ? rows[limit - 1].id : null,
         };

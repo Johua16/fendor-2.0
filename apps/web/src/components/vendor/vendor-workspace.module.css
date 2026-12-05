@@ -35,3 +35,5 @@
 .settings dl{grid-template-columns:1fr;gap:2px 0}
 .settings dd{margin-bottom:10px;overflow-wrap:anywhere}
 }
+
+.skuNote{margin:0;font-size:12px;color:var(--c-776a64)}

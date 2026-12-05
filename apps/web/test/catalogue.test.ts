@@ -77,7 +77,11 @@ test('catalogue conflicts, invalid data, rollback, reservations and concurrent u
     await assert.rejects(api.create(vendor.secret,{...input,priceKobo:1.5}),{code:'INVALID_INPUT'});
     await assert.rejects(api.create(vendor.secret,{...input,imagePath:'https://untrusted.example/image.svg'}),{code:'INVALID_INPUT'});
     const p=await api.create(vendor.secret,input);
-    await assert.rejects(api.create(vendor.secret,input),{code:'SKU_EXISTS'});
+    // Fendora generates SKUs: a vendor can't reuse (or type) another product's SKU.
+    const twin=await api.create(vendor.secret,input);
+    assert.match(p.sku,/^FND-[2-9A-HJKMNP-Z]{8}$/);
+    assert.notEqual(twin.sku,p.sku,'the same typed SKU no longer clashes or gets reused');
+    assert.notEqual(p.sku,input.sku,'a typed SKU is ignored');
     const other=await api.create(vendor.secret,{...input,sku:'HAMPER-2',imagePath:null});
     await assert.rejects(api.mutate(vendor.secret,other.id,{version:0},'submit'),{code:'IMAGE_REQUIRED'});
     const upload=randomUUID();
@@ -90,8 +94,9 @@ test('catalogue conflicts, invalid data, rollback, reservations and concurrent u
     await db.query('UPDATE products SET image_path=$2 WHERE id=$1',[other.id,`/api/media/${refused}`]);
     await assert.rejects(api.mutate(vendor.secret,other.id,{version:0},'submit'),{code:'IMAGE_REJECTED'});
     await db.query('UPDATE products SET image_path=NULL WHERE id=$1',[other.id]);
-    await assert.rejects(api.mutate(vendor.secret,other.id,{...input,title:'Must roll back',version:0},'edit'),{code:'SKU_EXISTS'});
-    assert.equal((await api.detail(other.id,vendor.secret,'vendor')).title,input.title);
+    const edited=await api.mutate(vendor.secret,other.id,{...input,sku:twin.sku,title:'Edited title',version:0},'edit');
+    assert.equal(edited.sku,other.sku,'edits never change the SKU');
+    assert.equal(edited.title,'Edited title');
     const results=await Promise.allSettled([
       api.mutate(vendor.secret,p.id,{...input,title:'First edit',version:0},'edit'),
       api.mutate(vendor.secret,p.id,{...input,title:'Second edit',version:0},'edit')

@@ -133,7 +133,8 @@ export function ProductDetailPage({ slug }: { slug: string }) {
       <section className={styles.showcase}>
         <div className={styles.gallery}>
           <div className={styles.mainVisual}>
-            {product.imagePath ? <Image className={styles.liveProductImage} src={product.imagePath} fill sizes="(max-width: 720px) 100vw, 40vw" alt={product.name} /> : <ProductArt type={product.art} tint={[product.tint, '#f2dfd6', '#dedfe4'][gallery]} />}
+            {/* The frame owns the height: a "fill" image is absolutely positioned and can't size its box (desktop gallery collapsed to a strip). */}
+            <div className={styles.frame}>{product.imagePath ? <Image className={styles.liveProductImage} src={product.imagePath} fill sizes="(max-width: 720px) 100vw, 40vw" alt={product.name} /> : <ProductArt type={product.art} tint={[product.tint, '#f2dfd6', '#dedfe4'][gallery]} />}</div>
             <div className={styles.badges}><span>APPROVED LISTING</span><small>Stock confirmation required</small></div>
             <button className={`${styles.save} ${saved ? styles.saved : ''}`} onClick={saveProduct} aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'} aria-pressed={saved}><Icon name="heart" size={20} fill={saved?'currentColor':'none'}/></button>
           </div>

@@ -116,13 +116,15 @@ export function VendorStorePage({ slug }: { slug: string }) {
   const [category, setCategory] = useState('');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('featured');
+  // Share tools are for the store's own vendor only; customers don't get a share button.
+  const [ownStore, setOwnStore] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     setState('loading');
     getStore(slug, undefined, controller.signal).then((result) => {
       if (result.store.slug !== slug) { router.replace(storeHref(result.store.slug)); return; }
-      setStore(result.store); setProducts(result.products); setCursor(result.nextCursor); setState('ready');
+      setStore(result.store); setProducts(result.products); setCursor(result.nextCursor); setOwnStore(result.viewerOwnsStore === true); setState('ready');
       document.title = `${result.store.name} — Fendora store`;
     }).catch((e: unknown) => {
       if (controller.signal.aborted) return;
@@ -190,8 +192,9 @@ export function VendorStorePage({ slug }: { slug: string }) {
                 <RatingLine kind="store" id={store.slug} />
               </div>
               <div className={styles.profileActions}>
-                <button type="button" className={styles.primaryAction} onClick={share}><Icon name="arrow-right" size={15} /> Share store</button>
-                <Link className={styles.secondaryAction} href={`/messages?store=${encodeURIComponent(store.slug)}`}><Icon name="message-circle" size={15} /> Message store</Link>
+                {ownStore
+                  ? <button type="button" className={styles.primaryAction} onClick={share}><Icon name="arrow-right" size={15} /> Share your store</button>
+                  : <Link className={styles.primaryAction} href={`/messages?store=${encodeURIComponent(store.slug)}`}><Icon name="message-circle" size={15} /> Message store</Link>}
                 {!(store.headline || store.tagline) && <a className={styles.secondaryAction} href="#products">Shop now</a>}
               </div>
             </div>
@@ -239,7 +242,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
             </ol>
           </section>
 
-          <div id="share-store" className={styles.shareBlock}><StoreShare slug={store.slug} name={store.name} audience="customer" /></div>
+          {ownStore && <div id="share-store" className={styles.shareBlock}><StoreShare slug={store.slug} name={store.name} audience="vendor" /></div>}
         </>}
     </div>
   </Chrome>;

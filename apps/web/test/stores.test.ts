@@ -49,6 +49,11 @@ test('public storefronts show approved vendors and their live products without p
     await api.mutate(vendor.secret,product.id,{version:0},'submit');
 
     const page=await shops.detail(slug,new URLSearchParams());
+    // Only the store's own vendor gets the share tools; customers, other vendors and visitors don't.
+    assert.equal(page.viewerOwnsStore,false);
+    assert.equal((await shops.detail(slug,new URLSearchParams(),vendor.secret)).viewerOwnsStore,true);
+    assert.equal((await shops.detail(slug,new URLSearchParams(),quiet.secret)).viewerOwnsStore,false);
+    assert.equal((await shops.detail(slug,new URLSearchParams(),'not-a-session')).viewerOwnsStore,false);
     assert.deepEqual(page.products.map(p=>p.id),[product.id]);
     assert.deepEqual(page.products[0].vendor,{name:'Mama’s Cakes & Gifts',storeSlug:slug});
     assert.deepEqual((await api.detail(product.id)).vendor,{name:'Mama’s Cakes & Gifts',storeSlug:slug});
