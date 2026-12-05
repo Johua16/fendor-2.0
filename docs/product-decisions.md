@@ -117,3 +117,12 @@ Updated: 11 October 2026
 - The founder asked for wishlists and "notify me when back in stock" alerts. Signed-in customers' wishlists are saved to their account and follow them across devices; signed-out visitors keep the browser-only list, which moves to the account when they sign in.
 - Product pages now say "Sold out right now" when no unreserved stock is left. Exact quantities stay private, and customers can still request a sold-out product for the vendor to confirm.
 - Alerts go out by email and as a Fendora notification once, when the listing is live and has stock again. The vendor still confirms stock before payment; an alert is not a reservation.
+
+## Ratings and reviews — 2 December 2026
+
+- The founder asked for ratings and reviews on products and stores so new customers can trust vendors.
+- Only the customer of a delivered, payment-verified order can review it, once per order (1 to 5 stars, optional text up to 1,000 characters). They can edit it later. Reviews are labelled "Verified purchase".
+- Public reviews show the first name and last initial ("Adaeze O."), the stars, the text and the date. Never an email, phone, address, order id or user id.
+- Stores show the average across all their products' reviews. Hidden products and suspended stores hide their reviews.
+- Vendors can read reviews of their products (`/api/vendor/reviews`) but cannot remove or reply to them. Vendors get an in-app notification for each new review.
+- Fendora admins take reviews down at `/admin/reviews` with a note; a taken-down review is hidden, never deleted, can be restored, and every action is in the operations audit. A customer cannot edit a review Fendora took down.
