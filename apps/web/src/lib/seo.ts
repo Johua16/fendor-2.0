@@ -99,7 +99,7 @@ export function breadcrumbJsonLd(items: { name: string; path: string }[], origin
 }
 
 export type SeoProduct = {
-  id: string; title: string; description: string; category: string; imagePath: string | null;
+  id: string; title: string; description: string; category: string; imagePath: string | null; galleryPaths?: string[];
   priceKobo: number; currency: string; availability: string;
   vendor: { name: string; storeSlug: string };
   flashSale: { endsAt: string } | null;
@@ -128,7 +128,7 @@ export function productJsonLd(product: SeoProduct, rating: SeoRating | null, ori
     brand: { '@type': 'Brand', name: product.vendor.name },
     offers: offer,
   };
-  if (product.imagePath) data.image = [absoluteUrl(product.imagePath, origin)];
+  if (product.imagePath) data.image = [product.imagePath, ...(product.galleryPaths ?? [])].map((path) => absoluteUrl(path, origin));
   if (rating && rating.count > 0 && rating.average !== null) {
     data.aggregateRating = { '@type': 'AggregateRating', ratingValue: rating.average, reviewCount: rating.count, bestRating: 5, worstRating: 1 };
   }
