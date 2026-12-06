@@ -78,7 +78,7 @@ async function sanitiseImage(bytes: Buffer): Promise<Buffer> {
 }
 export function uploads(db:Database,key:string,origin:string) {
  async function user(secret?:string) {const u=await identity(db,{origin,outboxKey:key}).me(secret);if(!u.verified) fail(403,'EMAIL_UNVERIFIED','Verify your email.');return u;}
- return {
+ const api={
   async create(secret:string|undefined,purpose:string,bytes:Buffer) {
    const u=await user(secret);
    if(!['product','document','proof'].includes(purpose)) fail(400,'INVALID_INPUT','Invalid purpose.');
@@ -120,6 +120,10 @@ export function uploads(db:Database,key:string,origin:string) {
     return {id,status:input.status};});
   },
   async read(secret:string|undefined,id:string) {
+   return (await api.media(secret,id)).bytes;
+  },
+  /** The image and whether it is public (a live product image or approved store logo/banner), so it may be cached at the edge. */
+  async media(secret:string|undefined,id:string):Promise<{bytes:Buffer;isPublic:boolean}> {
    uuid(id);const row=(await db.query<{owner_id:string;purpose:string;payload:string;status:string}>('SELECT owner_id,purpose,payload,status FROM uploads WHERE id=$1',[id])).rows[0];if(!row) fail(404,'NOT_FOUND','Image not found.');
    const live=row.purpose==='product'&&row.status==='approved'&&((await db.query("SELECT p.id FROM products p JOIN vendor_applications a ON a.user_id=p.vendor_user_id WHERE (p.image_path=$1 OR $1=ANY(p.gallery_paths)) AND p.status='approved' AND a.status='approved'",[`/api/media/${id}`])).rows.length>0
     // Store logo or banner of a currently approved vendor (Customise your store, 2026-12-01).
@@ -127,10 +131,11 @@ export function uploads(db:Database,key:string,origin:string) {
    if(!live){const u=await user(secret);const customerProof=row.purpose==='proof'&&(await db.query('SELECT d.order_id FROM order_deliveries d JOIN order_requests o ON o.id=d.order_id WHERE d.proof_id=$1 AND o.customer_id=$2',[id,u.id])).rows.length>0;
     if(!u.roles.includes('admin')&&u.id!==row.owner_id&&!customerProof) fail(404,'NOT_FOUND','Image not found.');}
    try {
-    return Buffer.from(unseal(row.payload,key) as string,'base64');
+    return {bytes:Buffer.from(unseal(row.payload,key) as string,'base64'),isPublic:live};
    } catch {
     fail(410,'UPLOAD_REUPLOAD_REQUIRED','This historical upload is unavailable. Please upload a new copy.');
    }
   }
  };
+ return api;
 }
