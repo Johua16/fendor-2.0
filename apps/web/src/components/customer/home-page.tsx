@@ -79,6 +79,7 @@ export function ProductCard({ product, compact = false, onAdd }: { product: Disp
   return <article className={`${styles.productCard} ${compact ? styles.compactCard : ''}`}>
     {product.imagePath ? <div className={styles.productImage}><Image src={product.imagePath} fill sizes="(max-width: 720px) 55vw, 25vw" alt={product.name} /></div> : <ProductArt type={product.art} tint={product.tint} />}
     <div className={styles.vendorLine}><span className={styles.verifiedDot}><Icon name="check" size={12} /></span>{product.storeSlug ? <Link href={storeHref(product.storeSlug)}>{product.vendor}</Link> : product.vendor}</div>
+    {/* The name link stretches over the whole card, so a tap anywhere opens the product. */}
     <h3><Link className={styles.productLink} href={productHref(product)}>{product.name}</Link></h3>
     <div className={styles.priceRow}><strong>{product.price}</strong>{product.old && <del>{product.old}</del>}</div>
     {!compact && <small>Exact stock is confirmed by the vendor before checkout.</small>}

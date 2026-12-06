@@ -27,3 +27,11 @@
 .utilityLink{color:inherit;text-decoration:none;white-space:nowrap}.utilityLink:hover{color:rgb(255 157 120)}
 @media(max-width:720px){.utility{display:block;height:32px;font-size:11px}.utility .shell{gap:14px}.betaBadge{font-size:8px;padding:2px 7px;letter-spacing:.1em}}
 @media(max-width:340px){.utility .shell{gap:10px;font-size:10px}}
+
+/* Whole card opens the product: the name link's ::after covers the card; buttons and the store link sit above it. */
+.productCard{position:relative;cursor:pointer}
+.productLink::after{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit}
+.vendorLine a,.addButton{position:relative;z-index:2}
+.productCard:hover .productLink{color:var(--c-a63b0c)}
+.productCard:has(.productLink:focus-visible){outline:2px solid var(--c-a63b0c);outline-offset:2px}
+.productLink:focus-visible{outline:none}
