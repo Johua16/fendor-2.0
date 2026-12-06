@@ -29,13 +29,18 @@ const LIVE_VERSION_SQL=`SELECT md5(concat_ws('|',
   (SELECT coalesce(string_agg(status||version,',' ORDER BY id),'') FROM support_cases),
   (SELECT coalesce(string_agg(status||n,','),'') FROM (SELECT status,count(*) n FROM payment_attempts GROUP BY status ORDER BY status) p),
   (SELECT count(*) FROM users)) END)) AS v`;
+// Public product images and store logos/banners are the same for everyone, so
+// browsers and the Worker's edge cache (cloudflare/worker.ts) may keep them for
+// an hour instead of decrypting them again on every view.  Private uploads
+// (delivery proofs, verification documents, unapproved images) stay no-store.
+export const PUBLIC_MEDIA_CACHE='public, max-age=3600, s-maxage=3600';
 export async function operationsResponse(req:Request,path:string[],db:Database,secret:string|undefined,headers:Headers,settings:{outboxKey:string;origin:string}):Promise<Response|null> {
  const key=path.join('/'),admin=path[0]==='admin',files=uploads(db,settings.outboxKey,settings.origin),ship=fulfilment(db,settings.outboxKey),help=support(db,settings.outboxKey,settings.origin);
  const result=(value:unknown,status=200)=>Response.json(value,{status,headers});
  const query=new URL(req.url).searchParams;
  if(req.method==='GET') {
   if(key==='admin/standard-prices'){await actor(db,secret,'admin');return result({packaging:(await db.query('SELECT id,name,price_kobo::text AS "priceKobo" FROM packaging_options WHERE active ORDER BY name')).rows,zones:(await db.query('SELECT id,name,city,state,fee_kobo::text AS "priceKobo" FROM delivery_zones WHERE active ORDER BY state,city,name')).rows});}
-  if(path[0]==='media'&&path.length===2){const bytes=await files.read(secret,path[1]);return new Response(new Uint8Array(bytes),{headers:{'Content-Type':'image/webp','X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store','Content-Security-Policy':"default-src 'none'",'Content-Disposition':'inline'}});}
+  if(path[0]==='media'&&path.length===2){const {bytes,isPublic}=await files.media(secret,path[1]);return new Response(new Uint8Array(bytes),{headers:{'Content-Type':'image/webp','X-Content-Type-Options':'nosniff','Cache-Control':isPublic?PUBLIC_MEDIA_CACHE:'private, no-store','Content-Security-Policy':"default-src 'none'",'Content-Disposition':'inline'}});}
   if(key==='account/order-updates')return result(await orderUpdatePreferences(db,settings.outboxKey).read(secret));
   if(key==='delivery-zones')return result({zones:await ship.zones()});
   if(key==='packaging-options')return result({options:(await db.query('SELECT id,name,price_kobo::text AS "priceKobo" FROM packaging_options WHERE active ORDER BY price_kobo,id')).rows});
