@@ -24,7 +24,7 @@ type Props = {
 function Tab({ item, active }: { item: BottomNavItem; active: boolean }) {
   const badge = badgeText(item.badge ?? 0);
   return <Link className={`${styles.tab} ${active ? styles.active : ''}`} href={item.href} aria-current={active ? 'page' : undefined}>
-    <span className={styles.pill}><Icon name={item.icon} size={21} />{badge && <b className={styles.badge} aria-label={`${badge} items`}>{badge}</b>}</span>
+    <span className={styles.pill} data-cart-target={item.key === 'cart' ? '' : undefined}><Icon name={item.icon} size={21} />{badge && <b className={styles.badge} aria-label={`${badge} items`}>{badge}</b>}</span>
     <small>{item.short ?? item.label}</small>
   </Link>;
 }

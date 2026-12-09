@@ -48,6 +48,7 @@
 .cardMedia{position:relative;display:block;aspect-ratio:4/4.2;background:var(--c-f7efeb);overflow:hidden}
 .cardMedia img{object-fit:cover;transition:transform .3s ease}.card:hover .cardMedia img{transform:scale(1.04)}
 .cardMedia>div{height:100%!important;border-radius:0!important}
+.cardPhoto{position:relative}
 .cardTag{position:absolute;left:10px;top:10px;background:rgb(255 255 255 / 92%);color:rgb(47 38 35);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700}
 .cardBody{padding:14px 14px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
 .cardBody h3{font-size:15px;line-height:1.35;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -74,8 +75,6 @@
 .skeleton div{grid-column:1/-1;height:210px;border-radius:24px;background:var(--c-f1dfd8)}
 .skeleton span{grid-column:1/-1;height:28px;width:40%;border-radius:8px;background:var(--c-f1dfd8)}
 .skeleton i{height:260px;border-radius:18px;background:var(--c-f1dfd8)}
-.skeleton>*{animation:pulse 1.4s ease-in-out infinite}
-@keyframes pulse{50%{opacity:.55}}
 
 /* Directory */
 .directoryHero{display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap;padding:24px 0 28px}
