@@ -10,3 +10,13 @@
 .flashSale{margin:8px 0 0;padding:10px 12px;border-radius:10px;background:var(--c-fff1e9);color:var(--c-8b3b20);font-size:13px;line-height:1.45}
 .photoNav{position:absolute;top:50%;transform:translateY(-50%);z-index:2;width:40px;height:40px;border:0;border-radius:50%;display:grid;place-items:center;background:var(--c-fffaf7);color:var(--c-2f2623);box-shadow:0 4px 14px var(--c-2f262330);cursor:pointer}.photoPrev{left:10px}.photoNext{right:10px}.photoCount{position:absolute;right:12px;bottom:12px;z-index:2;border-radius:99px;padding:4px 10px;background:var(--c-2f2623);color:var(--c-ffffff);font-size:11px;font-weight:800}
 .photoThumbs{display:flex;gap:8px;margin-top:14px;overflow-x:auto;padding:3px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}.photoThumbs button{flex:none;width:76px;height:76px;border:0;border-radius:12px;padding:0;overflow:hidden;background:var(--c-ffffff);cursor:pointer;scroll-snap-align:start}.photoThumbs img{width:100%;height:100%;object-fit:cover;display:block}.photoThumbs .activeThumb{box-shadow:0 0 0 2px var(--c-fd7a49)}
+/* Motion (see styles/motion.css): loading preview lines and the save-heart burst. */
+.previewNote{color:var(--c-807571);margin:8px 0 18px}.previewLine{display:block;height:14px;border-radius:7px;margin:0 0 12px;max-width:420px}.previewLine+.previewLine{width:62%}
+.burst{position:absolute;inset:0;border-radius:50%;pointer-events:none}
+.burst::before{content:'';position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;box-shadow:0 -24px 0 var(--c-ef5b7f),21px -12px 0 var(--c-fd7a49),21px 12px 0 var(--c-ef5b7f),0 24px 0 var(--c-fd7a49),-21px 12px 0 var(--c-ef5b7f),-21px -12px 0 var(--c-fd7a49);animation:sparks .6s var(--ease-out) forwards}
+.burst::after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid var(--c-fd7a49);animation:ring .5s var(--ease-out) forwards}
+.burst+svg{animation:heartPop .45s var(--ease-spring)}
+@keyframes sparks{from{scale:.35;opacity:1}to{scale:1.15;opacity:0}}
+@keyframes ring{from{scale:.6;opacity:.9}to{scale:1.7;opacity:0}}
+@keyframes heartPop{0%{scale:1}40%{scale:1.3}100%{scale:1}}
+@media(prefers-reduced-motion:reduce){.burst{display:none}.burst+svg{animation:none}}
