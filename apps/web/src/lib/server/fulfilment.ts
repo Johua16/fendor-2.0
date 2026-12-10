@@ -4,6 +4,23 @@ import {actor,uuid} from './catalogue.ts';
 import {fail,text} from './identity.ts';
 import {seal,unseal} from './security.ts';
 import {integer,lockOrder,orderEvent,audit} from './operations-common.ts';
+import {logisticsEnabled} from './logistics.ts';
+import {shipmentDeliveryChanged} from './logistics-checkout.ts';
+/** Optional recipient plan (logistics PR 4). Absent fields keep today's behaviour: standard delivery, rider calls the recipient, no recipient photo. */
+export function deliveryPlan(input:Record<string,unknown>) {
+ const mode=input.deliveryMode===undefined||input.deliveryMode===null||input.deliveryMode===''?'standard':input.deliveryMode;
+ if(!['standard','scheduled','surprise'].includes(mode as string)) fail(400,'INVALID_INPUT','Choose standard, scheduled or surprise delivery.');
+ const landmark=text(input.landmark??'','landmark',0,300),preferredTime=text(input.preferredTime??'','preferred delivery time',0,200);
+ if(mode==='scheduled'&&preferredTime.length<3) fail(400,'INVALID_INPUT','Tell us when the recipient will be available.');
+ // A surprise is never announced to the recipient: the rider calls the sender before arriving.
+ const contact=mode==='surprise'?'sender':input.contactBeforeArrival===undefined||input.contactBeforeArrival===''?'recipient':input.contactBeforeArrival;
+ if(!['recipient','sender'].includes(contact as string)) fail(400,'INVALID_INPUT','Choose who the rider should call before arriving.');
+ const senderPhone=text(input.senderPhone??'','sender phone',0,25);
+ if(senderPhone&&!/^\+?[0-9 ()-]{7,}$/.test(senderPhone)) fail(400,'INVALID_INPUT','Invalid sender phone.');
+ if(contact==='sender'&&!senderPhone) fail(400,'INVALID_INPUT','Give the phone number the rider should call before arriving.');
+ if(input.photoConsent!==undefined&&typeof input.photoConsent!=='boolean') fail(400,'INVALID_INPUT','Check photo consent.');
+ return {landmark,deliveryMode:mode as 'standard'|'scheduled'|'surprise',preferredTime:mode==='scheduled'?preferredTime:'',contactBeforeArrival:contact as 'recipient'|'sender',senderPhone,photoConsent:input.photoConsent===true};
+}
 export function fulfilment(db:Database,key:string) {
  return {
   async zone(secret:string|undefined,input:Record<string,unknown>) {
@@ -15,14 +32,17 @@ export function fulfilment(db:Database,key:string) {
   async delivery(secret:string|undefined,id:string,input:Record<string,unknown>) {
    const zoneId=uuid(input.zoneId),recipientName=text(input.recipientName,'recipient name',2,100),phone=text(input.phone,'phone',7,25),address=text(input.address,'address',10,1000),instructions=text(input.instructions??'','instructions',0,1000);
    if(!/^\+?[0-9 ()-]+$/.test(phone)) fail(400,'INVALID_INPUT','Invalid phone.');
+   const recipientPlan=deliveryPlan(input);
    // Delivery timing is coordinated by Fendora; customer input is not a promised date.
    const day=null;
    return db.transaction(async tx=>{const {by,row}=await lockOrder(tx,id,secret,'customer',input.version);
     if(!['checking_availability','reserved'].includes(row.state)||row.payment_verified||(await tx.query('SELECT id FROM payment_records WHERE order_id=$1 AND status<>$$discrepancy$$',[id])).rows.length) fail(409,'DELIVERY_LOCKED','Contact Fendor to change this delivery.');
     const zone=(await tx.query('SELECT id,state,city FROM delivery_zones WHERE id=$1 AND active FOR SHARE',[zoneId])).rows[0];if(!zone) fail(400,'UNSUPPORTED_ZONE','Delivery zone unavailable.');
-    const details=seal({recipientName,phone,address,instructions,state:zone.state,city:zone.city,country:'NG'},key);
+    const details=seal({recipientName,phone,address,instructions,...recipientPlan,state:zone.state,city:zone.city,country:'NG'},key);
     await tx.query('INSERT INTO order_deliveries(order_id,zone_id,private_details,delivery_date) VALUES($1,$2,$3,$4) ON CONFLICT(order_id) DO UPDATE SET zone_id=$2,private_details=$3,delivery_date=$4',[id,zoneId,details,day]);
-    await tx.query('UPDATE order_requests SET quote_id=NULL,accepted_quote_id=NULL,total_kobo=NULL,accepted_total_kobo=NULL WHERE id=$1',[id]);return orderEvent(tx,row,by,row.state,'delivery_saved');});
+    await tx.query('UPDATE order_requests SET quote_id=NULL,accepted_quote_id=NULL,total_kobo=NULL,accepted_total_kobo=NULL WHERE id=$1',[id]);
+    if(logisticsEnabled()) await shipmentDeliveryChanged(tx,id,zoneId,recipientPlan.deliveryMode);
+    return orderEvent(tx,row,by,row.state,'delivery_saved');});
   },
   async read(secret:string|undefined,id:string,scope:'customer'|'admin'|'vendor') {
    return db.transaction(async tx=>{const {row}=await lockOrder(tx,id,secret,scope);const d=(await tx.query<{zone_id:string;private_details:string;delivery_date:Date|null;proof_id:string|null;tracking_reference:string|null;attempts:number}>('SELECT * FROM order_deliveries WHERE order_id=$1',[id])).rows[0];if(!d)return null;

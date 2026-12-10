@@ -1,3 +1,4 @@
+import {assertPaymentGate,checkoutGateEnabled,confirmedDeliveryQuote,shipmentPaymentVerified} from './logistics-checkout.ts';
 import { balances } from './refunds.ts';
 import { randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
@@ -70,11 +71,13 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
      active(row);
      if(!row.quote_id||row.quote_id!==row.accepted_quote_id||row.state!=='awaiting_payment'||!row.accepted_total_kobo) fail(409,'QUOTE_CHANGED','Customer must accept the current quote.');
      if((await tx.query('SELECT id FROM payment_records WHERE order_id=$1 AND status<>$$discrepancy$$',[id])).rows.length) fail(409,'PAYMENT_REVIEW_REQUIRED','Resolve recorded funds before simulating payment.');
+     await assertPaymentGate(tx,id,row.quote_id,now());
      const allocated=(await tx.query('UPDATE product_variants SET stock_quantity=stock_quantity-$2,reserved_quantity=reserved_quantity-$2 WHERE id=$1 AND reserved_quantity>=$2 AND stock_quantity>=$2 RETURNING id',[row.product_variant_id,row.quantity])).rows;
      if(!allocated.length) fail(409,'STOCK_REVIEW_REQUIRED','Resolve the stock discrepancy before confirming.');
      const paymentId=randomUUID(),reference=`TEST-${id.slice(0,8).toUpperCase()}-${version}`;
      await tx.query("INSERT INTO payment_records(id,order_id,bank_reference,received_kobo,status,received_by,receipt_note,verified_by,verified_at) VALUES($1,$2,$3,$4,'verified',$5,$6,$5,$7)",[paymentId,id,reference,Number(row.accepted_total_kobo),by,'Private beta simulated payment; no funds moved.',new Date(now())]);
      await tx.query("UPDATE order_requests SET payment_verified=true,state='confirmed',stock_held=false,reservation_expires_at=NULL,version=version+1 WHERE id=$1",[id]);
+     await shipmentPaymentVerified(tx,id,now());
      await audit(tx,row,by,'confirmed','test_payment_simulated');
      return {orderId:id,state:'confirmed',version:row.version+1,orderConfirmed:true,reviewMode:true};
     }
@@ -116,13 +119,16 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
      const pack=(await tx.query<{id:string;name:string;price_kobo:string}>('SELECT id,name,price_kobo FROM packaging_options WHERE id=$1 AND active FOR SHARE',[text(input.packagingId,'packaging option',1,80)])).rows[0];
      const zone=(await tx.query<{name:string;fee_kobo:string|null}>('SELECT z.name,z.fee_kobo FROM order_deliveries d JOIN delivery_zones z ON z.id=d.zone_id WHERE d.order_id=$1 AND z.active FOR SHARE OF z',[id])).rows[0];
      if(!pack) fail(400,'PACKAGING_REQUIRED','Choose an available packaging option.');
-     if(!zone || zone.fee_kobo===null) fail(409,'DELIVERY_REQUIRED','Save an address in a delivery area with a configured price.');
-     const packaging=amount(Number(pack.price_kobo)),delivery=amount(Number(zone.fee_kobo)),subtotal=amount(row.product_snapshot.unitPriceKobo*row.quantity,1);
+     // Checkout gate: the delivery price is the provider-confirmed logistics quote, not the zone's flat fee.
+     const logistics=checkoutGateEnabled()?await confirmedDeliveryQuote(tx,id,now()):null;
+     if(!zone || (zone.fee_kobo===null&&!logistics)) fail(409,'DELIVERY_REQUIRED','Save an address in a delivery area with a configured price.');
+     const packaging=amount(Number(pack.price_kobo)),delivery=amount(logistics?logistics.totalKobo:Number(zone.fee_kobo)),subtotal=amount(row.product_snapshot.unitPriceKobo*row.quantity,1);
      // Optional promo code: reduces the product subtotal only. Validated and limit-checked here, under the order lock.
      const promo=input.promoCode===undefined||input.promoCode===null||input.promoCode===''?null:await applyPromo(tx,{code:input.promoCode,orderId:id,customerId:row.customer_id,vendorId:row.vendor_id,subtotalKobo:subtotal,at:new Date(now())});
      const discount=promo?amount(promo.discountKobo,1):0,total=amount(subtotal-discount+packaging+delivery,1);
      const flash=row.product_snapshot.flashSale,listSubtotal=flash&&row.product_snapshot.listPriceKobo?row.product_snapshot.listPriceKobo*row.quantity:null;
-     const quoteId=randomUUID(),details={productSubtotalKobo:subtotal,packagingKobo:packaging,deliveryKobo:delivery,totalKobo:total,currency:'NGN',fulfilmentPlan:`${pack.name}; delivery to ${zone.name}.`,fulfilmentChecked:true,pricingSource:'standard_rates',packagingId:pack.id,
+     const quoteId=randomUUID(),details={productSubtotalKobo:subtotal,packagingKobo:packaging,deliveryKobo:delivery,totalKobo:total,currency:'NGN',fulfilmentPlan:`${pack.name}; delivery to ${zone.name}.`,fulfilmentChecked:true,pricingSource:logistics?'logistics_quote':'standard_rates',packagingId:pack.id,
+      ...(logistics?{logisticsQuoteId:logistics.quoteId,shipmentReference:logistics.reference,logisticsQuoteExpiresAt:logistics.expiresAt.toISOString()}:{}),
       ...(flash&&listSubtotal?{flashSale:{title:flash.title,percentOff:flash.percentOff,savedKobo:listSubtotal-subtotal,fundedBy:flash.fundedBy}}:{}),
       ...(promo?{discountKobo:discount,promoCode:promo.code,promoFundedBy:promo.fundedBy}:{})};
      await tx.query('INSERT INTO order_quotes(id,order_id,created_by,order_version,details) VALUES($1,$2,$3,$4,$5)',[quoteId,id,by,version+1,JSON.stringify(details)]);
@@ -144,6 +150,7 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
     if(action==='accept-quote') {
      if(uuid(input.quoteId)!==row.quote_id) fail(409,'QUOTE_CHANGED','Review the current quote.');
      const total=amount(input.totalKobo,1);next(row,by,'customer',{type:'accept_quote',totalKobo:total});
+     await assertPaymentGate(tx,id,row.quote_id,now());
      await tx.query('INSERT INTO quote_acceptances(id,order_id,quote_id,customer_id,total_kobo,order_version) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),id,row.quote_id,by,total,version+1]);
      await tx.query("UPDATE order_requests SET accepted_quote_id=quote_id,accepted_total_kobo=total_kobo,state='awaiting_payment',version=version+1 WHERE id=$1",[id]);
      await audit(tx,row,by,'awaiting_payment','quote_accepted');return {orderId:id,state:'awaiting_payment',version:version+1};
@@ -159,6 +166,7 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
     if(!allocated.length) fail(409,'STOCK_REVIEW_REQUIRED','Resolve the stock discrepancy before confirming.');
     for(const receipt of ledger.rows) if(BigInt(receipt.received_kobo)>BigInt(receipt.refunded_kobo)) await tx.query("UPDATE payment_records SET status='verified',verified_by=$2,verified_at=$3 WHERE id=$1",[receipt.id,by,new Date(now())]);
     await tx.query("UPDATE order_requests SET payment_verified=true,state='confirmed',stock_held=false,reservation_expires_at=NULL,version=version+1 WHERE id=$1",[id]);
+    await shipmentPaymentVerified(tx,id,now());
     await audit(tx,row,by,'confirmed','payment_verified');return {orderId:id,state:'confirmed',version:version+1,orderConfirmed:true};
    });
   }

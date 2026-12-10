@@ -18,6 +18,7 @@ export type VendorShipment = {
   id: string; reference: string; state: string; version: number; windowStart: string | null; windowEnd: string | null;
   weightGrams: number | null; dimensionsMm: [number, number, number] | null; bookingReference: string | null;
   rider: { name: string; idReference: string } | null; preparation: PreparationTaskView[]; preparationComplete: boolean;
+  deliveryMode?: string; discreet?: boolean;
 };
 export const vendorShipment = (orderId: string) => request<VendorShipment>(`/api/vendor/logistics/orders/${orderId}`);
 export const vendorShipmentTransition = (id: string, version: number, to: 'preparing_parcel' | 'ready_for_pickup') => request<{ version: number; state: string }>(`/api/vendor/logistics/shipments/${id}/transition`, { version, to });
@@ -56,5 +57,8 @@ export type AdminShipment = {
 };
 export type ShipmentQuote = { id: string; providerId: string; zoneCode: string | null; totalKobo: number; providerCostKobo: number; expiresAt: string; amendsQuoteId: string | null; amendmentReason: string | null; createdAt: string; breakdown: Record<string, unknown> };
 export type ShipmentEvent = { id: string; version: number; actorRole: string; type: string; from: string; to: string; custodian: string | null; note: string; evidenceUploadIds: string[]; occurredAt: string };
-export type ShipmentDetail = { shipment: AdminShipment; quotes: ShipmentQuote[]; events: ShipmentEvent[]; preparation: PreparationTaskView[]; preparationComplete: boolean; riskCleared: boolean };
+export type ShipmentRecipient = { name: string | null; phone: string | null; address: string | null; landmark: string | null; instructions: string | null; area: string | null; deliveryMode: string; preferredTime: string | null; contactBeforeArrival: 'recipient' | 'sender'; senderPhone: string | null; photoConsent: boolean };
+export type ShipmentDetail = { shipment: AdminShipment; quotes: ShipmentQuote[]; events: ShipmentEvent[]; preparation: PreparationTaskView[]; preparationComplete: boolean; riskCleared: boolean; recipient: ShipmentRecipient; deliveryCode: { issued: boolean; verified: boolean; attemptsLeft: number } };
+export type CustomerShipment = { reference: string; state: string; deliveryMode: string; windowStart: string | null; windowEnd: string | null; deliveryCode: string | null; codeConfirmed: boolean; collectedAt: string | null; deliveredAt: string | null; verifiedAt: string | null };
+export const customerShipment = (orderId: string) => request<{ shipment: CustomerShipment | null }>(`/api/logistics/orders/${encodeURIComponent(orderId)}`);
 export type ProviderSummary = { providerId: string; total: number; verified: number; failed: number; incidents: number; active: number; averageTransitMinutes: number | null; deliveryRevenueKobo: number; providerCostKobo: number; deliveryMarginKobo: number };

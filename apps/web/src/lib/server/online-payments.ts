@@ -1,3 +1,4 @@
+import { assertPaymentGate, shipmentPaymentVerified } from './logistics-checkout.ts';
 import { randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor, uuid } from './catalogue.ts';
@@ -15,7 +16,7 @@ import {
 type Attempt = {
   id: string; order_id: string; customer_id: string; provider: PaymentProvider; reference: string;
   provider_payment_id: string | null; amount_kobo: string; provider_amount: string; provider_currency: string;
-  status: string; checkout_url: string | null; expires_at: Date | null;
+  status: string; checkout_url: string | null; expires_at: Date | null; created_at?: Date | null;
 };
 type OrderRow = Record<string, unknown> & {
   id: string; customer_id: string; vendor_id: string; product_variant_id: string; quantity: number; state: string;
@@ -164,6 +165,7 @@ export function onlinePayments(db: Database, origin: string) {
       }
       await tx.query("UPDATE order_requests SET payment_verified=true,state='confirmed',stock_held=false,reservation_expires_at=NULL,version=version+1 WHERE id=$1", [row.id]);
       await tx.query("INSERT INTO order_events(id,order_id,actor_id,from_state,to_state,order_version,event_type) VALUES($1,$2,NULL,$3,'confirmed',$4,'online_payment_verified')", [randomUUID(), row.id, row.state, row.version + 1]);
+      await shipmentPaymentVerified(tx, row.id, Date.now(), lockedAttempt.created_at);
       return { orderId: row.id, status: 'succeeded' };
     });
   }
@@ -180,6 +182,7 @@ export function onlinePayments(db: Database, origin: string) {
       if (row.state !== 'awaiting_payment' || !row.accepted_total_kobo || row.quote_id !== row.accepted_quote_id) fail(409, 'QUOTE_REQUIRED', 'Accept the current quote before paying.');
       if (!row.stock_held || !row.reservation_expires_at || new Date(row.reservation_expires_at).getTime() <= Date.now()) fail(409, 'RESERVATION_EXPIRED', 'Reconfirm availability before payment.');
       assertEligibleToStart(row, await eligibility(tx, row));
+      await assertPaymentGate(tx, orderId, row.quote_id, Date.now());
       const existing = (await tx.query<Attempt>("SELECT * FROM payment_attempts WHERE order_id=$1 AND provider=$2 AND status IN ('initializing','pending') ORDER BY created_at DESC LIMIT 1", [orderId, provider])).rows[0];
       if (existing) {
         const expired = !existing.expires_at || new Date(existing.expires_at).getTime() <= Date.now();

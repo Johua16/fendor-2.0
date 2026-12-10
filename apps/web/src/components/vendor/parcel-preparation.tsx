@@ -32,6 +32,7 @@ export function ParcelPreparation({ orderId, onClose }: { orderId: string; onClo
       <div><h2 id={`parcel-${s.id}`}>Parcel checklist</h2><p>{SHIPMENT_STATE_TEXT[s.state] ?? s.state.replaceAll('_', ' ')}. Every step is required before the rider can collect.</p></div>
       <span className={styles.ref} title="Write this on the parcel">{s.reference}</span>
     </div>
+    {s.discreet && <div className={styles.discreet} role="note"><b>Surprise gift: keep it discreet</b><p>Put no price tag, receipt, invoice or sender details on or inside the parcel. Label it with the Fendora reference only.</p></div>}
     {s.rider && <p>Rider: <b>{s.rider.name}</b> · ID {s.rider.idReference}{s.bookingReference ? ` · Booking ${s.bookingReference}` : ''}</p>}
     {s.state === 'paid' && <div className={styles.actions}><button className={styles.primary} disabled={!!busy} onClick={() => run('start', () => vendorShipmentTransition(s.id, s.version, 'preparing_parcel'))}>{busy === 'start' ? 'Starting…' : 'Start preparing the parcel'}</button></div>}
     {s.state !== 'paid' && <ol className={styles.tasks}>{s.preparation.map((task, i) => <Task key={task.code} index={i + 1} task={task} editable={editable} busy={busy === task.code} reference={s.reference}
