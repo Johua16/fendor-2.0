@@ -69,6 +69,11 @@ export function StoreCustomiser({ name, slug, products }: { name: string; slug: 
           <label>Tagline<input maxLength={120} value={form.tagline} onChange={(e) => set('tagline', e.target.value)} placeholder="e.g. Freshly baked in Abuja, delivered by Fendora" /><small>{form.tagline.length}/120 · keep it true: Fendora handles delivery and payment</small></label>
         </section>
         <section>
+          <h2>Our story</h2>
+          <p className={styles.hint}>A few warm lines about who you are, what you make and why customers love it. Shown on your store page under “Our story”.</p>
+          <label>Your story<textarea rows={6} maxLength={600} value={form.story ?? ''} onChange={(e) => set('story', e.target.value)} placeholder="e.g. Mama’s Cakes started in my kitchen in Wuse in 2019. Every cake is baked to order with real butter, and we love making birthdays feel special." /><small>{(form.story ?? '').length}/600 · optional · leave a blank line between paragraphs</small></label>
+        </section>
+        <section>
           <h2>Store colour</h2>
           <p className={styles.hint}>Used for your buttons, badges and category filters. Leave it on Fendora colours, or pick any colour you like.</p>
           <div className={styles.colourRow}>
