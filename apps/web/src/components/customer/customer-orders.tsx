@@ -12,6 +12,7 @@ import { Icon } from '../ui/icon';
 import { OrderReviewCard } from './reviews';
 import home from './home-page.module.css';
 import styles from './customer-orders.module.css';
+import { SiteFooter, UtilityBar } from './site-chrome';
 
 const statusCopy: Record<OrderRequest['state'], { label: string; detail: string }> = {
   draft: { label: 'Draft', detail: 'Finish this request when you are ready.' },
@@ -36,7 +37,7 @@ export function CustomerHeader() {
   const { items } = useCart();
   const count = cartItemCount(items);
   return <header className={home.header}>
-    <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><Link className={home.utilityLink} href="/help">Help & Support</Link><Link className={home.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
+    <UtilityBar />
     <div className={`${home.shell} ${home.mainHeader}`}>
       <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
       <form className={home.search} action="/shop"><input name="q" placeholder="Search products, brands or vendors" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>
@@ -76,7 +77,7 @@ export function CustomerOrdersPage() {
         <Link className={styles.view} href={`/orders/${order.id}`}>View request <span>→</span></Link>
       </article>;
     })}</div>}
-  </main><footer className={home.footer} id="support"><div className={`${home.shell} ${home.copyright}`}>© 2026 Fendora Marketplace. Fendora coordinates every customer and vendor update.</div></footer></div>;
+  </main><SiteFooter id="support" /></div>;
 }
 
 export function CustomerOrderDetailPage({ id }: { id: string }) {

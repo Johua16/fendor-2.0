@@ -14,6 +14,8 @@ import home from './home-page.module.css';
 import styles from './product-detail-page.module.css';
 import { storeHref } from '../../lib/store-slug';
 import { RatingLine, ReviewsSection } from './reviews';
+import { SiteFooter, UtilityBar } from './site-chrome';
+import { GiftNote } from './gift-note';
 
 /** What the server already knows when the page opens: lets the photo show (and morph in from its card) before the details load. */
 export type ProductPreview = { title: string; imagePath: string };
@@ -103,7 +105,7 @@ export function ProductDetailPage({ slug, preview }: { slug: string; preview?: P
     if (!product) return;
     flyToCart(visualRef.current, button);
     addCartItem({ ...displayProductToCartItem(product), quantity, option: gift === 'gift' ? 'Gift preparation requested' : 'Standard order' });
-    setNotice(`${product.name} added to your cart.`);
+    setNotice(`Added to your cart: ${product.name}`);
   }
 
   async function saveProduct() {
@@ -135,7 +137,7 @@ export function ProductDetailPage({ slug, preview }: { slug: string; preview?: P
 
   const header = <>
       <header className={home.header}>
-        <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><Link className={home.utilityLink} href="/help">Help & Support</Link><Link className={home.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
+        <UtilityBar />
         <div className={`${home.shell} ${home.mainHeader}`}>
           <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
           <form className={home.search} onSubmit={runSearch} role="search"><input placeholder="Search products, brands or vendors" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>
@@ -202,19 +204,20 @@ export function ProductDetailPage({ slug, preview }: { slug: string; preview?: P
 
           <fieldset className={styles.options}><legend>How should this be prepared?</legend><button type="button" className={gift === 'standard' ? styles.selectedOption : ''} onClick={() => setGift('standard')}><b>Standard order</b><small>Product only</small></button><button type="button" className={gift === 'gift' ? styles.selectedOption : ''} onClick={() => setGift('gift')}><b>Prepare as a gift</b><small>Packaging confirmed later</small></button></fieldset>
           {gift === 'gift' && <label className={styles.message}>Gift message <textarea value={message} maxLength={180} onChange={(event) => setMessage(event.target.value)} placeholder="Write a short message for the recipient" /><small>{message.length}/180 characters</small></label>}
+          {gift === 'gift' && <GiftNote message={message} />}
           <div className={styles.quantity}><b>Quantity</b><div><button onClick={() => setQuantity(Math.max(1, quantity - 1))} aria-label="Decrease quantity">−</button><span>{quantity}</span><button onClick={() => setQuantity(Math.min(10, quantity + 1))} aria-label="Increase quantity">+</button></div><small>Maximum 10 per order</small></div>
           <div className={styles.processNote}><b>What happens after you request?</b><span>Fendora sends the request to the vendor, records the stock response, and opens checkout only after the complete order total is ready.</span></div>
         </div>
 
         <aside className={styles.sidebar}>
           <section className={styles.vendorCard} id="vendor"><div className={styles.vendorTitle}><span>{product.storeSlug ? product.vendor.trim().charAt(0).toUpperCase() : 'FV'}</span><div><small>APPROVED MARKETPLACE VENDOR</small><h2>{product.storeSlug ? product.vendor : 'Fendora vendor'}</h2></div></div><div className={styles.vendorFacts}><span><b>Marketplace status</b>Approved</span><span><b>Exact stock</b>Confirmed after request</span></div>{product.storeSlug ? <><Link href={storeHref(product.storeSlug)}>Visit {product.vendor}’s store</Link><Link href={`/messages?store=${encodeURIComponent(product.storeSlug)}&product=${encodeURIComponent(product.id ?? slug)}`}>Ask {product.vendor} a question</Link></> : <Link href="/shop">Browse approved listings</Link>}</section>
-          <section className={styles.orderCard}><small>PRODUCT PRICE</small><div className={styles.price}><strong data-price="">₦{(unitPrice * quantity).toLocaleString()}</strong>{oldUnitPrice !== null && <del>₦{(oldUnitPrice * quantity).toLocaleString()}</del>}</div>{flashSale && <p className={styles.flashSale} role="note"><b>{flashSale.title}: {flashSale.percentOff}% off</b> until {new Date(flashSale.endsAt).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Request it before then to keep this price.</p>}<p>Delivery and optional packaging are calculated after recipient details are confirmed.</p><button className={styles.secondaryAction} onClick={(event) => addProductToCart(event.currentTarget)}>Add to cart</button><button className={styles.primaryAction} disabled={requesting} onClick={requestOrder}>{requesting ? 'Sending request…' : 'Request to order'}</button><div className={styles.delivery}><h3>FULFILMENT</h3><p><b>Stock:</b> Confirmed by the vendor after request</p><p><b>Delivery:</b> Priced from the recipient’s location</p><p><b>Returns:</b> Reviewed under Fendora’s return policy</p></div></section>
+          <section className={styles.orderCard}><small>PRODUCT PRICE</small><div className={styles.price}><strong data-price="">₦{(unitPrice * quantity).toLocaleString()}</strong>{oldUnitPrice !== null && <del>₦{(oldUnitPrice * quantity).toLocaleString()}</del>}</div>{flashSale && <p className={styles.flashSale} role="note"><b>{flashSale.title}: {flashSale.percentOff}% off</b> until {new Date(flashSale.endsAt).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Request it before then to keep this price.</p>}<p>Delivery and optional packaging are calculated after recipient details are confirmed.</p><button className={styles.secondaryAction} onClick={(event) => addProductToCart(event.currentTarget)}>Add to cart</button><button className={styles.primaryAction} disabled={requesting} onClick={requestOrder}>{requesting ? 'Sending request…' : 'Request to order'}</button><ul className={styles.trustRow} aria-label="Your order is protected"><li><Icon name="shield-check" size={16} />Verified vendor</li><li><Icon name="check-circle" size={16} />Stock confirmed before you pay</li><li><Icon name="lock" size={16} />Secure checkout, verified by Fendora</li><li><Icon name="truck" size={16} />Delivered in Abuja by Fendora</li></ul><div className={styles.delivery}><h3>FULFILMENT</h3><p><b>Stock:</b> Confirmed by the vendor after request</p><p><b>Delivery:</b> Priced from the recipient’s location</p><p><b>Returns:</b> Reviewed under Fendora’s return policy</p></div></section>
         </aside>
       </section>
 
       <section className={styles.information}><article><h2>Product details</h2><p>{product.description ?? 'This approved listing includes the product and quantity selected above. Final availability, packaging options, delivery fee, and delivery timeline are confirmed before payment.'}</p><dl><div><dt>Seller</dt><dd>{product.vendor}</dd></div><div><dt>Category</dt><dd>{product.category ?? 'Marketplace product'}</dd></div><div><dt>Order type</dt><dd>{gift === 'gift' ? 'Gift preparation requested' : 'Standard product order'}</dd></div></dl></article><article><h2>Availability and fulfilment</h2><p>The vendor must confirm and reserve the exact quantity. Fendora then records your recipient, packaging and delivery details before checkout becomes available.</p></article></section>
       {product.id && <ReviewsSection kind="product" id={product.id} />}
     </main>
-    <footer className={home.footer} id="support"><div className={`${home.shell} ${home.copyright}`}>Fendora is operated by Fendora Innovations Limited · RC 9980315 · Nigeria · © 2026</div></footer>
+    <SiteFooter id="support" />
   </div>;
 }

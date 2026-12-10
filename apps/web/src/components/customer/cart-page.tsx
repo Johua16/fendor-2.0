@@ -10,6 +10,7 @@ import { CategoryNav, ProductArt } from './home-page';
 import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
 import styles from './cart-page.module.css';
+import { SiteFooter, UtilityBar } from './site-chrome';
 
 function formatNaira(kobo: number) {
   return `₦${Math.round(kobo / 100).toLocaleString('en-NG')}`;
@@ -48,7 +49,7 @@ export function CartPage() {
 
   return <div className={home.page}>
     <header className={home.header}>
-      <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><Link className={home.utilityLink} href="/help">Help & Support</Link><Link className={home.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
+      <UtilityBar />
       <div className={`${home.shell} ${home.mainHeader}`}>
         <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
         <form className={home.search} onSubmit={handleSearch} role="search"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search products, brands or vendors" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>
@@ -62,10 +63,11 @@ export function CartPage() {
     <main className={`${home.shell} ${styles.main}`}>
       {!ready ? <section className={styles.empty} aria-live="polite"><h1>Loading your cart…</h1></section> : items.length === 0 ? <section className={styles.empty}>
         <span aria-hidden="true"><Icon name="shopping-cart" size={32}/></span>
-        <p className={home.kicker}>YOUR CART IS READY FOR A FRESH START</p>
-        <h1>Your cart is empty</h1>
-        <p>Explore approved listings and save the products you would like Fendora to confirm.</p>
-        <Link href="/shop" className={styles.primary}>Browse the marketplace</Link>
+        <p className={home.kicker}>NOTHING HERE YET</p>
+        <h1>Your cart is waiting for something special</h1>
+        <p>Find a gift from a vendor Fendora has checked. We confirm the exact item with the vendor before you pay.</p>
+        <Link href="/shop" className={styles.primary}>Find a gift</Link>
+        <Link href="/stores" className={styles.emptySecondary}>Shop by vendor</Link>
       </section> : <>
         <div className={styles.pageHead}>
           <div><p className={home.kicker}>REVIEW BEFORE REQUESTING</p><div className={styles.titleLine}><h1>My Cart</h1><span>{itemCount} {itemCount === 1 ? 'item' : 'items'}</span></div><p>Check quantities and product choices before Fendora sends availability requests to the vendors.</p></div>
@@ -101,6 +103,6 @@ export function CartPage() {
       </>}
     </main>
 
-    <footer className={home.footer} id="support"><div className={`${home.shell} ${home.copyright}`}>Fendora is operated by Fendora Innovations Limited · RC 9980315 · Nigeria · © 2026</div></footer>
+    <SiteFooter id="support" />
   </div>;
 }
