@@ -1,0 +1,60 @@
+/*
+ * Shared motion for the shopper pages (Phase 1 of the motion plan).
+ * Rules: only transform/opacity (or translate/scale) move, nothing changes layout,
+ * everything is skipped when the device asks for reduced motion, and browsers
+ * without these features simply show the page as before.
+ */
+:root {
+  --motion-fast: 160ms;
+  --motion-base: 260ms;
+  --motion-slow: 420ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+/* Product photo morph between a card and its product page (React <ViewTransition share="morph">). */
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 200ms; }
+::view-transition-group(.morph) { animation-duration: var(--motion-slow); animation-timing-function: var(--ease-out); }
+::view-transition-image-pair(.morph) { isolation: isolate; }
+::view-transition-old(.morph), ::view-transition-new(.morph) { width: 100%; height: 100%; object-fit: cover; overflow: clip; }
+
+/* Cards rise in as they scroll into view. Uses translate/scale (not transform) so hover lifts still work. */
+@keyframes fx-reveal {
+  from { opacity: 0; translate: 0 22px; scale: .97; }
+  to { opacity: 1; translate: none; scale: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    [data-reveal] {
+      animation: fx-reveal linear both;
+      animation-duration: 1ms; /* Firefox needs a non-zero duration on scroll timelines */
+      animation-timeline: view();
+      animation-range: entry 0% entry 65%;
+    }
+  }
+}
+
+/* Warm shimmer for loading placeholders: a light band sweeps across the palette background. */
+@keyframes fx-shimmer { from { translate: -100% 0; } to { translate: 100% 0; } }
+[data-shimmer] { position: relative; overflow: hidden; background: var(--c-f1dfd8); }
+[data-shimmer]::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--fx-shimmer-band, var(--c-fff8f6)) 50%, transparent 80%);
+  opacity: var(--fx-shimmer-strength, .55); translate: -100% 0;
+  animation: fx-shimmer 1.3s var(--ease-out) infinite;
+}
+
+/* In dark mode the band is the (light) text colour at low strength, so it still reads as a highlight. */
+:root[data-theme="dark"] { --fx-shimmer-band: var(--c-19120f); --fx-shimmer-strength: .07; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --fx-shimmer-band: var(--c-19120f); --fx-shimmer-strength: .07; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*), ::view-transition-new(*), ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+  [data-shimmer]::after { animation: none; display: none; }
+}

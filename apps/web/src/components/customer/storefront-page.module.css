@@ -7,3 +7,6 @@
 .activeChips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}.activeChips button{border:0;border-radius:999px;background:var(--c-fdeae3);color:var(--c-2f2623);padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer}.activeChips .clearAll{background:transparent;text-decoration:underline;color:var(--c-a63b0c)}.srOnly{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .more{display:flex;justify-content:center;margin-top:26px}.more button{border:1px solid var(--c-19120f);background:var(--c-ffffff);color:var(--c-19120f);border-radius:10px;padding:11px 22px;font-weight:700;cursor:pointer}.more button:disabled{opacity:.6;cursor:default}
 @media(max-width:720px){.refine{padding:12px;gap:10px}.priceForm{width:100%}.priceForm input{flex:1;width:auto;min-width:0}.presets{width:100%}}
+/* Loading placeholders shaped like product cards (shimmer comes from styles/motion.css). */
+.skeletonCard div{height:144px;border-radius:9px}.skeletonCard i{display:block;height:12px;border-radius:6px;margin-top:12px}.skeletonCard i+i{width:58%}.skeletonCard b{display:block;height:34px;border-radius:99px;margin-top:16px}
+@media(max-width:720px){.grid .skeletonCard>div:first-child{height:130px}}

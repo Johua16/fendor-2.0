@@ -6,8 +6,8 @@ import { useEffect, useRef } from 'react';
 // cheap fingerprint of what this user can see (orders, notifications, reviews...).
 // When it changes, every subscribed page refetches its data in place — no reload.
 
-const POLL_MS = 5000;
-const HIDDEN_POLL_MS = 30000;
+const POLL_MS = 10000; // Every check costs Worker CPU (Workers Free: ~10 ms per request).
+const HIDDEN_POLL_MS = 60000;
 type Listener = () => void;
 
 const listeners = new Set<Listener>();

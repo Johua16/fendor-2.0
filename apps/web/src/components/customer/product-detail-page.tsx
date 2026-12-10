@@ -2,20 +2,27 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, startTransition, useEffect, useRef, useState, ViewTransition } from 'react';
 import { createOrderRequest, getProduct, MarketplaceApiError, saveOrderPersonalisation } from '../../lib/client/marketplace';
 import { addCartItem, cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
+import { flyToCart } from '../../lib/client/motion';
 import { useWishlist } from '../../lib/client/use-wishlist';
-import { CategoryNav, DisplayProduct, displayProductToCartItem, ProductArt } from './home-page';
+import { CategoryNav, DisplayProduct, displayProductToCartItem, ProductArt, productMorphName } from './home-page';
 import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
 import styles from './product-detail-page.module.css';
 import { storeHref } from '../../lib/store-slug';
 import { RatingLine, ReviewsSection } from './reviews';
 
-export function ProductDetailPage({ slug }: { slug: string }) {
+/** What the server already knows when the page opens: lets the photo show (and morph in from its card) before the details load. */
+export type ProductPreview = { title: string; imagePath: string };
+
+export function ProductDetailPage({ slug, preview }: { slug: string; preview?: ProductPreview }) {
   const [product, setProduct] = useState<DisplayProduct | null>(null);
+  const [burst, setBurst] = useState(0);
+  const visualRef = useRef<HTMLDivElement>(null);
+  const morphName = productMorphName(slug.toLowerCase());
   const [productError, setProductError] = useState('');
   const [flashSale, setFlashSale] = useState<{ title: string; percentOff: number; endsAt: string } | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -40,9 +47,12 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     setProductError('');
     getProduct(slug, controller.signal).then(({ product: result }) => {
       const visual = result.category === 'fashion' ? { art: 'fashion', tint: '#d8ded8' } : result.category === 'home' ? { art: 'tea', tint: '#ead9cc' } : { art: 'bag', tint: '#ead8c6' };
-      setSoldOut(result.availability === 'out_of_stock');
-      setFlashSale(result.flashSale ?? null);
-      setProduct({ id: result.id, variantId: result.variantId, name: result.title, description: result.description, category: result.category, vendor: result.vendor?.name ?? 'Approved Fendora vendor', storeSlug: result.vendor?.storeSlug, price: `₦${Math.round(result.priceKobo / 100).toLocaleString('en-NG')}`, old: result.compareAtKobo && result.compareAtKobo > result.priceKobo ? `₦${Math.round(result.compareAtKobo / 100).toLocaleString('en-NG')}` : undefined, imagePath: result.imagePath, ...visual });
+      // A transition lets a photo morph that is still playing finish before the details swap in.
+      startTransition(() => {
+        setSoldOut(result.availability === 'out_of_stock');
+        setFlashSale(result.flashSale ?? null);
+        setProduct({ id: result.id, variantId: result.variantId, name: result.title, description: result.description, category: result.category, vendor: result.vendor?.name ?? 'Approved Fendora vendor', storeSlug: result.vendor?.storeSlug, price: `₦${Math.round(result.priceKobo / 100).toLocaleString('en-NG')}`, old: result.compareAtKobo && result.compareAtKobo > result.priceKobo ? `₦${Math.round(result.compareAtKobo / 100).toLocaleString('en-NG')}` : undefined, imagePath: result.imagePath, ...visual });
+      });
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setProductError(error instanceof Error ? error.message : 'Fendora could not load this product.');
     });
@@ -80,8 +90,9 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     }
   }
 
-  function addProductToCart() {
+  function addProductToCart(button?: Element) {
     if (!product) return;
+    flyToCart(visualRef.current, button);
     addCartItem({ ...displayProductToCartItem(product), quantity, option: gift === 'gift' ? 'Gift preparation requested' : 'Standard order' });
     setNotice(`${product.name} added to your cart.`);
   }
@@ -91,6 +102,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     const item = { ...displayProductToCartItem(product), productId: product.id, variantId: product.variantId };
     try {
       const nowSaved = await wishlist.toggle(item);
+      if (nowSaved) setBurst((count) => count + 1);
       setNotice(nowSaved ? `${product.name} added to your wishlist.` : `${product.name} removed from your wishlist.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Fendora could not update your wishlist.');
@@ -112,18 +124,37 @@ export function ProductDetailPage({ slug }: { slug: string }) {
     }
   }
 
+  const header = <>
+      <header className={home.header}>
+        <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><Link className={home.utilityLink} href="/help">Help & Support</Link><Link className={home.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
+        <div className={`${home.shell} ${home.mainHeader}`}>
+          <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
+          <form className={home.search} onSubmit={runSearch} role="search"><input placeholder="Search products, brands or vendors" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>
+          <nav className={home.actions} aria-label="Account actions"><Link href="/account"><Icon name="user" size={21}/><span>Account</span></Link><Link href="/help"><Icon name="circle-help" size={21}/><span>Help</span></Link><Link href="/cart" className={home.cart} data-cart-target=""><Icon name="shopping-cart" size={23}/><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</Link></nav>
+        </div>
+        <CategoryNav />
+      </header>
+    </>;
+
+  // While the details load, show the photo the server already knows in its final place, so a tap
+  // on a product card morphs straight into it (and the largest image paints sooner).
+  if (!product && !productError && preview) return <div className={home.page}>
+    {header}
+    <main className={home.shell} aria-busy="true">
+      <nav className={styles.breadcrumb} aria-label="Breadcrumb"><Link href="/">Home</Link><span>›</span><Link href="/shop">Marketplace</Link><span>›</span><b>{preview.title}</b></nav>
+      <section className={styles.showcase}>
+        <div className={styles.gallery}><div className={styles.mainVisual}>
+          <ViewTransition name={morphName} share="morph" default="none"><div className={styles.frame}><Image className={styles.liveProductImage} src={preview.imagePath} fill priority sizes="(max-width: 720px) 100vw, 40vw" alt={preview.title} /></div></ViewTransition>
+        </div></div>
+        <div className={styles.details}><h1>{preview.title}</h1><p className={styles.previewNote} aria-live="polite">Loading price and availability…</p><i className={styles.previewLine} data-shimmer="" /><i className={styles.previewLine} data-shimmer="" /></div>
+      </section>
+    </main>
+  </div>;
+
   if (!product) return <div className={home.page}><main className={`${home.shell} ${styles.remoteState}`} aria-live="polite"><span>{productError ? <Icon name="alert-triangle" size={30}/> : null}</span><h1>{productError ? 'Product unavailable' : 'Loading product details'}</h1>{productError && <><p>{productError}</p><Link href="/shop">Return to the marketplace</Link></>}</main></div>;
 
   return <div className={home.page}>
-    <header className={home.header}>
-      <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><Link className={home.utilityLink} href="/help">Help & Support</Link><Link className={home.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
-      <div className={`${home.shell} ${home.mainHeader}`}>
-        <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
-        <form className={home.search} onSubmit={runSearch} role="search"><input placeholder="Search products, brands or vendors" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>
-        <nav className={home.actions} aria-label="Account actions"><Link href="/account"><Icon name="user" size={21}/><span>Account</span></Link><Link href="/help"><Icon name="circle-help" size={21}/><span>Help</span></Link><Link href="/cart" className={home.cart}><Icon name="shopping-cart" size={23}/><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</Link></nav>
-      </div>
-      <CategoryNav />
-    </header>
+    {header}
 
     {notice && <button className={home.toast} onClick={() => setNotice('')} aria-live="polite">{notice}<span>×</span></button>}
 
@@ -134,9 +165,9 @@ export function ProductDetailPage({ slug }: { slug: string }) {
         <div className={styles.gallery}>
           <div className={styles.mainVisual}>
             {/* The frame owns the height: a "fill" image is absolutely positioned and can't size its box (desktop gallery collapsed to a strip). */}
-            <div className={styles.frame}>{product.imagePath ? <Image className={styles.liveProductImage} src={product.imagePath} fill sizes="(max-width: 720px) 100vw, 40vw" alt={product.name} /> : <ProductArt type={product.art} tint={[product.tint, '#f2dfd6', '#dedfe4'][gallery]} />}</div>
+            <ViewTransition name={morphName} share="morph" default="none"><div className={styles.frame} ref={visualRef}>{product.imagePath ? <Image className={styles.liveProductImage} src={product.imagePath} fill priority={Boolean(preview)} sizes="(max-width: 720px) 100vw, 40vw" alt={product.name} /> : <ProductArt type={product.art} tint={[product.tint, '#f2dfd6', '#dedfe4'][gallery]} />}</div></ViewTransition>
             <div className={styles.badges}><span>APPROVED LISTING</span><small>Stock confirmation required</small></div>
-            <button className={`${styles.save} ${saved ? styles.saved : ''}`} onClick={saveProduct} aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'} aria-pressed={saved}><Icon name="heart" size={20} fill={saved?'currentColor':'none'}/></button>
+            <button className={`${styles.save} ${saved ? styles.saved : ''}`} onClick={saveProduct} aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'} aria-pressed={saved}>{burst > 0 && <span key={`burst-${burst}`} className={styles.burst} aria-hidden="true" />}<Icon key={`heart-${burst}`} name="heart" size={20} fill={saved?'currentColor':'none'}/></button>
           </div>
           {!product.imagePath && <div className={styles.thumbnails}>{[product.tint, '#f2dfd6', '#dedfe4'].map((tint, index) => <button key={tint} className={gallery === index ? styles.activeThumb : ''} onClick={() => setGallery(index)} aria-label={`View product image ${index + 1}`}><ProductArt type={product.art} tint={tint} /></button>)}</div>}
           <div className={styles.microProof}><span>✓ Public catalogue approved</span><span>Communication stays on Fendora</span></div>
@@ -158,7 +189,7 @@ export function ProductDetailPage({ slug }: { slug: string }) {
 
         <aside className={styles.sidebar}>
           <section className={styles.vendorCard} id="vendor"><div className={styles.vendorTitle}><span>{product.storeSlug ? product.vendor.trim().charAt(0).toUpperCase() : 'FV'}</span><div><small>APPROVED MARKETPLACE VENDOR</small><h2>{product.storeSlug ? product.vendor : 'Fendora vendor'}</h2></div></div><div className={styles.vendorFacts}><span><b>Marketplace status</b>Approved</span><span><b>Exact stock</b>Confirmed after request</span></div>{product.storeSlug ? <><Link href={storeHref(product.storeSlug)}>Visit {product.vendor}’s store</Link><Link href={`/messages?store=${encodeURIComponent(product.storeSlug)}&product=${encodeURIComponent(product.id ?? slug)}`}>Ask {product.vendor} a question</Link></> : <Link href="/shop">Browse approved listings</Link>}</section>
-          <section className={styles.orderCard}><small>PRODUCT PRICE</small><div className={styles.price}><strong>₦{(unitPrice * quantity).toLocaleString()}</strong>{oldUnitPrice !== null && <del>₦{(oldUnitPrice * quantity).toLocaleString()}</del>}</div>{flashSale && <p className={styles.flashSale} role="note"><b>{flashSale.title}: {flashSale.percentOff}% off</b> until {new Date(flashSale.endsAt).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Request it before then to keep this price.</p>}<p>Delivery and optional packaging are calculated after recipient details are confirmed.</p><button className={styles.secondaryAction} onClick={addProductToCart}>Add to cart</button><button className={styles.primaryAction} disabled={requesting} onClick={requestOrder}>{requesting ? 'Sending request…' : 'Request to order'}</button><div className={styles.delivery}><h3>FULFILMENT</h3><p><b>Stock:</b> Confirmed by the vendor after request</p><p><b>Delivery:</b> Priced from the recipient’s location</p><p><b>Returns:</b> Reviewed under Fendora’s return policy</p></div></section>
+          <section className={styles.orderCard}><small>PRODUCT PRICE</small><div className={styles.price}><strong>₦{(unitPrice * quantity).toLocaleString()}</strong>{oldUnitPrice !== null && <del>₦{(oldUnitPrice * quantity).toLocaleString()}</del>}</div>{flashSale && <p className={styles.flashSale} role="note"><b>{flashSale.title}: {flashSale.percentOff}% off</b> until {new Date(flashSale.endsAt).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. Request it before then to keep this price.</p>}<p>Delivery and optional packaging are calculated after recipient details are confirmed.</p><button className={styles.secondaryAction} onClick={(event) => addProductToCart(event.currentTarget)}>Add to cart</button><button className={styles.primaryAction} disabled={requesting} onClick={requestOrder}>{requesting ? 'Sending request…' : 'Request to order'}</button><div className={styles.delivery}><h3>FULFILMENT</h3><p><b>Stock:</b> Confirmed by the vendor after request</p><p><b>Delivery:</b> Priced from the recipient’s location</p><p><b>Returns:</b> Reviewed under Fendora’s return policy</p></div></section>
         </aside>
       </section>
 

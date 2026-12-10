@@ -1,5 +1,6 @@
 @import '../styles/palette.css';
 @import '../styles/tokens.css';
+@import '../styles/motion.css';
 
 *, *::before, *::after { box-sizing: border-box; }
 html { max-width: 100%; scroll-behavior: smooth; overflow-x: clip; }
