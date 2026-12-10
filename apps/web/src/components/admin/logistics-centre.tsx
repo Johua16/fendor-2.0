@@ -1,12 +1,12 @@
 'use client';
 import Link from 'next/link';
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { adminLogistics, logisticsEnabled, type AdminShipment, type ProviderSummary, type ProviderView, type RateCardView, type ShipmentDetail, type ShipmentRecipient, type Term } from '../../lib/client/logistics';
+import { adminLogistics, logisticsEnabled, type AdminShipment, type ProviderSummary, type ProviderView, type RateCardView, type ShipmentDetail, type ShipmentRecipient, type Term, type ShipmentFinance, type InvoiceView, type InvoiceSummary, type MarginReport } from '../../lib/client/logistics';
 import { uploadAdminProof } from '../../lib/client/admin';
 import { allowedNext, SHIPMENT_STATE_LABELS, type ShipmentState } from '../../lib/logistics/states';
 import styles from './logistics-centre.module.css';
 
-type Tab = 'shipments' | 'pricing' | 'performance';
+type Tab = 'shipments' | 'pricing' | 'invoices' | 'performance';
 const BUCKETS: [string, string][] = [['active', 'Active'], ['pending_quotes', 'Pending quotes'], ['awaiting_pickup', 'Awaiting pickup'], ['in_delivery', 'In delivery'], ['exceptions', 'Exceptions'], ['high_value', 'High value'], ['verified', 'Verified'], ['all', 'All']];
 const naira = (kobo: number | null | undefined) => kobo === null || kobo === undefined ? '—' : `₦${(kobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const toKobo = (value: FormDataEntryValue | null) => Math.round(Number(value ?? 0) * 100);
@@ -29,10 +29,11 @@ export function LogisticsCentre() {
     {enabled === null && <p>Loading…</p>}
     {enabled === false && <div className={styles.callout}><b>Logistics is switched off</b><p>Set <code>LOGISTICS_ENABLED=true</code> on the Worker after migrations 022 and 023 are applied. Checkout and orders are not affected either way.</p></div>}
     {enabled && <>
-      <nav className={styles.tabs} aria-label="Logistics sections">{(['shipments', 'pricing', 'performance'] as Tab[]).map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t === 'shipments' ? 'Shipments' : t === 'pricing' ? 'Providers & pricing' : 'Performance & margin'}</button>)}</nav>
+      <nav className={styles.tabs} aria-label="Logistics sections">{(['shipments', 'pricing', 'invoices', 'performance'] as Tab[]).map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t === 'shipments' ? 'Shipments' : t === 'pricing' ? 'Providers & pricing' : t === 'invoices' ? 'Invoices' : 'Performance & margin'}</button>)}</nav>
       {error && <div className={styles.error} role="alert">{error}</div>}
       {tab === 'shipments' && <Shipments providers={providers} />}
       {tab === 'pricing' && <Pricing providers={providers} reload={loadProviders} />}
+      {tab === 'invoices' && <Invoices providers={providers} />}
       {tab === 'performance' && <Performance providers={providers} />}
     </>}
   </main>;
@@ -150,6 +151,7 @@ function ShipmentPanel({ id, providers, onChange, onClose }: { id: string; provi
       </Action>}
       <MoveShipment state={s.state} busy={busy} codeVerified={d.deliveryCode.verified} photoConsent={d.recipient.photoConsent} onMove={(body, done) => act('transition', body, done)} />
     </div>
+    <Finance shipmentId={id} onChange={load} />
     <h3>Vendor preparation {d.preparationComplete ? '· complete' : '· incomplete'}</h3>
     <ol className={styles.prep}>{d.preparation.map(t => <li key={t.code} data-done={t.done}><b>{t.done ? '✓' : '○'} {t.label}</b>{t.entry && <span>{describeEntry(t.entry.data)} · {when(t.entry.createdAt)}</span>}{t.entry?.uploadIds.map(u => <a key={u} href={`/api/media/${u}`} target="_blank" rel="noopener">photo</a>)}</li>)}</ol>
     <h3>Quotes</h3>
@@ -317,6 +319,153 @@ function Performance({ providers }: { providers: ProviderView[] }) {
     <div className={styles.table} role="table" aria-label="Provider performance"><div className={styles.rowHead} role="row"><b>Provider</b><b>Shipments</b><b>Verified</b><b>Failed / incidents</b><b>Avg transit</b><b>Margin</b></div>
       {rows.map(r => <div key={r.providerId} role="row" className={styles.row}><b>{providers.find(p => p.id === r.providerId)?.name ?? r.providerId}</b><span>{r.total} ({r.active} active)</span><span>{r.verified}{r.total ? ` · ${Math.round(r.verified / r.total * 100)}%` : ''}</span><span>{r.failed} / {r.incidents}</span><span>{r.averageTransitMinutes === null ? '—' : `${r.averageTransitMinutes} min`}</span><span>{naira(r.deliveryRevenueKobo)} − {naira(r.providerCostKobo)} = <b>{naira(r.deliveryMarginKobo)}</b></span></div>)}
       {!rows.length && <p className={styles.empty}>No shipments yet.</p>}</div>
-    <p className={styles.hint}>Margin counts verified deliveries only: the delivery price the customer accepted minus the provider cost on the accepted quote. Extra charges, invoices and claims arrive with the reconciliation work (PR 5).</p>
+    <p className={styles.hint}>Margin counts verified deliveries only: the delivery price the customer accepted minus the provider cost on the accepted quote.</p>
+    <MarginReportView providers={providers} />
   </>;
+}
+
+// ---------------- money: charges, incidents, invoices, margin ----------------
+const PAYER_TEXT: Record<string, string> = { fendora: 'Fendora absorbs it', customer: 'Customer pays', vendor: 'Vendor pays', provider: 'Provider absorbs it' };
+const LEDGER_TEXT: Record<string, string> = { customer_refund: 'Customer refund', provider_claim: 'Provider claim', vendor_recovery: 'Vendor recovery' };
+async function uploadAll(f: FormData) {
+  const files = (f.getAll('evidence') as File[]).filter(x => x.size > 0);
+  return files.length ? Promise.all(files.map(async x => (await uploadAdminProof(x)).id as string)) : undefined;
+}
+/** Extra charges and incidents for one shipment. Records only: no money moves from here. */
+function Finance({ shipmentId, onChange }: { shipmentId: string; onChange: () => Promise<void> }) {
+  const [data, setData] = useState<ShipmentFinance | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [kind, setKind] = useState('waiting');
+  const load = useCallback(async () => { try { setData(await adminLogistics<ShipmentFinance>(`shipments/${shipmentId}/finance`)); } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not load charges.'); } }, [shipmentId]);
+  useEffect(() => { void load(); }, [load]);
+  async function run(path: string, body: Record<string, unknown>, done: string) {
+    setBusy(true); setMsg('');
+    try { await adminLogistics(path, body); setMsg(done); await load(); await onChange(); } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
+  }
+  if (!data) return null;
+  return <div className={styles.finance}>
+    <h3>Extra charges</h3>
+    {msg && <div className={styles.notice} role="status">{msg}</div>}
+    <div className={styles.mini}>{data.charges.map(c => <div key={c.id} className={styles.money} data-status={c.status}>
+      <p><b>{c.kind.replaceAll('_', ' ')} · {naira(c.amountKobo)}</b> <em>{c.status}</em>{c.payer ? ` · ${PAYER_TEXT[c.payer]}` : ''}{c.providerReference ? ` · ref ${c.providerReference}` : ''}</p>
+      <small>{c.reason}{typeof c.basis.minutesWaited === 'number' ? ` · waited ${c.basis.minutesWaited} min, ${c.basis.billableMinutes} billable` : ''}{(c.basis.unconfirmedTerms as string[] | undefined)?.length ? ' · uses unconfirmed terms' : ''}{c.decisionNote ? ` · ${c.decisionNote}` : ''}</small>
+      {c.evidenceUploadIds.map(u => <a key={u} href={`/api/media/${u}`} target="_blank" rel="noopener">evidence</a>)}
+      {c.status === 'proposed' && <form className={styles.inline} onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); const decision = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value'); void run(`charges/${c.id}/decision`, decision === 'reject' ? { decision, note: f.get('note') } : { decision: 'approve', payer: f.get('payer'), note: f.get('note') }, decision === 'reject' ? 'Charge rejected.' : 'Charge approved.'); }}>
+        <label>Who pays<select name="payer" defaultValue=""><option value="" disabled>Choose…</option>{Object.entries(PAYER_TEXT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label>Note<input name="note" required minLength={5} placeholder="Checked the rider's photo" /></label>
+        <button className={styles.primary} value="approve" disabled={busy}>Approve</button><button className={styles.secondary} value="reject" disabled={busy}>Reject</button>
+      </form>}
+    </div>)}{!data.charges.length && <p>No extra charges.</p>}</div>
+    <p className={styles.hint}>Who pays extra charges is not decided yet as a policy, so each charge is approved with an explicit payer.</p>
+    <div className={styles.actions}>
+      <Action title="Record an extra charge" busy={busy} onSubmit={async f => {
+        const evidenceUploadIds = await uploadAll(f);
+        await run(`shipments/${shipmentId}/charges`, clean({ kind, reason: f.get('reason'), minutesWaited: kind === 'waiting' ? Number(f.get('minutes')) : undefined, arrivedAt: f.get('arrived') ? new Date(String(f.get('arrived'))).toISOString() : undefined,
+          amountKobo: ['return', 'redelivery', 'additional_stop', 'other'].includes(kind) ? toKobo(f.get('amount')) : undefined, providerReference: f.get('ref') || undefined, evidenceUploadIds }), 'Charge recorded as proposed.');
+      }}>
+        <label>Kind<select value={kind} onChange={e => setKind(e.target.value)}><option value="waiting">Waiting time</option><option value="cancellation">Cancellation after dispatch</option><option value="return">Return</option><option value="redelivery">Redelivery</option><option value="additional_stop">Additional stop</option><option value="other">Other</option></select></label>
+        {kind === 'waiting' && <div className={styles.two}><label>Minutes waited<input name="minutes" type="number" min="0" max="1440" required /></label><label>Rider arrived at<input name="arrived" type="datetime-local" /></label></div>}
+        {['return', 'redelivery', 'additional_stop', 'other'].includes(kind) && <label>Amount (₦)<input name="amount" type="number" min="0.01" step="0.01" required /></label>}
+        <label>Provider reference{kind === 'waiting' ? ' (or the arrival time)' : kind === 'cancellation' ? ' (optional)' : ''}<input name="ref" required={['return', 'redelivery', 'additional_stop', 'other'].includes(kind)} minLength={3} /></label>
+        <label>Reason<input name="reason" required minLength={5} /></label>
+        <label>Evidence photos<input name="evidence" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
+      </Action>
+      <Action title="Open an incident" busy={busy} onSubmit={async f => { const evidenceUploadIds = await uploadAll(f); await run(`shipments/${shipmentId}/incidents`, clean({ kind: f.get('kind'), description: f.get('description'), evidenceUploadIds }), 'Incident opened.'); }}>
+        <label>Kind<select name="kind">{['damage', 'loss', 'delay', 'wrong_item', 'theft', 'rider_conduct', 'other'].map(k => <option key={k} value={k}>{k.replaceAll('_', ' ')}</option>)}</select></label>
+        <label>What happened<textarea name="description" required minLength={10} /></label>
+        <label>Evidence photos<input name="evidence" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
+      </Action>
+    </div>
+    {data.incidents.length > 0 && <h3>Incidents</h3>}
+    {data.incidents.map(i => <div key={i.id} className={styles.incident}>
+      <p><b>{i.kind.replaceAll('_', ' ')}</b> <em data-state={i.status === 'open' ? 'incident_under_investigation' : 'delivery_verified'}>{i.status}</em> · provider liable up to {naira(i.claimCeilingKobo)} · {when(i.createdAt)}</p>
+      <p>{i.description}</p>
+      <div className={styles.ledgers}>{(['customer_refund', 'provider_claim', 'vendor_recovery'] as const).map(l => { const t = i.totals; const [exp, done] = l === 'customer_refund' ? [t.refundExpectedKobo, t.refundPaidKobo] : l === 'provider_claim' ? [t.claimExpectedKobo, t.claimReceivedKobo] : [t.recoveryExpectedKobo, t.recoveryReceivedKobo];
+        return <div key={l}><small>{LEDGER_TEXT[l]}</small><b>{naira(done)}</b><span>of {naira(exp)} expected</span></div>; })}</div>
+      <ol className={styles.timeline}>{i.entries.map(e => <li key={e.id}><b>{LEDGER_TEXT[e.ledger]} · {e.entry.replaceAll('_', ' ')} · {naira(e.amountKobo)}</b> <span>{e.reference ? `ref ${e.reference} · ` : ''}{when(e.createdAt)}</span><p>{e.note}</p></li>)}</ol>
+      {i.resolution && <p className={styles.hint}>Resolution: {i.resolution}</p>}
+      {i.status !== 'closed' && <div className={styles.actions}>
+        <Action title="Add a ledger entry" busy={busy} onSubmit={f => run(`incidents/${i.id}/entries`, clean({ ledger: f.get('ledger'), entry: f.get('entry'), amountKobo: toKobo(f.get('amount')), reference: f.get('ref') || undefined, note: f.get('note'), aboveCeilingReason: f.get('above') || undefined }), 'Entry recorded.')}>
+          <div className={styles.two}><label>Ledger<select name="ledger">{Object.entries(LEDGER_TEXT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label><label>Entry<select name="entry"><option value="expected">Expected</option><option value="paid">Paid (refund to customer)</option><option value="received">Received (claim or recovery)</option><option value="written_off">Written off</option></select></label></div>
+          <div className={styles.two}><label>Amount (₦)<input name="amount" type="number" min="0.01" step="0.01" required /></label><label>Bank or provider reference<input name="ref" minLength={3} /></label></div>
+          <label>Note<input name="note" required minLength={5} /></label>
+          <label>Reason if above the provider’s liability (optional)<input name="above" minLength={10} /></label>
+          <p className={styles.hint}>A customer refund here is a record. Pay it through the order’s refund screen, which needs founder approval.</p>
+        </Action>
+        <Action title="Resolve or close" busy={busy} onSubmit={f => run(`incidents/${i.id}/resolve`, { version: i.version, status: f.get('status'), resolution: f.get('resolution') }, 'Incident updated.')}>
+          <label>Status<select name="status"><option value="resolved">Resolved (money may still be outstanding)</option><option value="closed">Closed (everything settled or written off)</option></select></label>
+          <label>Resolution<textarea name="resolution" required minLength={10} /></label>
+        </Action>
+      </div>}
+    </div>)}
+  </div>;
+}
+
+/** Provider invoices: record, reconcile against agreed costs and approved charges, mark paid. */
+function Invoices({ providers }: { providers: ProviderView[] }) {
+  const [list, setList] = useState<InvoiceSummary[] | null>(null), [open, setOpen] = useState<string | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  const load = useCallback(async () => { try { setList((await adminLogistics<{ invoices: InvoiceSummary[] }>('invoices')).invoices); } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not load invoices.'); } }, []);
+  useEffect(() => { void load(); }, [load]);
+  async function record(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); const form = e.currentTarget, f = new FormData(form); setBusy(true); setMsg('');
+    try {
+      const lines = String(f.get('lines') ?? '').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const [ref, amount, ...rest] = l.split(',').map(x => x.trim()); return { bookingReference: ref, amountKobo: toKobo(amount), description: rest.join(', ') || ref }; });
+      const r = await adminLogistics<InvoiceView>(`providers/${f.get('provider')}/invoices`, { invoiceNumber: f.get('number'), periodStart: f.get('start'), periodEnd: f.get('end'), totalKobo: toKobo(f.get('total')), receivedOn: f.get('received'), lines });
+      setMsg(`Invoice recorded. ${r.reconciliation.clean ? 'It reconciles cleanly.' : `${r.reconciliation.issues.length} issue(s) to review.`}`); form.reset(); await load(); setOpen(r.invoice.id);
+    } catch (err) { setMsg(err instanceof Error ? err.message : 'Could not record the invoice.'); } finally { setBusy(false); }
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  return <>
+    {msg && <div className={styles.notice} role="status">{msg}</div>}
+    <details className={styles.action}><summary>Record a provider invoice</summary><form onSubmit={record}>
+      <div className={styles.two}><label>Provider<select name="provider">{providers.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label><label>Invoice number<input name="number" required /></label></div>
+      <div className={styles.two}><label>Period start<input name="start" type="date" required /></label><label>Period end<input name="end" type="date" required /></label></div>
+      <div className={styles.two}><label>Invoice total (₦)<input name="total" type="number" min="0" step="0.01" required /></label><label>Received on<input name="received" type="date" defaultValue={today} required /></label></div>
+      <label>Lines, one per line: booking reference, amount in ₦, description<textarea name="lines" rows={5} placeholder={'JAM-BK-2041, 4000, Delivery Kubwa → Wuse 2\nJAM-BK-2042, 500, Waiting 20 min'} /></label>
+      <p className={styles.hint}>The due date follows the provider’s payment terms. Lines are matched to shipments by booking reference.</p>
+      <button className={styles.primary} disabled={busy}>{busy ? 'Saving…' : 'Record invoice'}</button></form></details>
+    <div className={styles.table} role="table" aria-label="Provider invoices"><div className={styles.rowHead} role="row"><b>Invoice</b><b>Provider</b><b>Total</b><b>Lines</b><b>Due</b><b>Status</b></div>
+      {list?.map(i => <div key={i.id} role="row" className={styles.row} data-selected={open === i.id} onClick={() => setOpen(i.id)}><b>{i.invoiceNumber}</b><span>{providers.find(p => p.id === i.providerId)?.name ?? i.providerId}</span><span>{naira(i.totalKobo)}</span><span>{i.lines}</span><span data-alert={i.overdue}>{String(i.dueOn).slice(0, 10)}{i.overdue ? ' · overdue' : ''}</span><span><em data-state={i.status === 'paid' ? 'delivery_verified' : i.status === 'disputed' ? 'incident_under_investigation' : 'ready_for_payment'}>{i.status}</em></span></div>)}
+      {list && !list.length && <p className={styles.empty}>No invoices recorded yet.</p>}</div>
+    {open && <InvoicePanel id={open} onChange={load} />}
+  </>;
+}
+function InvoicePanel({ id, onChange }: { id: string; onChange: () => Promise<void> }) {
+  const [v, setV] = useState<InvoiceView | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  const load = useCallback(async () => { try { setV(await adminLogistics<InvoiceView>(`invoices/${id}`)); } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not load.'); } }, [id]);
+  useEffect(() => { void load(); }, [load]);
+  async function status(body: Record<string, unknown>, done: string) {
+    if (!v) return; setBusy(true); setMsg('');
+    try { setV(await adminLogistics<InvoiceView>(`invoices/${id}/status`, { version: v.invoice.version, ...body })); setMsg(done); await onChange(); } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
+  }
+  if (!v) return <section className={styles.panel}><p>Loading invoice…</p>{msg && <div className={styles.error}>{msg}</div>}</section>;
+  const i = v.invoice, r = v.reconciliation;
+  return <section className={styles.panel}>
+    <div className={styles.panelHead}><div><small>{i.providerId} · received {String(i.receivedOn).slice(0, 10)} · due {String(i.dueOn).slice(0, 10)}</small><h2>{i.invoiceNumber} <em data-state={i.status === 'paid' ? 'delivery_verified' : 'ready_for_payment'}>{i.status}</em></h2></div></div>
+    {msg && <div className={styles.notice} role="status">{msg}</div>}
+    <dl className={styles.facts}><dt>Invoice total</dt><dd>{naira(i.totalKobo)}</dd><dt>Lines add up to</dt><dd>{naira(r.linesTotalKobo)}</dd><dt>Agreed for matched shipments</dt><dd>{naira(r.expectedKobo)}</dd>{i.paymentReference && <><dt>Paid</dt><dd>{i.paymentReference} on {String(i.paidOn).slice(0, 10)}</dd></>}{i.statusNote && <><dt>Note</dt><dd>{i.statusNote}</dd></>}</dl>
+    {r.clean ? <div className={styles.notice}>✓ Every line matches an agreed cost or an approved charge.</div> : <div className={styles.callout}><b>{r.issues.length} issue{r.issues.length === 1 ? '' : 's'} to review</b><ul>{r.issues.map((x, n) => <li key={n}>{x.message}</li>)}</ul></div>}
+    <div className={styles.mini}>{v.lines.map(l => <p key={l.id}><b>{naira(l.amountKobo)}</b> · {l.bookingReference ?? 'charge'} · {l.description}{l.shipmentId ? '' : ' · not matched'}</p>)}</div>
+    {i.status !== 'paid' && <div className={styles.actions}>
+      {i.status !== 'reconciled' && <Action title="Mark reconciled" busy={busy} onSubmit={f => status({ status: 'reconciled', note: f.get('note'), override: !r.clean || undefined }, 'Invoice reconciled.')}>
+        {!r.clean && <p className={styles.hint}>There are open issues. Reconciling records an override with your note.</p>}
+        <label>Note<input name="note" required minLength={r.clean ? 5 : 10} /></label></Action>}
+      <Action title="Dispute" busy={busy} onSubmit={f => status({ status: 'disputed', note: f.get('note') }, 'Invoice disputed.')}><label>What to raise with the provider<textarea name="note" required minLength={5} /></label></Action>
+      {i.status === 'reconciled' && <Action title="Record payment" busy={busy} onSubmit={f => status({ status: 'paid', note: f.get('note'), paymentReference: f.get('ref'), paidOn: f.get('on') }, 'Payment recorded.')}>
+        <p className={styles.hint}>Records a transfer you already made. Nothing is paid from here.</p>
+        <div className={styles.two}><label>Bank reference<input name="ref" required minLength={3} /></label><label>Paid on<input name="on" type="date" required /></label></div>
+        <label>Note<input name="note" required minLength={5} defaultValue="Paid by bank transfer" /></label></Action>}
+    </div>}
+  </section>;
+}
+function MarginReportView({ providers }: { providers: ProviderView[] }) {
+  const [from, setFrom] = useState(''), [to, setTo] = useState(''), [m, setM] = useState<MarginReport | null>(null), [error, setError] = useState('');
+  useEffect(() => { adminLogistics<MarginReport>(`margin?${new URLSearchParams(clean({ from: from || undefined, to: to || undefined }) as Record<string, string>)}`).then(setM).catch(e => setError(e instanceof Error ? e.message : 'Could not load.')); }, [from, to]);
+  return <section className={styles.panel}>
+    <div className={styles.panelHead}><div><small>VERIFIED DELIVERIES, BY VERIFICATION DATE</small><h2>Margin and claims</h2></div><div className={styles.inline}><label>From<input type="date" value={from} onChange={e => setFrom(e.target.value)} /></label><label>To<input type="date" value={to} onChange={e => setTo(e.target.value)} /></label></div></div>
+    {error && <div className={styles.error}>{error}</div>}
+    {m && <><div className={styles.table} role="table" aria-label="Margin by provider"><div className={styles.rowHead} role="row"><b>Provider</b><b>Deliveries</b><b>Delivery revenue</b><b>Provider cost</b><b>Extra charges (billed / recovered)</b><b>Margin</b></div>
+      {m.providers.map(p => <div key={p.providerId} role="row" className={styles.row}><b>{providers.find(x => x.id === p.providerId)?.name ?? p.providerId}</b><span>{p.deliveries}</span><span>{naira(p.deliveryRevenueKobo)}</span><span>{naira(p.providerCostKobo)}</span><span>{naira(p.chargesBilledKobo)} / {naira(p.chargesRecoveredKobo)}</span><span><b>{naira(p.marginKobo)}</b>{p.marginBps !== null ? ` · ${(p.marginBps / 100).toFixed(1)}%` : ''}</span></div>)}
+      {!m.providers.length && <p className={styles.empty}>No verified deliveries in this period.</p>}</div>
+      <div className={styles.metrics}><div className={styles.metric}><small>Refunds paid</small><strong>{naira(m.incidents.refundsPaidKobo)}</strong></div><div className={styles.metric}><small>Claims received</small><strong>{naira(m.incidents.claimsReceivedKobo)}</strong></div><div className={styles.metric}><small>Vendor recoveries</small><strong>{naira(m.incidents.recoveriesReceivedKobo)}</strong></div><div className={styles.metric} data-alert={m.incidents.netKobo < 0}><small>Incident net</small><strong>{naira(m.incidents.netKobo)}</strong></div></div>
+      <p className={styles.hint}>Margin = delivery revenue − provider cost − extra charges the provider bills Fendora + charges recovered from customers or vendors. Incident money is shown separately.</p></>}
+  </section>;
 }

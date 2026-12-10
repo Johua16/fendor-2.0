@@ -8,6 +8,7 @@ import { logisticsResponse } from '../src/lib/server/http-logistics.ts';
 import { checkout } from '../src/lib/server/checkout.ts';
 import { fulfilment } from '../src/lib/server/fulfilment.ts';
 import { assertPaymentGate, shipmentPaymentVerified } from '../src/lib/server/logistics-checkout.ts';
+import { logisticsFinance } from '../src/lib/server/logistics-finance.ts';
 import { SHIPMENT_STATES, assertTransition, allowedNext } from '../src/lib/logistics/states.ts';
 import { computeQuote, JAM_FORTE_PROPOSED_ZONES, splitShipmentTotal, zoneForArea } from '../src/lib/logistics/pricing.ts';
 import { classifyParcel } from '../src/lib/logistics/risk.ts';
@@ -479,3 +480,64 @@ test('payment verified on a shipment that was not ready: paid, acceptance cleare
     assert.equal((await L.detail(f.admin.secret, s.id)).shipment.version, d.shipment.version);
   } finally { await f.db.close(); }
 }));
+
+test('extra charges, incidents with separate ledgers, invoice reconciliation and margin', async () => {
+  const { f, L, reservedOrder, markPaid, proof, now } = await setup();
+  try {
+    const F = logisticsFinance(f.db, now), A = f.admin.secret;
+    const order = await reservedOrder(); await markPaid(order.id);
+    const { id } = await L.openShipment(A, order.id, { providerId: 'jam-forte' });
+    await L.updateParcel(A, id, { version: await v(L, A, id), originArea: 'Kubwa' });
+    await L.verifyRoute(A, id, { version: await v(L, A, id), originChecked: true, destinationChecked: true });
+    const q = await L.issueQuote(A, id, { version: await v(L, A, id), zoneCode: '2' });
+    await L.recordProviderAcceptance(A, id, { version: await v(L, A, id), quoteId: q.quote.id, providerReference: 'JAM-WA-5', declaredValueAccepted: true, windowStart: new Date(now()).toISOString(), windowEnd: new Date(now() + 3600000).toISOString(), termsOverrideReason: 'Pilot override approved' });
+    await f.db.query("UPDATE shipments SET state='delivery_verified',booking_reference='JAM-BK-1',verified_at=now() WHERE id=$1", [id]);
+
+    // Waiting: 37 minutes, 15 free, ₦500 per started 10 minutes = 3 blocks.
+    const w1 = await F.proposeCharge(A, id, { kind: 'waiting', minutesWaited: 37, arrivedAt: '2026-12-10T10:00:00Z', reason: 'Recipient not at the gate' });
+    assert.equal(w1.amountKobo, 150000);
+    await assert.rejects(F.proposeCharge(A, id, { kind: 'waiting', minutesWaited: 37, arrivedAt: '2026-12-10T10:00:00Z', reason: 'Same wait again' }), { code: 'DUPLICATE_CHARGE' });
+    await assert.rejects(F.decideCharge(A, w1.id, { decision: 'approve', payer: 'customer', note: 'Looks fine' }), { code: 'EVIDENCE_REQUIRED' });
+    await F.decideCharge(A, w1.id, { decision: 'reject', note: 'No timestamped evidence' });
+    await assert.rejects(F.decideCharge(A, w1.id, { decision: 'approve', payer: 'customer', note: 'Changed my mind' }), { code: 'ALREADY_DECIDED' });
+    const w2 = await F.proposeCharge(A, id, { kind: 'waiting', minutesWaited: 20, providerReference: 'JAM-W-1', reason: 'Second visit wait', evidenceUploadIds: [await proof()] });
+    assert.equal(w2.amountKobo, 50000);
+    await assert.rejects(F.decideCharge(A, w2.id, { decision: 'approve', note: 'Evidence checked' }), { code: 'INVALID_INPUT' }); // payer must be chosen
+    await F.decideCharge(A, w2.id, { decision: 'approve', payer: 'customer', note: 'Evidence checked' });
+    await assert.rejects(F.proposeCharge(A, id, { kind: 'cancellation', reason: 'Customer cancelled' }), { code: 'NOT_DISPATCHED' });
+
+    // Incident: provider liability ceiling is the accepted declared value (the gift price here).
+    const inc = await F.openIncident(A, id, { kind: 'damage', description: 'Box crushed on arrival', evidenceUploadIds: [await proof()] });
+    assert.equal(inc.claimCeilingKobo, 10000);
+    await assert.rejects(F.addIncidentEntry(A, inc.id, { ledger: 'provider_claim', entry: 'expected', amountKobo: 20000, note: 'Full replacement' }), { code: 'CLAIM_ABOVE_CEILING' });
+    await F.addIncidentEntry(A, inc.id, { ledger: 'provider_claim', entry: 'expected', amountKobo: 10000, note: 'Declared value' });
+    await assert.rejects(F.addIncidentEntry(A, inc.id, { ledger: 'customer_refund', entry: 'received', amountKobo: 10000, note: 'Wrong way round', reference: 'X-1' }), { code: 'INVALID_INPUT' });
+    await assert.rejects(F.addIncidentEntry(A, inc.id, { ledger: 'provider_claim', entry: 'received', amountKobo: 10000, note: 'Paid by JAM' }), { code: 'INVALID_INPUT' }); // reference needed
+    let fin = await F.shipmentFinance(A, id);
+    await assert.rejects(F.resolveIncident(A, inc.id, { version: fin.incidents[0].version, status: 'closed', resolution: 'Provider paid the claim' }), { code: 'INCIDENT_UNSETTLED' });
+    await F.addIncidentEntry(A, inc.id, { ledger: 'provider_claim', entry: 'received', amountKobo: 10000, reference: 'JAM-TRF-9', note: 'Paid by JAM' });
+    await F.resolveIncident(A, inc.id, { version: fin.incidents[0].version, status: 'closed', resolution: 'Provider paid the claim' });
+    fin = await F.shipmentFinance(A, id);
+    assert.equal(fin.incidents[0].status, 'closed'); assert.equal(fin.incidents[0].totals.claimReceivedKobo, 10000);
+    await assert.rejects(f.db.query('UPDATE logistics_incident_entries SET amount_kobo=1'), /insert-only/);
+
+    // Invoice: base cost + approved charge match; an unknown booking is flagged.
+    const inv = await F.recordInvoice(A, 'jam-forte', { invoiceNumber: 'JAM-INV-001', periodStart: '2026-12-01', periodEnd: '2026-12-07', totalKobo: 450100, receivedOn: '2026-12-08',
+      lines: [{ bookingReference: 'JAM-BK-1', amountKobo: 400000, description: 'Delivery' }, { chargeId: w2.id, amountKobo: 50000, description: 'Waiting' }, { bookingReference: 'JAM-BK-404', amountKobo: 100, description: 'Unknown' }] });
+    assert.equal(String(inv.invoice.dueOn instanceof Date ? inv.invoice.dueOn.toISOString().slice(0, 10) : inv.invoice.dueOn).slice(0, 10), '2026-12-15');
+    assert.deepEqual(inv.reconciliation.issues.map(i => i.code), ['UNKNOWN_BOOKING']);
+    await assert.rejects(F.setInvoiceStatus(A, inv.invoice.id, { version: inv.invoice.version, status: 'reconciled', note: 'All good' }), { code: 'RECONCILIATION_ISSUES' });
+    await assert.rejects(F.setInvoiceStatus(A, inv.invoice.id, { version: inv.invoice.version, status: 'paid', note: 'Paid by bank', paymentReference: 'TRF-1', paidOn: '2026-12-09' }), { code: 'NOT_RECONCILED' });
+    await assert.rejects(F.recordInvoice(A, 'jam-forte', { invoiceNumber: 'JAM-INV-001', periodStart: '2026-12-01', periodEnd: '2026-12-07', totalKobo: 1 }), { code: 'DUPLICATE_INVOICE' });
+    const second = await F.recordInvoice(A, 'jam-forte', { invoiceNumber: 'JAM-INV-002', periodStart: '2026-12-01', periodEnd: '2026-12-07', totalKobo: 450000,
+      lines: [{ bookingReference: 'JAM-BK-1', amountKobo: 400000, description: 'Delivery again' }, { chargeId: w2.id, amountKobo: 50000, description: 'Waiting again' }] });
+    assert.ok(second.reconciliation.issues.filter(i => i.code === 'DUPLICATE_BILLING').length >= 2);
+    const ok = await F.setInvoiceStatus(A, inv.invoice.id, { version: inv.invoice.version, status: 'reconciled', note: 'JAM-BK-404 is a test line JAM will credit', override: true });
+    assert.equal(ok.invoice.status, 'reconciled');
+    assert.equal((await F.setInvoiceStatus(A, inv.invoice.id, { version: ok.invoice.version, status: 'paid', note: 'Paid by transfer', paymentReference: 'TRF-1', paidOn: '2026-12-09' })).invoice.status, 'paid');
+
+    const margin = await F.margin(A, new URLSearchParams());
+    assert.deepEqual(margin.providers.map(p => [p.deliveries, p.deliveryRevenueKobo, p.providerCostKobo, p.chargesBilledKobo, p.chargesRecoveredKobo, p.marginKobo]), [[1, 400000, 400000, 50000, 50000, 0]]);
+    assert.equal(margin.incidents.claimsReceivedKobo, 10000);
+  } finally { await f.db.close(); }
+});
