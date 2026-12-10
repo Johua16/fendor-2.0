@@ -5,4 +5,31 @@
   --color-charcoal: var(--c-2f2623);
   --color-muted: var(--c-807571);
   --color-soft: var(--c-fdeae3);
+
+  /* One rounding scale for the whole shop (premium pass, 2026-12-10). */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  /* Soft, warm elevation: two layered shadows read as depth rather than a grey smudge.
+     The shadow colour stays dark in dark mode (see SHADOW in scripts/theme-palette.py). */
+  --shadow-sm: 0 1px 2px var(--c-1a110d0d), 0 2px 8px var(--c-1a110d0a);
+  --shadow-md: 0 2px 6px var(--c-1a110d0f), 0 12px 28px var(--c-1a110d14);
+  --shadow-lg: 0 4px 12px var(--c-1a110d14), 0 24px 56px var(--c-1a110d1f);
+  --hairline: var(--c-f0e7e3);
+}
+/* On dark surfaces shadows need more weight to show at all. */
+:root[data-theme="dark"] {
+  --shadow-sm: 0 1px 2px var(--c-1a110d59), 0 2px 8px var(--c-1a110d40);
+  --shadow-md: 0 2px 6px var(--c-1a110d66), 0 12px 28px var(--c-1a110d73);
+  --shadow-lg: 0 4px 12px var(--c-1a110d73), 0 24px 56px var(--c-1a110d8c);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --shadow-sm: 0 1px 2px var(--c-1a110d59), 0 2px 8px var(--c-1a110d40);
+    --shadow-md: 0 2px 6px var(--c-1a110d66), 0 12px 28px var(--c-1a110d73);
+    --shadow-lg: 0 4px 12px var(--c-1a110d73), 0 24px 56px var(--c-1a110d8c);
+  }
 }

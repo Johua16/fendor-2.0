@@ -13,10 +13,12 @@ import { storeHref } from '../../lib/store-slug';
 import { DisplayProduct, displayProductToCartItem, ProductArt, productMorphName } from './home-page';
 import { StoreShare, storeUrl } from './store-share';
 import { Icon } from '../ui/icon';
+import { ProductPhoto } from '../ui/product-photo';
 import home from './home-page.module.css';
 import shop from './storefront-page.module.css';
 import styles from './store-pages.module.css';
 import { RatingLine, ReviewsSection } from './reviews';
+import { signaturePicks } from '../../lib/client/signature-picks';
 
 const categoryArt: Record<string, Pick<DisplayProduct, 'art' | 'tint'>> = {
   flowers: { art: 'tea', tint: '#ead9cc' }, cakes: { art: 'tea', tint: '#f1dfd8' }, hampers: { art: 'bag', tint: '#ead8c6' },
@@ -82,14 +84,14 @@ const naira = (kobo: number) => `₦${Math.round(kobo / 100).toLocaleString('en-
 
 export function SalePrice({ priceKobo, compareAtKobo, className }: { priceKobo: number; compareAtKobo?: number | null; className?: string }) {
   const off = compareAtKobo && compareAtKobo > priceKobo ? Math.round((1 - priceKobo / compareAtKobo) * 100) : 0;
-  return <p className={className ?? styles.cardPrice}>{naira(priceKobo)}{off > 0 && <><s aria-label={`was ${naira(compareAtKobo!)}`}>{naira(compareAtKobo!)}</s><span className={styles.saving}>-{off}%</span></>}</p>;
+  return <p className={className ?? styles.cardPrice}><span data-price="">{naira(priceKobo)}</span>{off > 0 && <><s aria-label={`was ${naira(compareAtKobo!)}`}>{naira(compareAtKobo!)}</s><span className={styles.saving}>-{off}%</span></>}</p>;
 }
 
 function StoreProductCard({ product, onAdd }: { product: StoreProduct; onAdd: () => void }) {
   const visual = categoryArt[product.category] ?? categoryArt.other;
   return <article className={styles.card} data-reveal="">
     <div className={styles.cardMedia}>
-      <ViewTransition name={productMorphName(product.id)} share="morph" default="none">{product.imagePath ? <div className={styles.cardPhoto}><Image src={product.imagePath} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /></div> : <ProductArt type={visual.art} tint={visual.tint} />}</ViewTransition>
+      <ViewTransition name={productMorphName(product.id)} share="morph" default="none">{product.imagePath ? <ProductPhoto className={styles.cardPhoto} src={product.imagePath} hoverSrc={product.galleryPaths?.[0]} sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /> : <ProductArt type={visual.art} tint={visual.tint} />}</ViewTransition>
       <span className={styles.cardTag}>{label(product.category)}</span>
       {product.flashSale ? <span className={styles.badge}><Icon name="tag" size={12} /> {product.flashSale.percentOff}% off · flash sale</span> : product.badge && <span className={styles.badge}>{product.badge === 'bestseller' ? <><Icon name="sparkles" size={12} /> Bestseller</> : 'New'}</span>}
     </div>
@@ -104,6 +106,17 @@ function StoreProductCard({ product, onAdd }: { product: StoreProduct; onAdd: ()
       </div>
     </div>
   </article>;
+}
+
+// No morph names in Signature picks: the same products also appear in the grid below.
+function SignaturePicks({ store, products }: { store: PublicStore; products: StoreProduct[] }) {
+  return <section className={styles.picks} style={accentStyle(store.accent)} aria-labelledby="store-picks">
+    <div className={styles.picksHead}><div><p className={home.kicker}>FROM THE COLLECTION</p><h2 id="store-picks">Signature picks</h2></div><p>A first look at what {store.name} does best.</p></div>
+    <div className={styles.picksRow}>{products.map((product, index) => <Link key={product.id} href={`/product/${product.id}`} className={styles.pick} data-reveal="">
+      <ProductPhoto className={styles.pickPhoto} src={product.imagePath!} alt="" sizes={index === 0 ? '(max-width: 760px) 74vw, 480px' : '(max-width: 760px) 74vw, 360px'} />
+      <span className={styles.pickText}><small>{label(product.category)}</small><b>{product.title}</b><span data-price="">{naira(product.priceKobo)}</span></span>
+    </Link>)}</div>
+  </section>;
 }
 
 export function VendorStorePage({ slug }: { slug: string }) {
@@ -148,6 +161,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
     if (sort === 'price-high') return [...list].sort((a, b) => b.priceKobo - a.priceKobo);
     return list;
   }, [products, category, query, sort]);
+  const picks = useMemo(() => signaturePicks(products), [products]);
   const priceRange = products.length ? [Math.min(...products.map((p) => p.priceKobo)), Math.max(...products.map((p) => p.priceKobo))] : null;
 
   async function loadMore() {
@@ -214,6 +228,8 @@ export function VendorStorePage({ slug }: { slug: string }) {
             <li><Icon name="gift" size={20} /><b>Gift-ready</b><span>Add packaging and a personal message at checkout.</span></li>
             <li><Icon name="truck" size={20} /><b>Delivered by Fendora</b><span>We collect, deliver and keep you updated.</span></li>
           </ul>
+
+          {picks.length > 0 && <SignaturePicks store={store} products={picks} />}
 
           <section id="products" className={styles.products} style={accentStyle(store.accent)} aria-labelledby="store-products">
             <div className={styles.productsHead}>
