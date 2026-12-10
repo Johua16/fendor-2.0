@@ -1,4 +1,4 @@
-# Logistics API (PR 1: foundation, PR 2: vendor preparation, PR 3: admin control centre, PR 4: checkout gate and recipients, PR 5: charges, incidents, invoices)
+# Logistics API (PR 1: foundation, PR 2: vendor preparation, PR 3: admin control centre, PR 4: checkout gate and recipients, PR 5: charges, incidents, invoices, PR 6: retention)
 
 Status: implemented behind `LOGISTICS_ENABLED` (default off). With the flag off every
 path below answers 404 and nothing else in the app reads the logistics tables.
@@ -98,6 +98,9 @@ fields → 400 `UNKNOWN_FIELD`. Stale `version` → 409 `STALE_VERSION`.
 | GET | `/api/admin/logistics/invoices/:id` | – (invoice, lines, reconciliation) |
 | POST | `/api/admin/logistics/invoices/:id/lines` · `/status` | `{version,lines}` · `{version,status,note,override?,paymentReference?,paidOn?}` |
 | GET | `/api/admin/logistics/margin?from=&to=` | – |
+| GET | `/api/admin/logistics/retention` | – (preview: due, not due, blocked, holds; changes nothing) |
+| POST | `/api/admin/logistics/retention/purge` | `{shipmentIds,confirm:"PURGE <n>",termsOverrideReason?}` (needs `LOGISTICS_RETENTION_PURGE=true`) |
+| POST | `…/hold` · `/api/admin/logistics/holds/:id/release` | `{reason}` |
 | GET | `/api/logistics/orders/:orderId` | customer, own order → `{shipment}` with state, window and the delivery code once a rider is booked |
 | POST | `…/transition` | `{version,to,reason?,evidenceUploadIds?,occurredAt?,bookingReference?,riderName?,riderPhone?,riderIdReference?,recipientConfirmation?:"signature"|"code",exceptionApproved?,includesRecipientPhoto?}` |
 | GET | `/api/logistics/status` | – → `{enabled}` (no database access; used by the UI) |
@@ -162,3 +165,11 @@ only: nothing charges, pays or refunds anyone (customer refunds still go through
 - *Margin* (`GET margin?from&to`): per provider for verified deliveries: delivery revenue − provider
   cost − charges the provider bills Fendora + charges recovered from customers/vendors; incident money
   (refunds paid, claims received, recoveries) shown separately.
+
+**Retention (PR 6, migration 026).** `src/lib/server/logistics-retention.ts`. A closed shipment
+(verified, returned, cancelled) is due when the provider's `evidenceRetentionMonths` has passed since
+it closed. Purging is blocked by an active legal hold, an open incident, an undecided charge or a line
+on an unpaid invoice; it overwrites the sealed proof/parcel photos with a 1×1 placeholder (rows stay
+for audit links, `uploads.purged_at` set), clears `private_rider` and `delivery_code`, notes the
+custody history and logs the run (insert-only). It needs the flag, `confirm: "PURGE <n>"`, and a
+settled retention term or a recorded override. There is no scheduled purge.

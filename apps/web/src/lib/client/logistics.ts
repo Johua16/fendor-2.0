@@ -73,3 +73,7 @@ export type InvoiceView = { invoice: { id: string; providerId: string; invoiceNu
 export type InvoiceSummary = { id: string; providerId: string; invoiceNumber: string; totalKobo: number; receivedOn: string; dueOn: string; status: string; lines: number; overdue: boolean };
 export type MarginReport = { from: string; to: string; providers: { providerId: string; deliveries: number; deliveryRevenueKobo: number; providerCostKobo: number; chargesBilledKobo: number; chargesRecoveredKobo: number; marginKobo: number; marginBps: number | null }[];
   incidents: { refundsPaidKobo: number; claimsReceivedKobo: number; recoveriesReceivedKobo: number; refundsExpectedKobo: number; claimsExpectedKobo: number; netKobo: number } };
+export type RetentionPreview = { purgeEnabled: boolean; retentionTerms: { providerId: string; months: number; status: string }[];
+  eligible: { shipmentId: string; reference: string; providerId: string; closedAt: string; dueAt: string }[]; notDue: number;
+  blocked: { shipmentId: string; reference: string; blockers: string[]; dueAt: string | null }[];
+  holds: { id: string; shipmentId: string; reference: string; reason: string; placedAt: string }[] };

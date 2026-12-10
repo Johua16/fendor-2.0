@@ -1,5 +1,8 @@
 # Logistics: enable, pilot and roll back
 
+Daily work is in `logistics-operations.md`; readiness and open decisions in
+`docs/releases/logistics-pilot-readiness-2026-12-10.md`.
+
 ## Before enabling (founder approval for each production step)
 
 1. Take an RDS snapshot in the AWS console (`fendora-pre-022-YYYY-MM-DD`).
@@ -10,6 +13,7 @@
    if the constraint name differs in production the migration stops and rolls back).
    024 adds four nullable/defaulted delivery-code columns to `shipments`. 025 adds the charge,
    incident and invoice tables (new tables only; ledger and invoice lines are insert-only).
+   026 adds legal holds, a purge log and two nullable `purged_at` columns (nothing is deleted).
 3. Deploy the Worker with `LOGISTICS_ENABLED` unset. Behaviour is unchanged.
 
 ## Pilot

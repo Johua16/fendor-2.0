@@ -26,6 +26,7 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | `LOGISTICS_ENABLED` | Var | **`false`/unset** by default. `true` exposes the logistics admin/vendor APIs (`/api/admin/logistics/*`, `/api/vendor/logistics/*`). Needs migration 022 applied first. Does not change checkout. |
 | `LOGISTICS_CHECKOUT_GATE` | Var | Unset by default. `true` (with `LOGISTICS_ENABLED=true`) makes the checkout total use the provider-confirmed delivery price, and payment wait for it. Keep unset until the founder approves after the pilot. Needs migration 024. |
 | `LOGISTICS_DEFAULT_PROVIDER` | Var | Optional. Provider id (e.g. `jam-forte`) used when checkout opens a shipment. If unset, the only active provider is used. |
+| `LOGISTICS_RETENTION_PURGE` | Var | Unset by default. `true` allows an admin to purge logistics evidence past the retention period (typed confirmation, legal holds respected). Irreversible: set only with founder approval, after a snapshot, and unset again afterwards. Needs migration 026. |
 | `ALLOW_SANDBOX_PAYMENTS` | Var | **`false`** in every Cloudflare environment. |
 | `PAYSTACK_SECRET_KEY` | Secret | Live key; requires HTTPS `APP_ORIGIN`. |
 | `PAYSTACK_WEBHOOK_SECRET` | Secret | Modern signing secret for webhook `WHK_19626a97`. |

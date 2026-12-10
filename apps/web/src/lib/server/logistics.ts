@@ -27,6 +27,7 @@ type ShipmentRow = {
   booking_reference: string | null; private_rider: string | null; booked_at: Date | null;
   collected_at: Date | null; delivered_at: Date | null; verified_at: Date | null; created_at: Date; updated_at: Date;
   delivery_code: string | null; delivery_code_issued_at: Date | null; delivery_code_attempts: number; delivery_code_verified_at: Date | null;
+  evidence_purged_at?: Date | null;
 };
 const DELIVERY_CODE_ATTEMPTS = 5;
 const CODE_VISIBLE_STATES: ReadonlySet<ShipmentState> = new Set(['rider_assigned', 'collected', 'in_transit', 'delivered_pending_verification']);
@@ -180,7 +181,7 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
       weightGrams: s.weight_grams, dimensionsMm: s.length_mm ? [s.length_mm, s.width_mm, s.height_mm] : null, categories: s.categories,
       riskClass: s.risk_class, riskReasons: s.risk_reasons, highValue: s.high_value, riskApproved: !!s.risk_approved_at, riskNote: s.risk_note,
       providerApprovalReference: s.provider_approval_reference, insuranceNote: s.insurance_note,
-      acceptedQuoteId: s.accepted_quote_id, providerAcceptedAt: s.provider_accepted_at, providerAcceptanceReference: s.provider_acceptance_reference,
+      evidencePurgedAt: s.evidence_purged_at ?? null, acceptedQuoteId: s.accepted_quote_id, providerAcceptedAt: s.provider_accepted_at, providerAcceptanceReference: s.provider_acceptance_reference,
       bookingReference: s.booking_reference, rider: s.private_rider ? unseal(s.private_rider, key) : null, bookedAt: s.booked_at,
       collectedAt: s.collected_at, deliveredAt: s.delivered_at, verifiedAt: s.verified_at, createdAt: s.created_at, updatedAt: s.updated_at,
     };

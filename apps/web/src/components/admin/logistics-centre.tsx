@@ -1,12 +1,12 @@
 'use client';
 import Link from 'next/link';
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { adminLogistics, logisticsEnabled, type AdminShipment, type ProviderSummary, type ProviderView, type RateCardView, type ShipmentDetail, type ShipmentRecipient, type Term, type ShipmentFinance, type InvoiceView, type InvoiceSummary, type MarginReport } from '../../lib/client/logistics';
+import { adminLogistics, logisticsEnabled, type AdminShipment, type ProviderSummary, type ProviderView, type RateCardView, type ShipmentDetail, type ShipmentRecipient, type Term, type ShipmentFinance, type InvoiceView, type InvoiceSummary, type MarginReport, type RetentionPreview } from '../../lib/client/logistics';
 import { uploadAdminProof } from '../../lib/client/admin';
 import { allowedNext, SHIPMENT_STATE_LABELS, type ShipmentState } from '../../lib/logistics/states';
 import styles from './logistics-centre.module.css';
 
-type Tab = 'shipments' | 'pricing' | 'invoices' | 'performance';
+type Tab = 'shipments' | 'pricing' | 'invoices' | 'performance' | 'retention';
 const BUCKETS: [string, string][] = [['active', 'Active'], ['pending_quotes', 'Pending quotes'], ['awaiting_pickup', 'Awaiting pickup'], ['in_delivery', 'In delivery'], ['exceptions', 'Exceptions'], ['high_value', 'High value'], ['verified', 'Verified'], ['all', 'All']];
 const naira = (kobo: number | null | undefined) => kobo === null || kobo === undefined ? '—' : `₦${(kobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const toKobo = (value: FormDataEntryValue | null) => Math.round(Number(value ?? 0) * 100);
@@ -27,14 +27,15 @@ export function LogisticsCentre() {
     <p><Link href="/admin">← Admin dashboard</Link></p>
     <header className={styles.head}><div><small>FENDORA LOGISTICS</small><h1>Logistics control centre</h1><p>Quotes, parcel risk, dispatch and proof of delivery for every provider. Bookings are made manually with each provider and recorded here.</p></div></header>
     {enabled === null && <p>Loading…</p>}
-    {enabled === false && <div className={styles.callout}><b>Logistics is switched off</b><p>Set <code>LOGISTICS_ENABLED=true</code> on the Worker after migrations 022 and 023 are applied. Checkout and orders are not affected either way.</p></div>}
+    {enabled === false && <div className={styles.callout}><b>Logistics is switched off</b><p>Set <code>LOGISTICS_ENABLED=true</code> on the Worker after migrations 022 to 026 are applied. Checkout and orders are not affected either way.</p></div>}
     {enabled && <>
-      <nav className={styles.tabs} aria-label="Logistics sections">{(['shipments', 'pricing', 'invoices', 'performance'] as Tab[]).map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t === 'shipments' ? 'Shipments' : t === 'pricing' ? 'Providers & pricing' : t === 'invoices' ? 'Invoices' : 'Performance & margin'}</button>)}</nav>
+      <nav className={styles.tabs} aria-label="Logistics sections">{(['shipments', 'pricing', 'invoices', 'performance', 'retention'] as Tab[]).map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{{ shipments: 'Shipments', pricing: 'Providers & pricing', invoices: 'Invoices', performance: 'Performance & margin', retention: 'Data retention' }[t]}</button>)}</nav>
       {error && <div className={styles.error} role="alert">{error}</div>}
       {tab === 'shipments' && <Shipments providers={providers} />}
       {tab === 'pricing' && <Pricing providers={providers} reload={loadProviders} />}
       {tab === 'invoices' && <Invoices providers={providers} />}
       {tab === 'performance' && <Performance providers={providers} />}
+      {tab === 'retention' && <Retention />}
     </>}
   </main>;
 }
@@ -149,6 +150,10 @@ function ShipmentPanel({ id, providers, onChange, onClose }: { id: string; provi
         <p className={styles.hint}>Type the 6-digit code the rider reports. You never see the code itself; {d.deliveryCode.attemptsLeft} tries left.</p>
         <label>Code from the rider<input name="code" required inputMode="numeric" pattern="[0-9 ]{6,7}" maxLength={7} autoComplete="off" /></label>
       </Action>}
+      <Action title="Place a legal hold" busy={busy} onSubmit={f => act('hold', { reason: f.get('reason') }, 'Legal hold placed: this shipment’s evidence will not be purged.')}>
+        <p className={styles.hint}>Keeps this shipment’s photos and rider details past the retention period, e.g. for a dispute or claim. Release it from Data retention.</p>
+        <label>Reason<input name="reason" required minLength={10} /></label>
+      </Action>
       <MoveShipment state={s.state} busy={busy} codeVerified={d.deliveryCode.verified} photoConsent={d.recipient.photoConsent} onMove={(body, done) => act('transition', body, done)} />
     </div>
     <Finance shipmentId={id} onChange={load} />
@@ -468,4 +473,37 @@ function MarginReportView({ providers }: { providers: ProviderView[] }) {
       <div className={styles.metrics}><div className={styles.metric}><small>Refunds paid</small><strong>{naira(m.incidents.refundsPaidKobo)}</strong></div><div className={styles.metric}><small>Claims received</small><strong>{naira(m.incidents.claimsReceivedKobo)}</strong></div><div className={styles.metric}><small>Vendor recoveries</small><strong>{naira(m.incidents.recoveriesReceivedKobo)}</strong></div><div className={styles.metric} data-alert={m.incidents.netKobo < 0}><small>Incident net</small><strong>{naira(m.incidents.netKobo)}</strong></div></div>
       <p className={styles.hint}>Margin = delivery revenue − provider cost − extra charges the provider bills Fendora + charges recovered from customers or vendors. Incident money is shown separately.</p></>}
   </section>;
+}
+
+/** Evidence retention: preview what is due, legal holds, and (only when switched on) a confirmed purge. */
+function Retention() {
+  const [p, setP] = useState<RetentionPreview | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  const load = useCallback(async () => { try { setP(await adminLogistics<RetentionPreview>('retention')); } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not load.'); } }, []);
+  useEffect(() => { void load(); }, [load]);
+  async function run(path: string, body: Record<string, unknown>, done: (r: unknown) => string) {
+    setBusy(true); setMsg('');
+    try { const r = await adminLogistics(path, body); setMsg(done(r)); await load(); } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
+  }
+  if (!p) return <p>{msg || 'Loading…'}</p>;
+  const ids = p.eligible.map(e => e.shipmentId), unsettled = p.retentionTerms.some(t => t.status === 'proposed');
+  return <>
+    {msg && <div className={styles.notice} role="status">{msg}</div>}
+    <div className={styles.metrics}><div className={styles.metric}><small>Due for purge</small><strong>{p.eligible.length}</strong></div><div className={styles.metric}><small>Not due yet</small><strong>{p.notDue}</strong></div><div className={styles.metric} data-alert={p.blocked.length > 0}><small>Blocked</small><strong>{p.blocked.length}</strong></div><div className={styles.metric}><small>Legal holds</small><strong>{p.holds.length}</strong></div></div>
+    <p className={styles.hint}>Retention: {p.retentionTerms.map(t => `${t.providerId} ${t.months} months (${STATUS_TEXT[t.status] ?? t.status})`).join(' · ')}. Closed shipments keep their evidence until the period ends; holds, open incidents, undecided charges and unpaid invoices block purging.</p>
+    <section className={styles.panel}><div className={styles.panelHead}><div><small>PREVIEW · CHANGES NOTHING</small><h2>Due for purge</h2></div></div>
+      <div className={styles.mini}>{p.eligible.map(e => <p key={e.shipmentId}><b>{e.reference}</b> · closed {when(e.closedAt)} · due {when(e.dueAt)}</p>)}{!p.eligible.length && <p>Nothing is due.</p>}</div>
+      {p.blocked.length > 0 && <><h3>Blocked</h3><div className={styles.mini}>{p.blocked.map(b => <p key={b.shipmentId}><b>{b.reference}</b> · {b.blockers.join(', ')}{b.dueAt ? ` · period ends ${when(b.dueAt)}` : ''}</p>)}</div></>}
+      {!p.purgeEnabled ? <div className={styles.callout}><b>Purging is switched off</b><p>Set <code>LOGISTICS_RETENTION_PURGE=true</code> on the Worker only after the founder approves. Purging overwrites photos and removes rider details for good.</p></div>
+        : ids.length > 0 && <Action title={`Purge ${ids.length} shipment${ids.length === 1 ? '' : 's'}`} busy={busy} onSubmit={f => run('retention/purge', clean({ shipmentIds: ids, confirm: f.get('confirm'), termsOverrideReason: f.get('override') || undefined }), r => { const x = r as { purged: string[]; uploadsPurged: number; skipped: unknown[] }; return `Purged ${x.purged.length} shipment(s), ${x.uploadsPurged} photo(s). ${x.skipped.length} skipped.`; })}>
+          <p className={styles.hint}>This cannot be undone. Photos are overwritten and rider and delivery-code details are cleared. The custody history stays.</p>
+          {unsettled && <label>The retention term is not confirmed yet. Reason to proceed<input name="override" required minLength={10} /></label>}
+          <label>Type PURGE {ids.length} to confirm<input name="confirm" required autoComplete="off" /></label>
+        </Action>}
+    </section>
+    <section className={styles.panel}><div className={styles.panelHead}><div><small>LEGAL HOLDS</small><h2>Kept past retention</h2></div></div>
+      {p.holds.map(h => <div key={h.id} className={styles.money}><p><b>{h.reference}</b> · placed {when(h.placedAt)}</p><small>{h.reason}</small>
+        <form className={styles.inline} onSubmit={e => { e.preventDefault(); void run(`holds/${h.id}/release`, { reason: new FormData(e.currentTarget).get('reason') }, () => 'Hold released.'); }}><label>Release reason<input name="reason" required minLength={10} /></label><button className={styles.secondary} disabled={busy}>Release</button></form></div>)}
+      {!p.holds.length && <p className={styles.hint}>No holds. Place one from a shipment’s panel.</p>}
+    </section>
+  </>;
 }
