@@ -125,7 +125,7 @@ export function uploads(db:Database,key:string,origin:string) {
   /** The image and whether it is public (a live product image or approved store logo/banner), so it may be cached at the edge. */
   async media(secret:string|undefined,id:string):Promise<{bytes:Buffer;isPublic:boolean}> {
    uuid(id);const row=(await db.query<{owner_id:string;purpose:string;payload:string;status:string}>('SELECT owner_id,purpose,payload,status FROM uploads WHERE id=$1',[id])).rows[0];if(!row) fail(404,'NOT_FOUND','Image not found.');
-   const live=row.purpose==='product'&&row.status==='approved'&&((await db.query("SELECT p.id FROM products p JOIN vendor_applications a ON a.user_id=p.vendor_user_id WHERE p.image_path=$1 AND p.status='approved' AND a.status='approved'",[`/api/media/${id}`])).rows.length>0
+   const live=row.purpose==='product'&&row.status==='approved'&&((await db.query("SELECT p.id FROM products p JOIN vendor_applications a ON a.user_id=p.vendor_user_id WHERE (p.image_path=$1 OR $1=ANY(p.gallery_paths)) AND p.status='approved' AND a.status='approved'",[`/api/media/${id}`])).rows.length>0
     // Store logo or banner of a currently approved vendor (Customise your store, 2026-12-01).
     ||(await db.query("SELECT sp.user_id FROM store_profiles sp JOIN vendor_applications a ON a.user_id=sp.user_id WHERE (sp.logo_id=$1 OR sp.banner_id=$1) AND sp.user_id=$2 AND a.status='approved'",[id,row.owner_id])).rows.length>0);
    if(!live){const u=await user(secret);const customerProof=row.purpose==='proof'&&(await db.query('SELECT d.order_id FROM order_deliveries d JOIN order_requests o ON o.id=d.order_id WHERE d.proof_id=$1 AND o.customer_id=$2',[id,u.id])).rows.length>0;

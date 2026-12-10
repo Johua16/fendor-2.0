@@ -27,6 +27,9 @@ export function ProductDetailPage({ slug, preview }: { slug: string; preview?: P
   const [flashSale, setFlashSale] = useState<{ title: string; percentOff: number; endsAt: string } | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [gallery, setGallery] = useState(0);
+  // Cover first, then the vendor's extra images in their chosen order.
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [touchX, setTouchX] = useState<number | null>(null);
   const [soldOut, setSoldOut] = useState(false);
   const [alerting, setAlerting] = useState(false);
   const wishlist = useWishlist();
@@ -50,6 +53,8 @@ export function ProductDetailPage({ slug, preview }: { slug: string; preview?: P
       // A transition lets a photo morph that is still playing finish before the details swap in.
       startTransition(() => {
         setSoldOut(result.availability === 'out_of_stock');
+        setPhotos(result.imagePath ? [result.imagePath, ...(result.galleryPaths ?? [])] : []);
+        setGallery(0);
         setFlashSale(result.flashSale ?? null);
         setProduct({ id: result.id, variantId: result.variantId, name: result.title, description: result.description, category: result.category, vendor: result.vendor?.name ?? 'Approved Fendora vendor', storeSlug: result.vendor?.storeSlug, price: `₦${Math.round(result.priceKobo / 100).toLocaleString('en-NG')}`, old: result.compareAtKobo && result.compareAtKobo > result.priceKobo ? `₦${Math.round(result.compareAtKobo / 100).toLocaleString('en-NG')}` : undefined, imagePath: result.imagePath, ...visual });
       });
@@ -58,6 +63,10 @@ export function ProductDetailPage({ slug, preview }: { slug: string; preview?: P
     });
     return () => controller.abort();
   }, [slug]);
+
+  function showPhoto(index: number) {
+    if (photos.length) setGallery((index + photos.length) % photos.length);
+  }
 
   function runSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -165,11 +174,21 @@ export function ProductDetailPage({ slug, preview }: { slug: string; preview?: P
         <div className={styles.gallery}>
           <div className={styles.mainVisual}>
             {/* The frame owns the height: a "fill" image is absolutely positioned and can't size its box (desktop gallery collapsed to a strip). */}
-            <ViewTransition name={morphName} share="morph" default="none"><div className={styles.frame} ref={visualRef}>{product.imagePath ? <Image className={styles.liveProductImage} src={product.imagePath} fill priority={Boolean(preview)} sizes="(max-width: 720px) 100vw, 40vw" alt={product.name} /> : <ProductArt type={product.art} tint={[product.tint, '#f2dfd6', '#dedfe4'][gallery]} />}</div></ViewTransition>
+            <ViewTransition name={morphName} share="morph" default="none"><div className={styles.frame} ref={visualRef}
+              onTouchStart={photos.length > 1 ? event => setTouchX(event.touches[0].clientX) : undefined}
+              onTouchEnd={photos.length > 1 ? event => { if (touchX === null) return; const moved = event.changedTouches[0].clientX - touchX; setTouchX(null); if (Math.abs(moved) > 40) showPhoto(gallery + (moved < 0 ? 1 : -1)); } : undefined}>
+              {photos.length ? <Image key={photos[gallery]} className={styles.liveProductImage} src={photos[gallery] ?? photos[0]} fill sizes="(max-width: 720px) 100vw, 40vw" alt={photos.length > 1 ? `${product.name}, image ${gallery + 1} of ${photos.length}` : product.name} priority={gallery === 0 && Boolean(preview)} /> : <ProductArt type={product.art} tint={[product.tint, '#f2dfd6', '#dedfe4'][gallery]} />}
+              {photos.length > 1 && <>
+                <button type="button" className={`${styles.photoNav} ${styles.photoPrev}`} onClick={() => showPhoto(gallery - 1)} aria-label="Previous image"><Icon name="chevron-left" size={20} /></button>
+                <button type="button" className={`${styles.photoNav} ${styles.photoNext}`} onClick={() => showPhoto(gallery + 1)} aria-label="Next image"><Icon name="chevron-right" size={20} /></button>
+                <span className={styles.photoCount} aria-live="polite">{gallery + 1} / {photos.length}</span>
+              </>}
+            </div></ViewTransition>
             <div className={styles.badges}><span>APPROVED LISTING</span><small>Stock confirmation required</small></div>
             <button className={`${styles.save} ${saved ? styles.saved : ''}`} onClick={saveProduct} aria-label={saved ? 'Remove from wishlist' : 'Save to wishlist'} aria-pressed={saved}>{burst > 0 && <span key={`burst-${burst}`} className={styles.burst} aria-hidden="true" />}<Icon key={`heart-${burst}`} name="heart" size={20} fill={saved?'currentColor':'none'}/></button>
           </div>
-          {!product.imagePath && <div className={styles.thumbnails}>{[product.tint, '#f2dfd6', '#dedfe4'].map((tint, index) => <button key={tint} className={gallery === index ? styles.activeThumb : ''} onClick={() => setGallery(index)} aria-label={`View product image ${index + 1}`}><ProductArt type={product.art} tint={tint} /></button>)}</div>}
+          {photos.length > 1 && <div className={styles.photoThumbs}>{photos.map((path, index) => <button type="button" key={path} className={gallery === index ? styles.activeThumb : ''} onClick={() => setGallery(index)} aria-label={`View product image ${index + 1}`} aria-current={gallery === index}><Image src={path} width={88} height={88} sizes="88px" alt="" /></button>)}</div>}
+          {!photos.length && <div className={styles.thumbnails}>{[product.tint, '#f2dfd6', '#dedfe4'].map((tint, index) => <button key={tint} className={gallery === index ? styles.activeThumb : ''} onClick={() => setGallery(index)} aria-label={`View product image ${index + 1}`}><ProductArt type={product.art} tint={tint} /></button>)}</div>}
           <div className={styles.microProof}><span>✓ Public catalogue approved</span><span>Communication stays on Fendora</span></div>
         </div>
 

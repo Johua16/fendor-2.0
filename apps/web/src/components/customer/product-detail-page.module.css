@@ -8,6 +8,8 @@
 .notifyButton[aria-pressed=true]{background:var(--c-fd7a49);border-color:var(--c-fd7a49)}
 .notifyButton:disabled{opacity:.6;cursor:default}
 .flashSale{margin:8px 0 0;padding:10px 12px;border-radius:10px;background:var(--c-fff1e9);color:var(--c-8b3b20);font-size:13px;line-height:1.45}
+.photoNav{position:absolute;top:50%;transform:translateY(-50%);z-index:2;width:40px;height:40px;border:0;border-radius:50%;display:grid;place-items:center;background:var(--c-fffaf7);color:var(--c-2f2623);box-shadow:0 4px 14px var(--c-2f262330);cursor:pointer}.photoPrev{left:10px}.photoNext{right:10px}.photoCount{position:absolute;right:12px;bottom:12px;z-index:2;border-radius:99px;padding:4px 10px;background:var(--c-2f2623);color:var(--c-ffffff);font-size:11px;font-weight:800}
+.photoThumbs{display:flex;gap:8px;margin-top:14px;overflow-x:auto;padding:3px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}.photoThumbs button{flex:none;width:76px;height:76px;border:0;border-radius:12px;padding:0;overflow:hidden;background:var(--c-ffffff);cursor:pointer;scroll-snap-align:start}.photoThumbs img{width:100%;height:100%;object-fit:cover;display:block}.photoThumbs .activeThumb{box-shadow:0 0 0 2px var(--c-fd7a49)}
 /* Motion (see styles/motion.css): loading preview lines and the save-heart burst. */
 .previewNote{color:var(--c-807571);margin:8px 0 18px}.previewLine{display:block;height:14px;border-radius:7px;margin:0 0 12px;max-width:420px}.previewLine+.previewLine{width:62%}
 .burst{position:absolute;inset:0;border-radius:50%;pointer-events:none}

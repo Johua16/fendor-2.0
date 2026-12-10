@@ -1,13 +1,12 @@
 'use client';
 
-import Image from 'next/image';
 import { FormEvent, useState } from 'react';
 import {
   editVendorProduct,
-  uploadProductImage,
   type VendorProduct,
 } from '../../lib/client/marketplace';
 import { Icon } from '../ui/icon';
+import { ProductImagesField, productImagePayload } from './product-images-field';
 import styles from './vendor-product-editor.module.css';
 
 const categories = ['flowers', 'cakes', 'hampers', 'personalised-gifts', 'fashion', 'home', 'other'];
@@ -25,26 +24,10 @@ export function VendorProductEditor({ product, onClose, onSaved }: Props) {
   const [price, setPrice] = useState(String(product.priceKobo / 100));
   const [was, setWas] = useState(product.compareAtKobo ? String(product.compareAtKobo / 100) : '');
   const [stock, setStock] = useState(String(product.stockQuantity));
-  const [imagePath, setImagePath] = useState<string | null>(product.imagePath);
+  const [images, setImages] = useState<string[]>([product.imagePath, ...(product.galleryPaths ?? [])].filter((path): path is string => Boolean(path)));
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const locked = product.reservedQuantity > 0;
-
-  async function upload(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setBusy(true);
-    setNotice('');
-    try {
-      const result = await uploadProductImage(file);
-      setImagePath(result.imagePath);
-      setNotice('New image uploaded. Save the listing to use it.');
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'The image could not be uploaded.');
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -56,7 +39,7 @@ export function VendorProductEditor({ product, onClose, onSaved }: Props) {
         title,
         description,
         category,
-        imagePath,
+        ...productImagePayload(images),
         priceKobo: Math.round(Number(price) * 100),
         compareAtKobo: was.trim() ? Math.round(Number(was) * 100) : null,
         stockQuantity: Number(stock),
@@ -82,10 +65,7 @@ export function VendorProductEditor({ product, onClose, onSaved }: Props) {
       {locked && <div className={styles.warning}><Icon name="alert-triangle" /><div><b>This listing has reserved stock</b><p>Fendora protects active customer requests. Contact support before changing this listing.</p></div></div>}
       {!locked && product.status === 'approved' && <div className={styles.reviewWarning}><b>This listing is live.</b><span>Your changes show to customers as soon as you save.</span></div>}
       {!locked && product.status === 'rejected' && <div className={styles.reviewWarning}><b>Fendora took this listing down.</b><span>{product.reviewNote ? `Note: ${product.reviewNote} ` : ''}Saving moves it to draft so you can publish it again.</span></div>}
-      <div className={styles.editorPreview}>
-        {imagePath ? <Image src={imagePath} width={92} height={92} alt="Current product preview" unoptimized /> : <span><Icon name="image" size={30} /></span>}
-        <label>Replace product image<input disabled={busy || locked} type="file" accept="image/jpeg,image/png,image/webp" onChange={upload} /><small>JPEG, PNG or WebP · maximum 5 MB</small></label>
-      </div>
+      <ProductImagesField images={images} onChange={setImages} onNotice={setNotice} onBusy={setBusy} disabled={locked} />
       <label>Product title<input disabled={locked} required minLength={2} value={title} onChange={event => setTitle(event.target.value)} /></label>
       <label>Category<select disabled={locked} value={category} onChange={event => setCategory(event.target.value)}>{categories.map(item => <option key={item} value={item}>{item.replaceAll('-', ' ')}</option>)}</select></label>
       <label>Description<textarea disabled={locked} required minLength={10} rows={5} value={description} onChange={event => setDescription(event.target.value)} /></label>
