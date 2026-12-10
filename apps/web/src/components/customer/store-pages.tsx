@@ -88,18 +88,19 @@ export function SalePrice({ priceKobo, compareAtKobo, className }: { priceKobo: 
 function StoreProductCard({ product, onAdd }: { product: StoreProduct; onAdd: () => void }) {
   const visual = categoryArt[product.category] ?? categoryArt.other;
   return <article className={styles.card} data-reveal="">
-    <Link href={`/product/${product.id}`} className={styles.cardMedia} aria-label={product.title}>
+    <div className={styles.cardMedia}>
       <ViewTransition name={productMorphName(product.id)} share="morph" default="none">{product.imagePath ? <div className={styles.cardPhoto}><Image src={product.imagePath} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /></div> : <ProductArt type={visual.art} tint={visual.tint} />}</ViewTransition>
       <span className={styles.cardTag}>{label(product.category)}</span>
       {product.flashSale ? <span className={styles.badge}><Icon name="tag" size={12} /> {product.flashSale.percentOff}% off · flash sale</span> : product.badge && <span className={styles.badge}>{product.badge === 'bestseller' ? <><Icon name="sparkles" size={12} /> Bestseller</> : 'New'}</span>}
-    </Link>
+    </div>
     <div className={styles.cardBody}>
-      <h3><Link href={`/product/${product.id}`}>{product.title}</Link></h3>
+      {/* The title link stretches over the whole card, so a tap anywhere opens the product. */}
+      <h3><Link href={`/product/${product.id}`} className={styles.cardLink}>{product.title}</Link></h3>
       <SalePrice priceKobo={product.priceKobo} compareAtKobo={product.compareAtKobo} />
       <p className={styles.cardNote}><Icon name="check-circle" size={13} /> Stock confirmed before you pay</p>
       <div className={styles.cardActions}>
-        <button type="button" onClick={(event) => { flyToCart(event.currentTarget.closest('article')?.querySelector('a'), event.currentTarget); onAdd(); }}><Icon name="shopping-cart" size={15} /> Add to cart</button>
-        <Link href={`/product/${product.id}`}>View</Link>
+        <button type="button" onClick={(event) => { flyToCart(event.currentTarget.closest('article')?.firstElementChild, event.currentTarget); onAdd(); }}><Icon name="shopping-cart" size={15} /> Add to cart</button>
+        <Link href={`/product/${product.id}`} tabIndex={-1} aria-hidden="true">View</Link>
       </div>
     </div>
   </article>;

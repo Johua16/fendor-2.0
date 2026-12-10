@@ -89,6 +89,7 @@ export function ProductCard({ product, compact = false, grid = false, onAdd }: {
   return <article className={`${styles.productCard} ${compact ? styles.compactCard : ''}`} data-reveal={grid ? '' : undefined}>
     {grid && product.id ? <ViewTransition name={productMorphName(product.id)} share="morph" default="none">{visual}</ViewTransition> : visual}
     <div className={styles.vendorLine}><span className={styles.verifiedDot}><Icon name="check" size={12} /></span>{product.storeSlug ? <Link href={storeHref(product.storeSlug)}>{product.vendor}</Link> : product.vendor}</div>
+    {/* The name link stretches over the whole card, so a tap anywhere opens the product. */}
     <h3><Link className={styles.productLink} href={productHref(product)}>{product.name}</Link></h3>
     <div className={styles.priceRow}><strong>{product.price}</strong>{product.old && <del>{product.old}</del>}</div>
     {!compact && <small>Exact stock is confirmed by the vendor before checkout.</small>}

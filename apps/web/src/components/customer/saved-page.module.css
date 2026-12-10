@@ -3,3 +3,12 @@
 .grid button:disabled{opacity:.6;cursor:default}
 .grid button[aria-pressed=true]{background:var(--c-2f2623);color:var(--c-ffffff)}
 .deviceNote a{color:var(--c-a63b0c);font-weight:800}
+
+/* Whole card opens the product: the name link's ::after covers the card; the buttons sit above it. */
+.linked{position:relative}
+.cardLink{color:inherit;text-decoration:none}
+.cardLink::after{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit}
+.linked:hover .cardLink{color:var(--c-a63b0c)}
+.linked>div:last-child{position:relative;z-index:2}
+.linked:has(.cardLink:focus-visible){outline:2px solid var(--c-a63b0c);outline-offset:2px}
+.cardLink:focus-visible{outline:none}

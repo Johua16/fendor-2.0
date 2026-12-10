@@ -140,3 +140,10 @@
 .profile .logo{border-color:rgb(255 255 255);box-shadow:0 0 0 2px var(--accent),0 12px 28px rgb(0 0 0 / 35%)}
 .identity{margin-top:-36px;z-index:3}.titleBlock{padding-top:50px}.profileActions{padding-top:52px}
 @media(max-width:760px){.identity{margin-top:-28px}.titleBlock,.profileActions{padding-top:0}}
+
+/* Whole card opens the product: the title link's ::after covers the card; buttons and other links sit above it. */
+.card{position:relative}
+.cardLink::after{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit}
+.cardActions{position:relative;z-index:2}
+.card:has(.cardLink:focus-visible){outline:2px solid var(--c-a63b0c);outline-offset:2px}
+.cardLink:focus-visible{outline:none}
