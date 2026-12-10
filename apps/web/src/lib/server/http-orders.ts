@@ -5,6 +5,8 @@ import { orders } from './orders.ts';
 import { body } from './http-input.ts';
 import { fail } from './identity.ts';
 import { onlinePayments } from './online-payments.ts';
+import { logistics } from './logistics.ts';
+import { checkoutGateEnabled } from './logistics-checkout.ts';
 export async function orderResponse(req:Request,path:string[],db:Database,secret:string|undefined,headers:Headers):Promise<Response|null> {
   const scope=path[0]==='orders'?'customer':path[1]==='orders' && ['vendor','admin'].includes(path[0])?path[0] as 'vendor'|'admin':null;
   if(!scope) return null;
@@ -26,6 +28,8 @@ export async function orderResponse(req:Request,path:string[],db:Database,secret
     if(rest.length===2 && scope==='customer'&&paymentAction==='pay') {const input=await body(req);if(Object.keys(input).some(k=>k!=='provider'))fail(400,'UNKNOWN_FIELD','Unexpected request fields.');return Response.json(await online.start(secret,rest[0],String(input.provider) as never),{headers});}
     if(rest.length===2 && scope==='customer' && paymentAction==='auto-quote') {
       const input=await body(req);if(Object.keys(input).some(k=>!['version','packagingId','promoCode'].includes(k)))fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
+      // Checkout gate: make sure Fendora has a shipment to quote before the total is calculated.
+      if(checkoutGateEnabled()) await logistics(db,process.env.OUTBOX_KEY??'').ensureCheckoutShipment(secret,rest[0]);
       return Response.json(await payments.change(secret,rest[0],input,'auto-quote'),{headers});
     }
     if(rest.length===2 && (scope==='admin'?['quote','record-payment','reject-payment','verify-payment','simulate-payment'].includes(paymentAction):scope==='customer'&&paymentAction==='accept-quote')) {

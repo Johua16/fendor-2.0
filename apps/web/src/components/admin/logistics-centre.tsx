@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
-import { adminLogistics, logisticsEnabled, type AdminShipment, type ProviderSummary, type ProviderView, type RateCardView, type ShipmentDetail, type Term } from '../../lib/client/logistics';
+import { adminLogistics, logisticsEnabled, type AdminShipment, type ProviderSummary, type ProviderView, type RateCardView, type ShipmentDetail, type ShipmentRecipient, type Term } from '../../lib/client/logistics';
 import { uploadAdminProof } from '../../lib/client/admin';
 import { allowedNext, SHIPMENT_STATE_LABELS, type ShipmentState } from '../../lib/logistics/states';
 import styles from './logistics-centre.module.css';
@@ -100,7 +100,9 @@ function ShipmentPanel({ id, providers, onChange, onClose }: { id: string; provi
       <dt>Window</dt><dd>{s.windowStart ? `${when(s.windowStart)} – ${when(s.windowEnd)}` : 'Not agreed'}</dd>
       <dt>Accepted quote</dt><dd>{accepted ? `${naira(accepted.totalKobo)} to customer · ${naira(accepted.providerCostKobo)} provider cost · ref ${s.providerAcceptanceReference ?? '—'}` : 'None'}</dd>
       <dt>Booking</dt><dd>{s.bookingReference ? `${s.bookingReference} · ${s.rider?.name} (${s.rider?.phone}, ID ${s.rider?.idReference})` : 'Not booked'}</dd>
+      <dt>Delivery code</dt><dd>{d.deliveryCode.verified ? '✓ Confirmed by the recipient' : d.deliveryCode.issued ? `Sent to the customer · ${d.deliveryCode.attemptsLeft} tries left` : 'Issued when a rider is booked'}</dd>
     </dl>
+    <Recipient r={d.recipient} />
     <div className={styles.actions}>
       {!parcelLocked && <Action title="Parcel details" busy={busy} onSubmit={f => act('parcel', clean({ declaredValueKobo: f.get('declared') ? toKobo(f.get('declared')) : undefined, originArea: f.get('origin') || undefined, deliveryMode: f.get('mode') || undefined, categories: f.get('categories') !== null ? String(f.get('categories')).split(',').map(x => x.trim()).filter(Boolean) : undefined }), 'Parcel details saved.')}>
         <label>Declared value (₦)<input name="declared" type="number" min="1" step="0.01" defaultValue={s.declaredValueKobo ? s.declaredValueKobo / 100 : ''} /></label>
@@ -138,7 +140,15 @@ function ShipmentPanel({ id, providers, onChange, onClose }: { id: string; provi
         <label>New provider<select name="provider" required>{providers.filter(p => p.active && p.id !== s.providerId).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         <label>Reason<input name="reason" required minLength={10} /></label>
       </Action>}
-      <MoveShipment state={s.state} busy={busy} onMove={(body, done) => act('transition', body, done)} />
+      {d.deliveryCode.issued && !d.deliveryCode.verified && ['delivered_pending_verification', 'incident_under_investigation'].includes(s.state) && <Action title="Check the delivery code" busy={busy} onSubmit={async f => {
+        if (!d) return; setBusy(true); setMsg('');
+        try { const r = await adminLogistics<{ matched: boolean; attemptsLeft: number }>(`shipments/${id}/delivery-code`, { version: d.shipment.version, code: String(f.get('code') ?? '') }); setMsg(r.matched ? 'Code matched. Verify the delivery below with “Recipient gave the delivery code”.' : `That code is wrong. ${r.attemptsLeft} tries left.`); await load(); await onChange(); }
+        catch (e) { setMsg(e instanceof Error ? e.message : 'Could not check the code.'); await load(); } finally { setBusy(false); }
+      }}>
+        <p className={styles.hint}>Type the 6-digit code the rider reports. You never see the code itself; {d.deliveryCode.attemptsLeft} tries left.</p>
+        <label>Code from the rider<input name="code" required inputMode="numeric" pattern="[0-9 ]{6,7}" maxLength={7} autoComplete="off" /></label>
+      </Action>}
+      <MoveShipment state={s.state} busy={busy} codeVerified={d.deliveryCode.verified} photoConsent={d.recipient.photoConsent} onMove={(body, done) => act('transition', body, done)} />
     </div>
     <h3>Vendor preparation {d.preparationComplete ? '· complete' : '· incomplete'}</h3>
     <ol className={styles.prep}>{d.preparation.map(t => <li key={t.code} data-done={t.done}><b>{t.done ? '✓' : '○'} {t.label}</b>{t.entry && <span>{describeEntry(t.entry.data)} · {when(t.entry.createdAt)}</span>}{t.entry?.uploadIds.map(u => <a key={u} href={`/api/media/${u}`} target="_blank" rel="noopener">photo</a>)}</li>)}</ol>
@@ -147,6 +157,22 @@ function ShipmentPanel({ id, providers, onChange, onClose }: { id: string; provi
     <h3>Custody history</h3>
     <ol className={styles.timeline}>{d.events.map(e => <li key={e.id}><b>{e.type.replaceAll('_', ' ')}</b> <span>{label(e.from)} → {label(e.to)}{e.custodian ? ` · with ${e.custodian}` : ''} · {e.actorRole} · {when(e.occurredAt)}</span>{e.note && <p>{e.note}</p>}{e.evidenceUploadIds.map(u => <a key={u} href={`/api/media/${u}`} target="_blank" rel="noopener">evidence</a>)}</li>)}</ol>
   </section>;
+}
+/** Recipient plan for route checks and the rider brief. Private: admins only. */
+function Recipient({ r }: { r: ShipmentRecipient }) {
+  const surprise = r.deliveryMode === 'surprise';
+  return <div className={styles.recipient}>
+    {surprise && <div className={styles.callout}><b>Surprise delivery</b><p>Do not call the recipient ahead. The rider calls the sender on {r.senderPhone ?? 'the number given'} before arriving. No price, invoice or sender note on or in the parcel.</p></div>}
+    <dl className={styles.facts}>
+      <dt>Recipient</dt><dd>{r.name ?? '—'} · {r.phone ?? 'no phone'}</dd>
+      <dt>Address</dt><dd>{r.address ?? 'Not saved'}{r.area ? ` · ${r.area}` : ''}</dd>
+      <dt>Landmark</dt><dd>{r.landmark ?? 'None given'}</dd>
+      <dt>Delivery type</dt><dd>{r.deliveryMode}{r.preferredTime ? ` · recipient available ${r.preferredTime}` : ''}</dd>
+      <dt>Call before arriving</dt><dd>{r.contactBeforeArrival === 'sender' ? `The sender · ${r.senderPhone ?? '—'}` : 'The recipient'}</dd>
+      <dt>Recipient photo</dt><dd>{r.photoConsent ? 'Allowed (sender says the recipient agreed)' : 'Not allowed: photograph the parcel only'}</dd>
+      {r.instructions && <><dt>Instructions</dt><dd>{r.instructions}</dd></>}
+    </dl>
+  </div>;
 }
 function clean(o: Record<string, unknown>) { return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)); }
 function describeEntry(data: Record<string, unknown>) {
@@ -160,7 +186,7 @@ function describeEntry(data: Record<string, unknown>) {
 function Action({ title, busy, onSubmit, children }: { title: string; busy: boolean; onSubmit: (f: FormData) => Promise<void> | void; children: ReactNode }) {
   return <details className={styles.action}><summary>{title}</summary><form onSubmit={e => { e.preventDefault(); void onSubmit(new FormData(e.currentTarget)); }}>{children}<button className={styles.primary} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></form></details>;
 }
-function MoveShipment({ state, busy, onMove }: { state: string; busy: boolean; onMove: (body: Record<string, unknown>, done: string) => Promise<void> }) {
+function MoveShipment({ state, busy, codeVerified, photoConsent, onMove }: { state: string; busy: boolean; codeVerified: boolean; photoConsent: boolean; onMove: (body: Record<string, unknown>, done: string) => Promise<void> }) {
   const options = allowedNext(state as ShipmentState, 'admin');
   const [to, setTo] = useState<string>(''), [error, setError] = useState('');
   const target = to || options[0] || '';
@@ -171,7 +197,7 @@ function MoveShipment({ state, busy, onMove }: { state: string; busy: boolean; o
       const files = (f.getAll('evidence') as File[]).filter(x => x.size > 0);
       const evidenceUploadIds = files.length ? await Promise.all(files.map(async x => (await uploadAdminProof(x)).id as string)) : undefined;
       await onMove(clean({ to: target, reason: f.get('reason') || undefined, evidenceUploadIds, bookingReference: f.get('booking') || undefined, riderName: f.get('riderName') || undefined, riderPhone: f.get('riderPhone') || undefined, riderIdReference: f.get('riderId') || undefined,
-        recipientConfirmation: f.get('signature') === 'on' ? 'signature' : undefined, exceptionApproved: f.get('exception') === 'on' ? true : undefined, occurredAt: f.get('at') ? new Date(String(f.get('at'))).toISOString() : undefined }), `Moved to ${label(target)}.`);
+        recipientConfirmation: f.get('code') === 'on' ? 'code' : f.get('signature') === 'on' ? 'signature' : undefined, includesRecipientPhoto: f.get('recipientPhoto') === 'on' ? true : undefined, exceptionApproved: f.get('exception') === 'on' ? true : undefined, occurredAt: f.get('at') ? new Date(String(f.get('at'))).toISOString() : undefined }), `Moved to ${label(target)}.`);
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not upload evidence.'); }
   }
   const needsEvidence = ['collected', 'delivered_pending_verification', 'delivery_verified', 'returned'].includes(target);
@@ -179,7 +205,8 @@ function MoveShipment({ state, busy, onMove }: { state: string; busy: boolean; o
     <label>Next status<select value={target} onChange={e => setTo(e.target.value)}>{options.map(o => <option key={o} value={o}>{label(o)}</option>)}</select></label>
     {target === 'rider_assigned' && <><label>Provider booking reference<input name="booking" required minLength={3} /></label><div className={styles.two}><label>Rider name<input name="riderName" required minLength={2} /></label><label>Rider phone<input name="riderPhone" required minLength={7} inputMode="tel" /></label></div><label>Rider ID reference<input name="riderId" required minLength={2} /></label></>}
     {needsEvidence && <label>Evidence photos{target === 'delivery_verified' ? ' (signature or exception evidence)' : ''}<input name="evidence" type="file" accept="image/jpeg,image/png,image/webp" multiple required={target !== 'delivery_verified'} /></label>}
-    {target === 'delivery_verified' && <><label className={styles.check}><input type="checkbox" name="signature" /> Recipient signature in the evidence</label><label className={styles.check}><input type="checkbox" name="exception" /> Approve a documented delivery exception (reason required)</label></>}
+    {needsEvidence && photoConsent && <label className={styles.check}><input type="checkbox" name="recipientPhoto" /> A photo shows the recipient (consent given)</label>}
+    {target === 'delivery_verified' && <>{codeVerified && <label className={styles.check}><input type="checkbox" name="code" defaultChecked /> Recipient gave the delivery code</label>}<label className={styles.check}><input type="checkbox" name="signature" /> Recipient signature in the evidence</label><label className={styles.check}><input type="checkbox" name="exception" /> Approve a documented delivery exception (reason required)</label></>}
     {['collected', 'delivered_pending_verification'].includes(target) && <label>When it happened (optional)<input name="at" type="datetime-local" /></label>}
     <label>Reason or note{['in_transit', 'collected', 'rider_assigned', 'preparing_parcel'].includes(target) ? ' (optional)' : ''}<input name="reason" minLength={5} /></label>
     {error && <div className={styles.error}>{error}</div>}

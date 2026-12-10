@@ -80,3 +80,4 @@ button.row:hover,.row[data-selected=true]{background:var(--c-fff5f0)}
 .termsForm>div{display:grid;grid-template-columns:1fr 160px;gap:8px;align-items:end}
 .termsForm label{display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:800}
 @media(max-width:640px){.head h1{font-size:28px}.facts{grid-template-columns:1fr}.two,.termsForm>div{grid-template-columns:1fr}.actions{grid-template-columns:1fr}}
+.recipient{margin-top:12px}.recipient .callout{margin-bottom:10px}

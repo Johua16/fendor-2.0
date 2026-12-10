@@ -67,7 +67,8 @@ export type DeliveryZone = { id: string; name: string; state: string; city: stri
 export type PackagingOption = {id:string;name:string;priceKobo:string};
 export const listPackagingOptions=()=>requestJson<{options:PackagingOption[]}>('/api/packaging-options');
 export const calculateOrderTotal=(id:string,version:number,packagingId:string,promoCode?:string)=>requestJson(`/api/orders/${encodeURIComponent(id)}/auto-quote`,{method:'POST',body:JSON.stringify({version,packagingId,...(promoCode?{promoCode}:{})})});
-export type DeliveryDetails = { zoneId:string; recipientName: string; phone: string; address: string; instructions: string; state: string; city: string; country: 'NG'; deliveryDate: string | null; proofId: string | null; trackingReference: string | null; attempts: number };
+export type DeliveryPlan = { landmark?: string; deliveryMode?: 'standard' | 'scheduled' | 'surprise'; preferredTime?: string; contactBeforeArrival?: 'recipient' | 'sender'; senderPhone?: string; photoConsent?: boolean };
+export type DeliveryDetails = DeliveryPlan & { zoneId:string; recipientName: string; phone: string; address: string; instructions: string; state: string; city: string; country: 'NG'; deliveryDate: string | null; proofId: string | null; trackingReference: string | null; attempts: number };
 export type OrderHistoryEvent = { id: string; from_state: string; to_state: string; event_type: string; order_version: number; created_at: string };
 
 type ErrorEnvelope = { error?: { code?: string; message?: string } };
@@ -182,7 +183,7 @@ export async function getDeliveryDetails(id: string, signal?: AbortSignal) {
   return requestJson<DeliveryDetails | null>(`/api/orders/${encodeURIComponent(id)}/delivery`, { signal });
 }
 
-export async function saveDeliveryDetails(id: string, input: { version: number; zoneId: string; recipientName: string; phone: string; address: string; instructions: string; deliveryDate: string }) {
+export async function saveDeliveryDetails(id: string, input: DeliveryPlan & { version: number; zoneId: string; recipientName: string; phone: string; address: string; instructions: string; deliveryDate: string }) {
   return requestJson<{ orderId: string; state: string; version: number }>(`/api/orders/${encodeURIComponent(id)}/delivery`, { method: 'POST', body: JSON.stringify(input) });
 }
 

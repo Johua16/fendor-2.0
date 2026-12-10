@@ -5,6 +5,9 @@ import { fixture } from './order-fixture.ts';
 import { seal } from '../src/lib/server/security.ts';
 import { logistics } from '../src/lib/server/logistics.ts';
 import { logisticsResponse } from '../src/lib/server/http-logistics.ts';
+import { checkout } from '../src/lib/server/checkout.ts';
+import { fulfilment } from '../src/lib/server/fulfilment.ts';
+import { assertPaymentGate, shipmentPaymentVerified } from '../src/lib/server/logistics-checkout.ts';
 import { SHIPMENT_STATES, assertTransition, allowedNext } from '../src/lib/logistics/states.ts';
 import { computeQuote, JAM_FORTE_PROPOSED_ZONES, splitShipmentTotal, zoneForArea } from '../src/lib/logistics/pricing.ts';
 import { classifyParcel } from '../src/lib/logistics/risk.ts';
@@ -143,7 +146,7 @@ async function setup() {
   async function markPaid(orderId: string) {
     await f.db.query("UPDATE order_requests SET total_kobo=10000,accepted_total_kobo=10000,payment_verified=true,state='confirmed',stock_held=false,reservation_expires_at=NULL WHERE id=$1", [orderId]);
   }
-  return { f, L, terms, card, reservedOrder, proof, markPaid, prepare, parcelPhoto, advance: (ms: number) => { clock += ms; } };
+  return { f, L, terms, card, reservedOrder, proof, markPaid, prepare, parcelPhoto, advance: (ms: number) => { clock += ms; }, now: () => clock };
 }
 const v = async (L: ReturnType<typeof logistics>, secret: string, id: string) => (await L.detail(secret, id)).shipment.version;
 
@@ -279,6 +282,20 @@ test('chain of custody after payment: preparation, booking, evidence and verifie
     await assert.rejects(L.transition(f.admin.secret, id, { version: await v(L, f.admin.secret, id), to: 'delivered_pending_verification' }), { code: 'DELIVERY_EVIDENCE_REQUIRED' });
     await L.transition(f.admin.secret, id, { version: await v(L, f.admin.secret, id), to: 'delivered_pending_verification', evidenceUploadIds: [await proof()] });
     await assert.rejects(L.transition(f.admin.secret, id, { version: await v(L, f.admin.secret, id), to: 'delivery_verified' }), { code: 'VERIFICATION_REQUIRED' });
+    // Delivery code: only the customer sees it; admins type what the rider reports, and wrong tries are kept.
+    const mine = (await L.customerView(f.customer.secret, a.id)).shipment!;
+    assert.match(mine.deliveryCode!, /^\d{6}$/);
+    assert.deepEqual((await L.customerView(f.other.secret, a.id)).shipment, null);
+    assert.equal(JSON.stringify(await L.detail(f.admin.secret, id)).includes(mine.deliveryCode!), false);
+    const wrong = mine.deliveryCode === '000000' ? '111111' : '000000';
+    const miss = await L.checkDeliveryCode(f.admin.secret, id, { version: await v(L, f.admin.secret, id), code: wrong });
+    assert.equal(miss.matched, false); assert.equal(miss.attemptsLeft, 4);
+    await assert.rejects(L.transition(f.admin.secret, id, { version: await v(L, f.admin.secret, id), to: 'delivery_verified', recipientConfirmation: 'code' }), { code: 'VERIFICATION_REQUIRED' });
+    assert.equal((await L.checkDeliveryCode(f.admin.secret, id, { version: await v(L, f.admin.secret, id), code: mine.deliveryCode })).matched, true);
+    assert.deepEqual((await L.detail(f.admin.secret, id)).deliveryCode, { issued: true, verified: true, attemptsLeft: 3 });
+    // No recipient photo without the sender's consent.
+    await assert.rejects(L.transition(f.admin.secret, id, { version: await v(L, f.admin.secret, id), to: 'delivery_verified', recipientConfirmation: 'code', includesRecipientPhoto: true, evidenceUploadIds: [await proof()] }), { code: 'PHOTO_CONSENT_REQUIRED' });
+    assert.equal((await L.customerView(f.customer.secret, a.id)).shipment!.deliveryCode, null);
     await assert.rejects(L.transition(f.admin.secret, id, { version: await v(L, f.admin.secret, id), to: 'delivery_verified', exceptionApproved: true, reason: 'Gateman received it' }), { code: 'VERIFICATION_REQUIRED' });
     const done = await L.transition(f.admin.secret, id, { version: await v(L, f.admin.secret, id), to: 'delivery_verified', exceptionApproved: true, reason: 'Recipient travelling; gateman signed', evidenceUploadIds: [await proof()] });
     assert.equal(done.state, 'delivery_verified');
@@ -385,3 +402,80 @@ test('an unmeasured parcel can be accepted before payment but not dispatched; de
     assert.equal((await L.detail(f.admin.secret, s.id)).riskCleared, false);
   } finally { await f.db.close(); }
 });
+
+async function withFlags<T>(flags: Record<string, string | undefined>, fn: () => Promise<T>) {
+  const previous = Object.fromEntries(Object.keys(flags).map(k => [k, process.env[k]]));
+  for (const [k, v] of Object.entries(flags)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  try { return await fn(); } finally { for (const [k, v] of Object.entries(previous)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+}
+
+test('checkout gate: payment waits for a provider-confirmed delivery price', () => withFlags({ LOGISTICS_ENABLED: 'true', LOGISTICS_CHECKOUT_GATE: 'true' }, async () => {
+  const { f, L, reservedOrder, advance, now } = await setup();
+  try {
+    const p = checkout(f.db, now), ship = fulfilment(f.db, KEY);
+    await f.db.query("INSERT INTO packaging_options(id,name,price_kobo) VALUES('wrap','Gift wrap',50000)");
+    const order = await reservedOrder();
+    const quote = async () => p.change(f.customer.secret, order.id, { version: (await p.summary(f.customer.secret, order.id)).version, packagingId: 'wrap' }, 'auto-quote');
+    await assert.rejects(L.ensureCheckoutShipment(f.other.secret, order.id), { code: 'NOT_FOUND' });
+    assert.deepEqual(await L.ensureCheckoutShipment(f.customer.secret, order.id), { opened: true });
+    assert.deepEqual(await L.ensureCheckoutShipment(f.customer.secret, order.id), { opened: false });
+    // No flat zone fee is used: the customer cannot get a total until the courier price is confirmed.
+    await assert.rejects(quote(), { code: 'LOGISTICS_QUOTE_PENDING' });
+    const id = (await f.db.query<{ id: string }>('SELECT id FROM shipments WHERE order_id=$1', [order.id])).rows[0].id;
+    const zone = (await f.db.query<{ zone_id: string }>('SELECT zone_id FROM order_deliveries WHERE order_id=$1', [order.id])).rows[0].zone_id;
+    await L.mapZoneArea(f.admin.secret, 'jam-forte', { deliveryZoneId: zone, zoneCode: '2' });
+    const confirm = async () => {
+      if ((await L.detail(f.admin.secret, id)).shipment.originArea !== 'Kubwa') await L.updateParcel(f.admin.secret, id, { version: await v(L, f.admin.secret, id), originArea: 'Kubwa' });
+      await L.verifyRoute(f.admin.secret, id, { version: await v(L, f.admin.secret, id), originChecked: true, destinationChecked: true });
+      const q = await L.issueQuote(f.admin.secret, id, { version: await v(L, f.admin.secret, id) });
+      await L.recordProviderAcceptance(f.admin.secret, id, { version: await v(L, f.admin.secret, id), quoteId: q.quote.id, providerReference: 'JAM-WA-77', declaredValueAccepted: true, windowStart: new Date(now() + 3600000).toISOString(), windowEnd: new Date(now() + 7200000).toISOString(), termsOverrideReason: 'Pilot override approved' });
+      return q.quote.id;
+    };
+    await confirm();
+    // The customer switches to a surprise delivery: the confirmed price no longer applies.
+    const plan = { zoneId: zone, recipientName: 'Ada', phone: '+2348011111111', address: '12 Example Close, Wuse 2', landmark: 'Opposite the pharmacy', deliveryMode: 'surprise', senderPhone: '+447700900000', photoConsent: false };
+    await assert.rejects(ship.delivery(f.customer.secret, order.id, { ...plan, senderPhone: '', version: (await p.summary(f.customer.secret, order.id)).version }), { code: 'INVALID_INPUT' });
+    await ship.delivery(f.customer.secret, order.id, { ...plan, version: (await p.summary(f.customer.secret, order.id)).version });
+    let detail = await L.detail(f.admin.secret, id);
+    assert.equal(detail.shipment.state, 'awaiting_logistics_quotation'); assert.equal(detail.shipment.deliveryMode, 'surprise');
+    assert.equal(detail.recipient.contactBeforeArrival, 'sender'); assert.equal(detail.recipient.landmark, 'Opposite the pharmacy');
+    await assert.rejects(quote(), { code: 'LOGISTICS_QUOTE_PENDING' });
+    const quoteId = await confirm();
+    await quote();
+    const summary = await p.summary(f.customer.secret, order.id);
+    const details = summary.quote!.details as { deliveryKobo: number; totalKobo: number; pricingSource: string; logisticsQuoteId: string };
+    assert.equal(details.deliveryKobo, 400000); assert.equal(details.pricingSource, 'logistics_quote'); assert.equal(details.logisticsQuoteId, quoteId);
+    await p.change(f.customer.secret, order.id, { version: summary.version, quoteId: summary.quote!.id, totalKobo: details.totalKobo }, 'accept-quote');
+    // Payment start re-checks the confirmed price and its expiry.
+    await f.db.transaction(t => assertPaymentGate(t, order.id, summary.quote!.id as string, now()));
+    advance(121 * 60000);
+    await assert.rejects(f.db.transaction(t => assertPaymentGate(t, order.id, summary.quote!.id as string, now())), { code: 'LOGISTICS_QUOTE_EXPIRED' });
+    advance(-121 * 60000);
+    // Verified payment moves the shipment to paid with the confirmed price kept.
+    let version = (await p.summary(f.admin.secret, order.id, true)).version;
+    const receipt = await p.change(f.admin.secret, order.id, { version, bankReference: 'BANK-GATE-1', receivedKobo: details.totalKobo, receiptNote: 'Transfer seen in bank' }, 'record-payment') as { paymentId: string; version: number };
+    await p.change(f.admin.secret, order.id, { version: receipt.version, paymentId: receipt.paymentId, bankReceiptChecked: true }, 'verify-payment');
+    detail = await L.detail(f.admin.secret, id);
+    assert.equal(detail.shipment.state, 'paid'); assert.equal(detail.shipment.acceptedQuoteId, quoteId);
+    assert.equal(detail.events.at(-1)?.type, 'payment_verified');
+    // Vendors are told to keep a surprise discreet.
+    assert.equal((await L.vendorView(f.vendor.secret, order.id)).discreet, true);
+  } finally { await f.db.close(); }
+}));
+
+test('payment verified on a shipment that was not ready: paid, acceptance cleared, needs a post-payment quote', () => withFlags({ LOGISTICS_ENABLED: 'true', LOGISTICS_CHECKOUT_GATE: undefined }, async () => {
+  const { f, L, reservedOrder, markPaid, now } = await setup();
+  try {
+    const order = await reservedOrder();
+    const s = await L.openShipment(f.admin.secret, order.id, { providerId: 'jam-forte' });
+    await f.db.transaction(t => assertPaymentGate(t, order.id, null, now())); // gate off: no check
+    await markPaid(order.id);
+    await f.db.transaction(t => shipmentPaymentVerified(t, order.id, now()));
+    const d = await L.detail(f.admin.secret, s.id);
+    assert.equal(d.shipment.state, 'paid'); assert.equal(d.shipment.acceptedQuoteId, null);
+    assert.match(d.events.at(-1)!.note as string, /Record a provider quote/);
+    // Flag off: nothing happens.
+    await withFlags({ LOGISTICS_ENABLED: undefined }, () => f.db.transaction(t => shipmentPaymentVerified(t, order.id, now())));
+    assert.equal((await L.detail(f.admin.secret, s.id)).shipment.version, d.shipment.version);
+  } finally { await f.db.close(); }
+}));

@@ -1,6 +1,6 @@
 // Logistics service: providers, terms, rate cards, shipments, quotes and custody.
 // Every entry point is unused unless LOGISTICS_ENABLED=true (see http-logistics.ts).
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor, uuid } from './catalogue.ts';
 import { fail, text } from './identity.ts';
@@ -26,7 +26,11 @@ type ShipmentRow = {
   accepted_quote_id: string | null; provider_accepted_at: Date | null; provider_acceptance_reference: string | null;
   booking_reference: string | null; private_rider: string | null; booked_at: Date | null;
   collected_at: Date | null; delivered_at: Date | null; verified_at: Date | null; created_at: Date; updated_at: Date;
+  delivery_code: string | null; delivery_code_issued_at: Date | null; delivery_code_attempts: number; delivery_code_verified_at: Date | null;
 };
+const DELIVERY_CODE_ATTEMPTS = 5;
+const CODE_VISIBLE_STATES: ReadonlySet<ShipmentState> = new Set(['rider_assigned', 'collected', 'in_transit', 'delivered_pending_verification']);
+type RecipientPlan = { recipientName?: string; phone?: string; address?: string; landmark?: string; instructions?: string; city?: string; state?: string; deliveryMode?: string; preferredTime?: string; contactBeforeArrival?: string; senderPhone?: string; photoConsent?: boolean };
 type QuoteRow = { id: string; shipment_id: string; provider_id: string; rate_card_id: string | null; terms_version: number; zone_code: string | null; origin_area: string; destination_zone_id: string; breakdown: Record<string, unknown>; total_kobo: string; provider_cost_kobo: string; expires_at: Date; amends_quote_id: string | null; amendment_reason: string | null; created_at: Date };
 
 const CUSTODIAN: Partial<Record<ShipmentState, 'vendor' | 'provider' | 'recipient' | 'fendora'>> = {
@@ -43,6 +47,32 @@ function optionalText(value: unknown, name: string, min: number, max: number) { 
 function date(value: unknown, name: string): Date {
   if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) fail(400, 'INVALID_INPUT', `Check ${name}.`);
   return new Date(value);
+}
+
+type OrderFacts = { id: string; state: string; payment_verified: boolean; customer_id: string; vendor_id: string };
+/**
+ * Creates the one shipment for an order (caller holds the order row lock and has checked access).
+ * Declared value defaults to the gift's price at order time, origin to the vendor's pickup area and
+ * delivery mode to the customer's delivery plan; admins may change each.
+ */
+export async function createShipment(t: Sql, o: OrderFacts, providerId: string, by: string | null, role: 'admin' | 'system', note: string, key: string) {
+  const termsRow = (await t.query<{ terms: unknown }>('SELECT terms FROM logistics_provider_terms WHERE provider_id=$1 ORDER BY version DESC LIMIT 1', [providerId])).rows[0];
+  if (!termsRow) fail(409, 'TERMS_REQUIRED', 'Publish terms for this provider first.');
+  const terms = parseTerms(termsRow.terms);
+  const delivery = (await t.query<{ zone_id: string; private_details: string }>('SELECT zone_id,private_details FROM order_deliveries WHERE order_id=$1', [o.id])).rows[0];
+  const plan = delivery ? unseal(delivery.private_details, key) as { deliveryMode?: string } : {};
+  const mode = ['scheduled', 'surprise'].includes(plan.deliveryMode ?? '') ? plan.deliveryMode : 'standard';
+  const state: ShipmentState = o.payment_verified ? 'paid' : ['reserved', 'awaiting_payment'].includes(o.state) ? 'awaiting_logistics_quotation' : 'awaiting_vendor_confirmation';
+  const snapshot = (await t.query<{ product_snapshot: { unitPriceKobo?: number }; quantity: number }>('SELECT product_snapshot,quantity FROM order_requests WHERE id=$1', [o.id])).rows[0];
+  const declared = typeof snapshot.product_snapshot?.unitPriceKobo === 'number' && snapshot.product_snapshot.unitPriceKobo > 0 ? snapshot.product_snapshot.unitPriceKobo * snapshot.quantity : null;
+  const origin = (await t.query<{ area: string }>('SELECT area FROM vendor_pickup_areas WHERE vendor_user_id=$1', [o.vendor_id])).rows[0]?.area ?? null;
+  const risk = classifyParcel({ declaredValueKobo: declared, categories: [] }, terms);
+  const id = randomUUID(), reference = `FSH-${randomBytes(4).toString('hex').toUpperCase()}`;
+  await t.query('INSERT INTO shipments(id,order_id,provider_id,reference,state,destination_zone_id,risk_class,risk_reasons,high_value,declared_value_kobo,origin_area,delivery_mode,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)',
+    [id, o.id, providerId, reference, state, delivery?.zone_id ?? null, risk.riskClass, JSON.stringify(risk.reasons), risk.highValue, declared, origin, mode, by]);
+  await t.query('INSERT INTO shipment_events(id,shipment_id,shipment_version,actor_id,actor_role,event_type,from_state,to_state,note) VALUES($1,$2,0,$3,$4,$5,$6,$7,$8)',
+    [randomUUID(), id, by, role, 'shipment_opened', 'new', state, o.payment_verified ? 'Opened after payment (checkout gate off).' : note]);
+  return id;
 }
 
 export function logistics(db: Database, key: string, now: () => number = Date.now) {
@@ -110,6 +140,13 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
     if (s.high_value && (!s.provider_approval_reference || !s.insurance_note)) return false;
     if (s.risk_class === 'standard' || s.risk_approved_at !== null) return true;
     return stage === 'acceptance' && s.risk_reasons.every(r => MEASUREMENT_PENDING_REASONS.includes(r));
+  }
+  async function recipientPlan(t: Sql, orderId: string): Promise<RecipientPlan> {
+    const row = (await t.query<{ private_details: string }>('SELECT private_details FROM order_deliveries WHERE order_id=$1', [orderId])).rows[0];
+    return row ? unseal(row.private_details, key) as RecipientPlan : {};
+  }
+  function codeStatus(s: ShipmentRow) {
+    return { issued: !!s.delivery_code, verified: !!s.delivery_code_verified_at, attemptsLeft: Math.max(0, DELIVERY_CODE_ATTEMPTS - s.delivery_code_attempts) };
   }
   async function preparationEntries(t: Sql, shipmentId: string): Promise<PreparationEntry[]> {
     return (await t.query<{ task: PreparationEntry['task']; data: PreparationEntry['data']; upload_ids: string[]; created_at: Date; actor_role: 'vendor' | 'admin' }>(
@@ -291,20 +328,30 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         if (['unavailable', 'cancelled', 'refunded', 'returned', 'draft'].includes(o.state)) fail(409, 'ORDER_NOT_SHIPPABLE', 'This order cannot be shipped.');
         if (by === o.customer_id || by === o.vendor_id) fail(403, 'SELF_REVIEW', 'Another operator must handle this order.');
         await provider(t, providerId);
-        const { terms } = await currentTerms(t, providerId);
-        const zone = (await t.query<{ zone_id: string }>('SELECT zone_id FROM order_deliveries WHERE order_id=$1', [orderId])).rows[0];
-        const state: ShipmentState = o.payment_verified ? 'paid' : ['reserved', 'awaiting_payment'].includes(o.state) ? 'awaiting_logistics_quotation' : 'awaiting_vendor_confirmation';
-        // Declared value defaults to the gift's price at order time (documented; the admin may change it).
-        const snapshot = (await t.query<{ product_snapshot: { unitPriceKobo?: number }; quantity: number }>('SELECT product_snapshot,quantity FROM order_requests WHERE id=$1', [orderId])).rows[0];
-        const declared = typeof snapshot.product_snapshot?.unitPriceKobo === 'number' && snapshot.product_snapshot.unitPriceKobo > 0 ? snapshot.product_snapshot.unitPriceKobo * snapshot.quantity : null;
-        const origin = (await t.query<{ area: string }>('SELECT area FROM vendor_pickup_areas WHERE vendor_user_id=$1', [o.vendor_id])).rows[0]?.area ?? null;
-        const risk = classifyParcel({ declaredValueKobo: declared, categories: [] }, terms);
-        const id = randomUUID(), reference = `FSH-${randomBytes(4).toString('hex').toUpperCase()}`;
-        await t.query('INSERT INTO shipments(id,order_id,provider_id,reference,state,destination_zone_id,risk_class,risk_reasons,high_value,declared_value_kobo,origin_area,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
-          [id, orderId, providerId, reference, state, zone?.zone_id ?? null, risk.riskClass, JSON.stringify(risk.reasons), risk.highValue, declared, origin, by]);
-        await t.query("INSERT INTO shipment_events(id,shipment_id,shipment_version,actor_id,actor_role,event_type,from_state,to_state,note) VALUES($1,$2,0,$3,'admin','shipment_opened','new',$4,$5)",
-          [randomUUID(), id, by, state, o.payment_verified ? 'Opened after payment (checkout gate off).' : '']);
+        const id = await createShipment(t, o, providerId, by, 'admin', '', key);
         return presentAdmin((await t.query<ShipmentRow>('SELECT * FROM shipments WHERE id=$1', [id])).rows[0]);
+      });
+    },
+    /**
+     * Checkout gate: when the customer asks for a total, make sure the order has a shipment so Fendora
+     * can quote it. Uses LOGISTICS_DEFAULT_PROVIDER, or the only active provider. Committed on its own
+     * so the shipment survives the "price not confirmed yet" answer that follows.
+     */
+    async ensureCheckoutShipment(secret: string | undefined, orderId: string) {
+      return tx(async t => {
+        const by = await actor(t, secret, 'customer');
+        await t.query('SELECT id FROM order_requests WHERE id=$1 FOR UPDATE', [uuid(orderId)]);
+        const o = await order(t, orderId);
+        if (o.customer_id !== by) fail(404, 'NOT_FOUND', 'Order not found.');
+        const existing = (await t.query<{ id: string }>('SELECT id FROM shipments WHERE order_id=$1', [orderId])).rows[0];
+        if (existing || o.state !== 'reserved' || o.payment_verified) return { opened: false };
+        if (!(await t.query('SELECT 1 FROM order_deliveries WHERE order_id=$1', [orderId])).rows.length) return { opened: false };
+        const preferred = process.env.LOGISTICS_DEFAULT_PROVIDER?.trim();
+        const active = (await t.query<{ id: string }>('SELECT id FROM logistics_providers WHERE active ORDER BY id')).rows.map(r => r.id);
+        const providerId = preferred && active.includes(preferred) ? preferred : active.length === 1 ? active[0] : null;
+        if (!providerId) fail(503, 'LOGISTICS_UNAVAILABLE', 'Delivery booking is not available right now. Contact Fendora support.');
+        await createShipment(t, o, providerId, null, 'system', 'Opened at checkout; awaiting a provider-confirmed delivery price.', key);
+        return { opened: true };
       });
     },
     async updateParcel(secret: string | undefined, id: string, input: Record<string, unknown>) {
@@ -520,8 +567,10 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
           await t.query('UPDATE shipments SET booking_reference=$2,private_rider=$3,booked_at=now() WHERE id=$1', [s.id, booked.bookingReference, seal(booked.rider, key)]);
           bookingRecorded = true;
         }
+        // A photo of the recipient is only ever recorded when the sender said the recipient agreed.
+        if (input.includesRecipientPhoto === true && !(await recipientPlan(t, s.order_id)).photoConsent) fail(409, 'PHOTO_CONSENT_REQUIRED', 'The sender did not give consent for a photo of the recipient. Use a photo of the parcel at the door instead.');
         const exceptionApproved = to === 'delivery_verified' && input.exceptionApproved === true && files.length > 0 && !!reason;
-        const recipientConfirmation = to === 'delivery_verified' && input.recipientConfirmation === 'signature' && files.length > 0;
+        const recipientConfirmation = to === 'delivery_verified' && ((input.recipientConfirmation === 'signature' && files.length > 0) || (input.recipientConfirmation === 'code' && !!s.delivery_code_verified_at));
         const facts: TransitionFacts = {
           orderReserved: ['reserved', 'awaiting_payment', 'confirmed', 'preparing', 'ready_for_dispatch', 'out_for_delivery', 'delivered'].includes(o.state),
           quoteIssued: await quoteCurrent(t, s, !PRE_PAYMENT_STATES.has(s.state) || to === 'paid'),
@@ -532,12 +581,49 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         };
         assertTransition(s.state, to, role, facts);
         if (to === 'ready_for_pickup' && s.state === 'rider_assigned') await t.query('UPDATE shipments SET booking_reference=NULL,private_rider=NULL,booked_at=NULL WHERE id=$1', [s.id]);
+        // The customer gets a 6-digit delivery code once a rider is booked; the recipient (or, for a surprise, the sender) gives it at handover.
+        if (to === 'rider_assigned' && !s.delivery_code) await t.query('UPDATE shipments SET delivery_code=$2,delivery_code_issued_at=now(),delivery_code_attempts=0,delivery_code_verified_at=NULL WHERE id=$1', [s.id, seal({ code: String(randomInt(0, 1_000_000)).padStart(6, '0') }, key)]);
         const at = occurredAt ?? new Date(now());
         if (to === 'collected') await t.query('UPDATE shipments SET collected_at=$2 WHERE id=$1', [s.id, at]);
         if (to === 'delivered_pending_verification') await t.query('UPDATE shipments SET delivered_at=$2 WHERE id=$1', [s.id, at]);
         if (to === 'delivery_verified') await t.query('UPDATE shipments SET verified_at=now(),verified_by=$2 WHERE id=$1', [s.id, by]);
         const type = to === 'delivery_verified' ? (exceptionApproved && !recipientConfirmation ? 'delivery_exception_approved' : 'delivery_verified') : `moved_to_${to}`;
-        return event(t, s, by, role, type, to, reason ?? '', files, occurredAt);
+        const how = to === 'delivery_verified' && recipientConfirmation ? (input.recipientConfirmation === 'code' ? 'Recipient gave the delivery code.' : 'Recipient signature recorded.') : '';
+        const photo = input.includesRecipientPhoto === true ? 'Includes a consented photo of the recipient.' : '';
+        return event(t, s, by, role, type, to, [reason, how, photo].filter(Boolean).join(' '), files, occurredAt);
+      });
+    },
+
+    /** Admin types the code the rider reports. Each wrong try is counted and kept, even though the answer is "no". */
+    async checkDeliveryCode(secret: string | undefined, id: string, input: Record<string, unknown>) {
+      const code = typeof input.code === 'string' ? input.code.replace(/\s/g, '') : '';
+      if (!/^\d{6}$/.test(code)) fail(400, 'INVALID_INPUT', 'Enter the 6-digit delivery code.');
+      return tx(async t => {
+        const by = await actor(t, secret, 'admin');
+        const s = await lockShipment(t, id, input.version);
+        const o = await order(t, s.order_id);
+        if (by === o.customer_id || by === o.vendor_id) fail(403, 'SELF_REVIEW', 'Another operator must handle this order.');
+        if (!['delivered_pending_verification', 'incident_under_investigation'].includes(s.state)) fail(409, 'INVALID_STATE', 'Record the rider’s delivery report first.');
+        if (!s.delivery_code) fail(409, 'CODE_NOT_ISSUED', 'No delivery code was issued for this shipment. Use a signature or an approved exception.');
+        if (s.delivery_code_verified_at) return { ...(await event(t, s, by, 'admin', 'delivery_code_checked', s.state, 'Code already confirmed.')), matched: true, attemptsLeft: codeStatus(s).attemptsLeft };
+        if (s.delivery_code_attempts >= DELIVERY_CODE_ATTEMPTS) fail(409, 'CODE_LOCKED', 'Too many wrong codes. Use a signature or an approved documented exception.');
+        const matched = (unseal(s.delivery_code, key) as { code: string }).code === code;
+        await t.query(`UPDATE shipments SET delivery_code_attempts=delivery_code_attempts+1${matched ? ',delivery_code_verified_at=now()' : ''} WHERE id=$1`, [s.id]);
+        const attemptsLeft = Math.max(0, DELIVERY_CODE_ATTEMPTS - s.delivery_code_attempts - 1);
+        const result = await event(t, s, by, 'admin', matched ? 'delivery_code_confirmed' : 'delivery_code_wrong', s.state, matched ? 'Delivery code matched.' : `Wrong delivery code (${attemptsLeft} tries left).`);
+        return { ...result, matched, attemptsLeft };
+      });
+    },
+    /** The customer's own view: progress and, once a rider is booked, the delivery code. Never rider phone or provider cost. */
+    async customerView(secret: string | undefined, orderId: string) {
+      return tx(async t => {
+        const by = await actor(t, secret, 'customer');
+        const s = (await t.query<ShipmentRow & { customer_id: string }>('SELECT s.*,o.customer_id FROM shipments s JOIN order_requests o ON o.id=s.order_id WHERE s.order_id=$1', [uuid(orderId)])).rows[0];
+        if (!s || s.customer_id !== by) return { shipment: null };
+        const showCode = !!s.delivery_code && !s.delivery_code_verified_at && CODE_VISIBLE_STATES.has(s.state);
+        return { shipment: { reference: s.reference, state: s.state, deliveryMode: s.delivery_mode, windowStart: s.window_start, windowEnd: s.window_end,
+          deliveryCode: showCode ? (unseal(s.delivery_code!, key) as { code: string }).code : null, codeConfirmed: !!s.delivery_code_verified_at,
+          collectedAt: s.collected_at, deliveredAt: s.delivered_at, verifiedAt: s.verified_at } };
       });
     },
 
@@ -591,7 +677,10 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const quotes = (await t.query<QuoteRow>('SELECT * FROM shipment_quotes WHERE shipment_id=$1 ORDER BY created_at DESC,id DESC LIMIT 50', [s.id])).rows.map(presentQuote);
         const events = (await t.query('SELECT id,shipment_version AS version,actor_id AS "actorId",actor_role AS "actorRole",event_type AS type,from_state AS "from",to_state AS "to",custodian,note,evidence_upload_ids AS "evidenceUploadIds",occurred_at AS "occurredAt",created_at AS "createdAt" FROM shipment_events WHERE shipment_id=$1 ORDER BY shipment_version', [s.id])).rows;
         const prep = checklist(await preparationEntries(t, s.id));
-        return { shipment: presentAdmin(s), quotes, events, preparation: prep.tasks, preparationComplete: await preparationComplete(t, s), riskCleared: riskCleared(s) };
+        const plan = await recipientPlan(t, s.order_id);
+        const recipient = { name: plan.recipientName ?? null, phone: plan.phone ?? null, address: plan.address ?? null, landmark: plan.landmark || null, instructions: plan.instructions || null, area: plan.city ?? null,
+          deliveryMode: plan.deliveryMode ?? 'standard', preferredTime: plan.preferredTime || null, contactBeforeArrival: plan.contactBeforeArrival ?? 'recipient', senderPhone: plan.senderPhone || null, photoConsent: plan.photoConsent === true };
+        return { shipment: presentAdmin(s), quotes, events, preparation: prep.tasks, preparationComplete: await preparationComplete(t, s), riskCleared: riskCleared(s), recipient, deliveryCode: codeStatus(s) };
       });
     },
     async pickupArea(secret: string | undefined) {
@@ -662,7 +751,9 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         return { preparation: prep.tasks.map(task => ({ code: task.code, label: task.label, help: task.help, done: task.done, entry: task.entry ? { data: task.entry.data, uploadIds: task.entry.uploadIds, createdAt: task.entry.createdAt } : null })), preparationComplete: prep.complete,
           id: s.id, reference: s.reference, state: s.state, version: s.version, windowStart: s.window_start, windowEnd: s.window_end,
           weightGrams: s.weight_grams, dimensionsMm: s.length_mm ? [s.length_mm, s.width_mm, s.height_mm] : null,
-          bookingReference: s.booking_reference, rider: rider ? { name: rider.name, idReference: rider.idReference } : null };
+          bookingReference: s.booking_reference, rider: rider ? { name: rider.name, idReference: rider.idReference } : null,
+          // Surprise gifts: nothing on or in the parcel may reveal the sender, the price or Fendora's invoice.
+          deliveryMode: s.delivery_mode, discreet: s.delivery_mode === 'surprise' };
       });
     },
   };

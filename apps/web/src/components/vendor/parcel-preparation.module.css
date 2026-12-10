@@ -23,3 +23,4 @@
 .error{padding:10px 14px;background:var(--c-fff1e9);color:var(--c-a83d1b);border-radius:10px;margin-top:12px;font-size:13px}
 .areaForm{display:flex;flex-direction:column;gap:10px;margin-top:18px}
 @media(max-width:560px){.three{grid-template-columns:1fr}.task form,.task>p,.saved{margin-left:0}}
+.discreet{margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--c-fff5f0);border:1px solid var(--c-e5c9bc)}.discreet b{font-size:13px}.discreet p{margin:3px 0 0;font-size:12px;color:var(--c-6f625d)}

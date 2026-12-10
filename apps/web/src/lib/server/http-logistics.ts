@@ -20,6 +20,7 @@ import { logistics, logisticsEnabled } from './logistics.ts';
 //         GET  /api/admin/logistics/shipments/:id
 //         POST /api/admin/logistics/shipments/:id/<action>         see ACTIONS (incl. preparation)
 //  Any    GET  /api/logistics/status                             {enabled} (no database access)
+//  Customer GET /api/logistics/orders/:orderId                 own order: progress + delivery code once a rider is booked
 //  Vendor GET  /api/vendor/logistics/orders/:orderId
 //         GET  /api/vendor/logistics/pickup-area
 //         POST /api/vendor/logistics/pickup-area                   {area,version?}
@@ -34,12 +35,14 @@ const ACTIONS: Record<string, string[]> = {
   'amend-quote': ['version', 'reason', 'totalKobo', 'providerCostKobo'],
   reassign: ['version', 'providerId', 'reason'],
   preparation: ['version', 'task', 'note', 'serials', 'notApplicable', 'reason', 'weightGrams', 'dimensionsMm', 'reference', 'confirmed', 'uploadIds'],
-  transition: ['version', 'to', 'reason', 'evidenceUploadIds', 'occurredAt', 'bookingReference', 'riderName', 'riderPhone', 'riderIdReference', 'recipientConfirmation', 'exceptionApproved'],
+  transition: ['version', 'to', 'reason', 'evidenceUploadIds', 'occurredAt', 'bookingReference', 'riderName', 'riderPhone', 'riderIdReference', 'recipientConfirmation', 'exceptionApproved', 'includesRecipientPhoto'],
+  'delivery-code': ['version', 'code'],
 };
 export async function logisticsResponse(req: Request, path: string[], db: Database, secret: string | undefined, headers: Headers, settings: { outboxKey: string }): Promise<Response | null> {
   const admin = path[0] === 'admin' && path[1] === 'logistics', vendor = path[0] === 'vendor' && path[1] === 'logistics';
   if (path.length === 2 && path[0] === 'logistics' && path[1] === 'status' && req.method === 'GET') return Response.json({ enabled: logisticsEnabled() }, { headers });
-  if (!admin && !vendor) return null;
+  const customer = path[0] === 'logistics' && path[1] === 'orders' && path.length === 3;
+  if (!admin && !vendor && !customer) return null;
   if (!logisticsEnabled()) fail(404, 'NOT_FOUND', 'Endpoint not found.');
   const service = logistics(db, settings.outboxKey), p = path.slice(2), json = (value: unknown) => Response.json(value, { headers });
   const fields = async (allowed: string[]) => {
@@ -47,6 +50,11 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
     if (Object.keys(input).some(k => !allowed.includes(k))) fail(400, 'UNKNOWN_FIELD', 'Unexpected request fields.');
     return input;
   };
+  if (customer) {
+    if (req.method !== 'GET') fail(404, 'NOT_FOUND', 'Endpoint not found.');
+    const noStore = new Headers(headers); noStore.set('cache-control', 'no-store');
+    return Response.json(await service.customerView(secret, path[2]), { headers: noStore });
+  }
   if (vendor) {
     if (req.method === 'GET' && p.length === 2 && p[0] === 'orders') return json(await service.vendorView(secret, p[1]));
     if (p.length === 1 && p[0] === 'pickup-area') return json(req.method === 'GET' ? await service.pickupArea(secret) : await service.savePickupArea(secret, await fields(['area', 'version'])));
@@ -85,6 +93,7 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
         case 'reassign': return json(await service.reassignProvider(secret, id, input));
         case 'transition': return json(await service.transition(secret, id, input, 'admin'));
         case 'preparation': return json(await service.recordPreparation(secret, id, input, 'admin'));
+        case 'delivery-code': return json(await service.checkDeliveryCode(secret, id, input));
       }
     }
   }

@@ -57,13 +57,18 @@ const dispatchReady = (f: TransitionFacts) => {
   rule(f.declaredValueConfirmed, 'DECLARED_VALUE_UNCONFIRMED', 'Confirm the declared value and liability terms before dispatch.');
   rule(f.riskCleared, 'RISK_REVIEW_REQUIRED', 'This parcel needs an approved risk review before dispatch.');
 };
+// Payment verified by the payment flow. Money already taken is never refused here: a shipment that was
+// not ready (gate off, or its quote expired mid-payment) moves to paid and gets a post-payment quote.
+const paidCheck = (f: TransitionFacts) => rule(f.paymentVerified, 'PAYMENT_REQUIRED', 'Payment is not verified.');
 const T: Partial<Record<ShipmentState, Partial<Record<ShipmentState, Rule>>>> = {
   awaiting_vendor_confirmation: {
     awaiting_logistics_quotation: { roles: ['admin', 'system'], check: f => rule(f.orderReserved, 'VENDOR_CONFIRMATION_REQUIRED', 'The vendor has not confirmed stock yet.') },
+    paid: { roles: ['system'], check: paidCheck }, // payment never waits on logistics once money is taken
     cancelled: { roles: ['admin', 'system'], check: reason },
   },
   awaiting_logistics_quotation: {
     awaiting_logistics_acceptance: { roles: ['admin', 'system'], check: f => rule(f.quoteIssued, 'QUOTE_REQUIRED', 'Issue a delivery quote first.') },
+    paid: { roles: ['system'], check: paidCheck }, // payment never waits on logistics once money is taken
     cancelled: { roles: ['admin', 'system'], check: reason },
   },
   awaiting_logistics_acceptance: {
@@ -74,13 +79,11 @@ const T: Partial<Record<ShipmentState, Partial<Record<ShipmentState, Rule>>>> = 
       rule(f.riskCleared, 'RISK_REVIEW_REQUIRED', 'This parcel needs an approved risk review.');
     } },
     awaiting_logistics_quotation: { roles: ['admin', 'system'], check: reason },
+    paid: { roles: ['system'], check: paidCheck }, // payment never waits on logistics once money is taken
     cancelled: { roles: ['admin', 'system'], check: reason },
   },
   ready_for_payment: {
-    paid: { roles: ['system', 'admin'], check: f => {
-      rule(f.paymentVerified, 'PAYMENT_REQUIRED', 'Payment is not verified.');
-      rule(f.quoteIssued, 'QUOTE_EXPIRED', 'The delivery quote expired before payment; review before preparing.');
-    } },
+    paid: { roles: ['system', 'admin'], check: paidCheck },
     awaiting_logistics_quotation: { roles: ['admin', 'system'], check: reason },
     cancelled: { roles: ['admin', 'system'], check: reason },
   },
