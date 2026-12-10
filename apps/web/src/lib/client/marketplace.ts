@@ -20,9 +20,9 @@ export type CatalogueProduct = {
   /** Live flash sale: priceKobo is already the sale price and compareAtKobo the regular price. */
   flashSale?: null | { id: string; title: string; percentOff: number; endsAt: string; fundedBy: 'vendor' | 'fendora' };
 };
-export type PublicStore = { name: string; slug: string; verifiedSince: string | null; headline?: string; tagline?: string; accent?: string | null; logoPath?: string | null; bannerPath?: string | null };
+export type PublicStore = { name: string; slug: string; verifiedSince: string | null; headline?: string; tagline?: string; story?: string; accent?: string | null; logoPath?: string | null; bannerPath?: string | null };
 export type StoreProduct = CatalogueProduct & { badge?: 'bestseller' | 'new' | null };
-export type StoreBranding = { headline: string; tagline: string; accent: string | null; logoPath: string | null; bannerPath: string | null; version: number };
+export type StoreBranding = { headline: string; tagline: string; story: string; accent: string | null; logoPath: string | null; bannerPath: string | null; version: number };
 export type VendorProduct=CatalogueProduct&{status:'draft'|'under_review'|'approved'|'paused'|'rejected';version:number;reviewNote:string|null;sku:string;stockQuantity:number;reservedQuantity:number};
 
 export type OrderRequest = {

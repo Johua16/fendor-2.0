@@ -39,7 +39,7 @@ test('public storefronts show approved vendors and their live products without p
     const vendor=await account(db,'vendor'),quiet=await account(db,'vendor','Quiet Shop');
     const slug=storeSlug('Mama’s Cakes & Gifts',vendor.id);
     const empty=await shops.detail(slug,new URLSearchParams());
-    assert.deepEqual(empty.store,{name:'Mama’s Cakes & Gifts',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'',tagline:'',accent:null,logoPath:null,bannerPath:null});
+    assert.deepEqual(empty.store,{name:'Mama’s Cakes & Gifts',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'',tagline:'',story:'',accent:null,logoPath:null,bannerPath:null});
     assert.equal(empty.products.length,0);
     assert.equal((await shops.detail(storeSlug('Quiet Shop',quiet.id),new URLSearchParams())).store.name,'Quiet Shop');
     assert.deepEqual((await shops.list()).stores,[],'directory lists only stores with live products');
@@ -59,7 +59,7 @@ test('public storefronts show approved vendors and their live products without p
     assert.deepEqual((await api.detail(product.id)).vendor,{name:'Mama’s Cakes & Gifts',storeSlug:slug});
     const serialised=JSON.stringify([page,await shops.list()]);
     for(const secret of [vendor.id,'Private Close','RC-SECRET-1','@example.com','stockQuantity','sku']) assert.equal(serialised.includes(secret),false,secret);
-    assert.deepEqual((await shops.list()).stores,[{name:'Mama’s Cakes & Gifts',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'',tagline:'',accent:null,logoPath:null,bannerPath:null,productCount:1}]);
+    assert.deepEqual((await shops.list()).stores,[{name:'Mama’s Cakes & Gifts',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'',tagline:'',story:'',accent:null,logoPath:null,bannerPath:null,productCount:1}]);
 
     // Renamed vendors keep working links; the page receives the canonical slug to redirect to.
     assert.equal((await shops.detail(`old-name-${slug.slice(-6)}`,new URLSearchParams())).store.slug,slug);
@@ -90,7 +90,7 @@ test('vendors brand their store; badges and sale prices come from real data',asy
     for(const [id,owner] of [[logo,vendor.id],[banner,vendor.id],[foreign,other.id]]) await db.query("INSERT INTO uploads(id,owner_id,purpose,payload,bytes,status) VALUES($1,$2,'product','fixture',1,'approved')",[id,owner]);
 
     await assert.rejects(branding.get(customer.secret),{code:'FORBIDDEN'});
-    assert.deepEqual(await branding.get(vendor.secret),{headline:'',tagline:'',accent:null,logoPath:null,bannerPath:null,version:0});
+    assert.deepEqual(await branding.get(vendor.secret),{headline:'',tagline:'',story:'',accent:null,logoPath:null,bannerPath:null,version:0});
     const settings={version:0,headline:'Find your signature scent',tagline:'Premium perfumes, delivered by Fendora',accent:'#7C3AED',logoPath:`/api/media/${logo}`,bannerPath:`/api/media/${banner}`};
     await assert.rejects(branding.save(vendor.secret,{...settings,accent:'purple'}),{code:'INVALID_INPUT'});
     await assert.rejects(branding.save(vendor.secret,{...settings,accent:'#7c3aed;background:url(x)'}),{code:'INVALID_INPUT'});
@@ -101,7 +101,13 @@ test('vendors brand their store; badges and sale prices come from real data',asy
     assert.equal(saved.headline,'Find your signature scent');
     assert.equal(saved.version,1);
     await assert.rejects(branding.save(vendor.secret,settings),{code:'STALE_VERSION'});
-    assert.equal((await db.query("SELECT id FROM operation_audit WHERE action='store_profile_updated'")).rows.length,1);
+    // Our story: keeps paragraph breaks, caps at 600 characters, and is kept when a save leaves it out.
+    await assert.rejects(branding.save(vendor.secret,{...settings,version:1,story:'x'.repeat(601)}),{code:'INVALID_INPUT'});
+    const told=await branding.save(vendor.secret,{...settings,version:1,story:'  We blend   in Abuja.\r\n\n\n\nEvery bottle is sealed by hand.\u0007 '});
+    assert.equal(told.story,'We blend in Abuja.\n\nEvery bottle is sealed by hand.');
+    const kept=await branding.save(vendor.secret,{...settings,version:2});
+    assert.equal(kept.story,'We blend in Abuja.\n\nEvery bottle is sealed by hand.');
+    assert.equal((await db.query("SELECT id FROM operation_audit WHERE action='store_profile_updated'")).rows.length,3);
 
     // Sale price: must be above the selling price; shown only on public products when higher.
     await assert.rejects(api.create(vendor.secret,{...input,compareAtKobo:2500000}),{code:'INVALID_INPUT'});
@@ -112,7 +118,7 @@ test('vendors brand their store; badges and sale prices come from real data',asy
     await db.query("UPDATE products SET created_at=now()-interval '30 days' WHERE id=$1",[old.id]);
 
     let page=await shops.detail(slug,new URLSearchParams());
-    assert.deepEqual(page.store,{name:'Fragrance Haven',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'Find your signature scent',tagline:'Premium perfumes, delivered by Fendora',accent:'#7c3aed',logoPath:`/api/media/${logo}`,bannerPath:`/api/media/${banner}`});
+    assert.deepEqual(page.store,{name:'Fragrance Haven',slug,verifiedSince:'2026-11-02T10:00:00.000Z',headline:'Find your signature scent',tagline:'Premium perfumes, delivered by Fendora',story:'We blend in Abuja.\n\nEvery bottle is sealed by hand.',accent:'#7c3aed',logoPath:`/api/media/${logo}`,bannerPath:`/api/media/${banner}`});
     const byId=new Map(page.products.map(p=>[p.id,p]));
     assert.equal(byId.get(onSale.id)?.compareAtKobo,3000000);
     assert.equal(byId.get(old.id)?.compareAtKobo,null);

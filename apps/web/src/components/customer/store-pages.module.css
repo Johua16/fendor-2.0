@@ -185,3 +185,12 @@
 .pick,.pick:first-child{flex:0 0 74%;aspect-ratio:4/5;scroll-snap-align:start}
 .pickText b{font-size:20px}
 }
+/* "Our story" (2026-12-10): the vendor's own introduction, set like a magazine standfirst. */
+.story{margin-top:44px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:36px;padding:34px 36px;border-radius:var(--radius-lg);background:var(--c-ffffff);border:1px solid var(--hairline);box-shadow:var(--shadow-sm);position:relative;overflow:hidden;--accent:var(--c-fd7a49)}
+.story::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--accent)}
+.story h2{font-size:30px;line-height:1.1;margin:0;overflow-wrap:anywhere}
+.storyText p{margin:0 0 14px;font-size:16px;line-height:1.75;color:var(--c-4e4542);white-space:pre-line;overflow-wrap:anywhere}
+.storyText p:first-child::first-letter{font-size:2.4em;font-weight:700;float:left;line-height:.95;margin:4px 8px 0 0;color:var(--accent)}
+.storyText small{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--c-807571)}
+.storyText small svg{color:var(--c-1f7a4d)}
+@media(max-width:760px){.story{grid-template-columns:1fr;gap:12px;padding:24px 20px;margin-top:30px}.story h2{font-size:24px}.storyText p{font-size:15px}}

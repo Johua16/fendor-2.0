@@ -230,6 +230,11 @@ export function VendorStorePage({ slug }: { slug: string }) {
             <li><Icon name="truck" size={20} /><b>Delivered by Fendora</b><span>We collect, deliver and keep you updated.</span></li>
           </ul>
 
+          {store.story?.trim() && <section className={styles.story} style={accentStyle(store.accent)} aria-labelledby="store-story">
+            <div><p className={home.kicker}>OUR STORY</p><h2 id="store-story">Meet {store.name}</h2></div>
+            <div className={styles.storyText}>{store.story.split(/\n{2,}/).map((paragraph, index) => <p key={index}>{paragraph}</p>)}<small><Icon name="shield-check" size={14} /> Written by {store.name}. Verified by Fendora{since(store) ? ` since ${since(store)}` : ''}.</small></div>
+          </section>}
+
           {picks.length > 0 && <SignaturePicks store={store} products={picks} />}
 
           <section id="products" className={styles.products} style={accentStyle(store.accent)} aria-labelledby="store-products">

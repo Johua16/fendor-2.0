@@ -11,7 +11,7 @@
 .form h2{margin:0;font-size:17px}
 .form label{font-size:12px;font-weight:800;display:flex;flex-direction:column;gap:6px}
 .form label small,.hint{font-weight:500;color:var(--c-81736d);font-size:11px}
-.form input:not([type=file]){border:1px solid var(--c-dcd0cb);border-radius:10px;padding:12px;background:var(--c-ffffff);color:inherit;font-size:14px}
+.form input:not([type=file]),.form textarea{border:1px solid var(--c-dcd0cb);border-radius:10px;padding:12px;background:var(--c-ffffff);color:inherit;font-size:14px}
 .images{display:grid;grid-template-columns:auto 1fr;gap:12px}
 .drop{position:relative;border:1px dashed var(--c-e1b8aa);border-radius:12px;background:var(--c-fff8f5);padding:14px;cursor:pointer;align-items:flex-start}
 .drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
