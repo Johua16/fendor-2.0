@@ -23,6 +23,8 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | Name | Where | Rule |
 | --- | --- | --- |
 | `PUBLIC_CHECKOUT_ENABLED` | Var | **`false`** until founder approval. |
+| `LOGISTICS_ENABLED` | Var | **`false`/unset** by default. `true` exposes the logistics admin/vendor APIs (`/api/admin/logistics/*`, `/api/vendor/logistics/*`). Needs migration 022 applied first. Does not change checkout. |
+| `LOGISTICS_CHECKOUT_GATE` | Var | Reserved (logistics PR 4). Will make payment wait for a provider-accepted delivery quote. Keep unset until the founder approves after the pilot. |
 | `ALLOW_SANDBOX_PAYMENTS` | Var | **`false`** in every Cloudflare environment. |
 | `PAYSTACK_SECRET_KEY` | Secret | Live key; requires HTTPS `APP_ORIGIN`. |
 | `PAYSTACK_WEBHOOK_SECRET` | Secret | Modern signing secret for webhook `WHK_19626a97`. |

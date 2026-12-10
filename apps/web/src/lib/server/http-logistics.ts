@@ -1,0 +1,80 @@
+import type { Database } from './database.ts';
+import { body } from './http-input.ts';
+import { fail } from './identity.ts';
+import { logistics, logisticsEnabled } from './logistics.ts';
+// Logistics routes. Return null for paths they do not own; 404 for every
+// logistics path while LOGISTICS_ENABLED is not "true" (the default).
+//  Admin  GET  /api/admin/logistics/providers
+//         POST /api/admin/logistics/providers                      {id,name,kind}
+//         POST /api/admin/logistics/providers/:id/active           {active,version,reason}
+//         POST /api/admin/logistics/providers/:id/terms            {terms,note,baseVersion}
+//         GET  /api/admin/logistics/providers/:id/rate-cards
+//         POST /api/admin/logistics/providers/:id/rate-cards       {zones,contractStatus,note}
+//         POST /api/admin/logistics/providers/:id/zone-areas       {deliveryZoneId,zoneCode}
+//         POST /api/admin/logistics/rate-cards/:id/activate        {}
+//         POST /api/admin/logistics/rate-cards/:id/overrides       {originArea,destinationZoneId,feeKobo,reason}
+//         POST /api/admin/logistics/route-overrides/:id/deactivate {}
+//         GET  /api/admin/logistics/shipments?bucket=&after=&limit=
+//         POST /api/admin/logistics/orders/:orderId/shipment       {providerId}
+//         GET  /api/admin/logistics/shipments/:id
+//         POST /api/admin/logistics/shipments/:id/<action>         see ACTIONS
+//  Vendor GET  /api/vendor/logistics/orders/:orderId
+//         POST /api/vendor/logistics/shipments/:id/transition      {version,to,reason?}
+const ACTIONS: Record<string, string[]> = {
+  parcel: ['version', 'declaredValueKobo', 'weightGrams', 'dimensionsMm', 'categories', 'originArea', 'deliveryMode'],
+  'verify-route': ['version', 'originChecked', 'destinationChecked', 'note'],
+  quote: ['version', 'zoneCode', 'adjustmentKobo', 'adjustmentReason'],
+  'risk-approval': ['version', 'note', 'providerApprovalReference', 'insuranceNote'],
+  'provider-acceptance': ['version', 'quoteId', 'providerReference', 'declaredValueAccepted', 'windowStart', 'windowEnd', 'termsOverrideReason'],
+  'amend-quote': ['version', 'reason', 'totalKobo', 'providerCostKobo'],
+  reassign: ['version', 'providerId', 'reason'],
+  transition: ['version', 'to', 'reason', 'evidenceUploadIds', 'occurredAt', 'bookingReference', 'riderName', 'riderPhone', 'riderIdReference', 'recipientConfirmation', 'exceptionApproved'],
+};
+export async function logisticsResponse(req: Request, path: string[], db: Database, secret: string | undefined, headers: Headers, settings: { outboxKey: string }): Promise<Response | null> {
+  const admin = path[0] === 'admin' && path[1] === 'logistics', vendor = path[0] === 'vendor' && path[1] === 'logistics';
+  if (!admin && !vendor) return null;
+  if (!logisticsEnabled()) fail(404, 'NOT_FOUND', 'Endpoint not found.');
+  const service = logistics(db, settings.outboxKey), p = path.slice(2), json = (value: unknown) => Response.json(value, { headers });
+  const fields = async (allowed: string[]) => {
+    const input = await body(req);
+    if (Object.keys(input).some(k => !allowed.includes(k))) fail(400, 'UNKNOWN_FIELD', 'Unexpected request fields.');
+    return input;
+  };
+  if (vendor) {
+    if (req.method === 'GET' && p.length === 2 && p[0] === 'orders') return json(await service.vendorView(secret, p[1]));
+    if (req.method === 'POST' && p.length === 3 && p[0] === 'shipments' && p[2] === 'transition') return json(await service.transition(secret, p[1], await fields(['version', 'to', 'reason']), 'vendor'));
+    fail(404, 'NOT_FOUND', 'Endpoint not found.');
+  }
+  if (req.method === 'GET') {
+    if (p.length === 1 && p[0] === 'providers') return json({ providers: await service.providers(secret) });
+    if (p.length === 3 && p[0] === 'providers' && p[2] === 'rate-cards') return json({ rateCards: await service.rateCards(secret, p[1]) });
+    if (p.length === 1 && p[0] === 'shipments') return json(await service.list(secret, new URL(req.url).searchParams));
+    if (p.length === 2 && p[0] === 'shipments') return json(await service.detail(secret, p[1]));
+  } else if (req.method === 'POST') {
+    if (p.length === 1 && p[0] === 'providers') return json(await service.createProvider(secret, await fields(['id', 'name', 'kind'])));
+    if (p.length === 3 && p[0] === 'providers') {
+      if (p[2] === 'active') return json(await service.setProviderActive(secret, p[1], await fields(['active', 'version', 'reason'])));
+      if (p[2] === 'terms') return json(await service.publishTerms(secret, p[1], await fields(['terms', 'note', 'baseVersion'])));
+      if (p[2] === 'rate-cards') return json(await service.createRateCard(secret, p[1], await fields(['zones', 'contractStatus', 'note'])));
+      if (p[2] === 'zone-areas') return json(await service.mapZoneArea(secret, p[1], await fields(['deliveryZoneId', 'zoneCode'])));
+    }
+    if (p.length === 3 && p[0] === 'rate-cards' && p[2] === 'activate') { await fields([]); return json(await service.activateRateCard(secret, p[1])); }
+    if (p.length === 3 && p[0] === 'rate-cards' && p[2] === 'overrides') return json(await service.addRouteOverride(secret, p[1], await fields(['originArea', 'destinationZoneId', 'feeKobo', 'reason'])));
+    if (p.length === 3 && p[0] === 'route-overrides' && p[2] === 'deactivate') { await fields([]); return json(await service.deactivateRouteOverride(secret, p[1])); }
+    if (p.length === 3 && p[0] === 'orders' && p[2] === 'shipment') return json(await service.openShipment(secret, p[1], await fields(['providerId'])));
+    if (p.length === 3 && p[0] === 'shipments' && ACTIONS[p[2]]) {
+      const input = await fields(ACTIONS[p[2]]), id = p[1];
+      switch (p[2]) {
+        case 'parcel': return json(await service.updateParcel(secret, id, input));
+        case 'verify-route': return json(await service.verifyRoute(secret, id, input));
+        case 'quote': return json(await service.issueQuote(secret, id, input));
+        case 'risk-approval': return json(await service.approveRisk(secret, id, input));
+        case 'provider-acceptance': return json(await service.recordProviderAcceptance(secret, id, input));
+        case 'amend-quote': return json(await service.amendQuote(secret, id, input));
+        case 'reassign': return json(await service.reassignProvider(secret, id, input));
+        case 'transition': return json(await service.transition(secret, id, input, 'admin'));
+      }
+    }
+  }
+  fail(404, 'NOT_FOUND', 'Endpoint not found.');
+}
