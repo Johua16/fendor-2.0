@@ -39,3 +39,22 @@ export const SHIPMENT_STATE_TEXT: Record<string, string> = {
   delivery_failed: 'Delivery attempt failed', return_requested: 'Return requested', returned: 'Returned to you',
   incident_under_investigation: 'Under investigation', cancelled: 'Cancelled',
 };
+
+// ---------- admin ----------
+export const adminLogistics = <T,>(path: string, body?: Record<string, unknown>) => request<T>(`/api/admin/logistics/${path}`, body);
+export type Term = { value: unknown; status: 'proposed' | 'confirmed' | 'fendora_policy'; note?: string };
+export type RateZone = { code: string; name: string; feeKobo: number; areas?: string[] };
+export type ProviderView = { id: string; name: string; kind: string; bookingMode: string; active: boolean; version: number; termsVersion: number | null; terms: Record<string, Term> | null; unconfirmedTerms: string[]; activeRateCard: { id: string; version: number; zones: RateZone[]; contractStatus: string } | null };
+export type RateCardView = { id: string; version: number; status: 'draft' | 'active' | 'retired'; contractStatus: string; zones: RateZone[]; note: string; createdAt: string; activatedAt: string | null; overrides: { id: string; originArea: string; destinationZoneId: string; destinationName: string; feeKobo: number; reason: string }[] };
+export type AdminShipment = {
+  id: string; orderId: string; providerId: string; reference: string; state: string; version: number; deliveryMode: string; windowStart: string | null; windowEnd: string | null;
+  originArea: string | null; originVerified: boolean; destinationZoneId: string | null; destinationVerified: boolean;
+  declaredValueKobo: number | null; declaredValueConfirmed: boolean; weightGrams: number | null; dimensionsMm: number[] | null; categories: string[];
+  riskClass: 'standard' | 'review' | 'blocked'; riskReasons: string[]; highValue: boolean; riskApproved: boolean; riskNote: string | null; providerApprovalReference: string | null; insuranceNote: string | null;
+  acceptedQuoteId: string | null; providerAcceptedAt: string | null; providerAcceptanceReference: string | null; bookingReference: string | null;
+  rider: { name: string; phone: string; idReference: string } | null; collectedAt: string | null; deliveredAt: string | null; verifiedAt: string | null; updatedAt: string;
+};
+export type ShipmentQuote = { id: string; providerId: string; zoneCode: string | null; totalKobo: number; providerCostKobo: number; expiresAt: string; amendsQuoteId: string | null; amendmentReason: string | null; createdAt: string; breakdown: Record<string, unknown> };
+export type ShipmentEvent = { id: string; version: number; actorRole: string; type: string; from: string; to: string; custodian: string | null; note: string; evidenceUploadIds: string[]; occurredAt: string };
+export type ShipmentDetail = { shipment: AdminShipment; quotes: ShipmentQuote[]; events: ShipmentEvent[]; preparation: PreparationTaskView[]; preparationComplete: boolean; riskCleared: boolean };
+export type ProviderSummary = { providerId: string; total: number; verified: number; failed: number; incidents: number; active: number; averageTransitMinutes: number | null; deliveryRevenueKobo: number; providerCostKobo: number; deliveryMarginKobo: number };

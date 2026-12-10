@@ -18,6 +18,7 @@
 .task button{align-self:flex-start;border:0;background:var(--c-2f2623);color:var(--c-ffffff);border-radius:8px;padding:8px 12px;font-weight:800;cursor:pointer}
 .task button:disabled{opacity:.6;cursor:wait}
 .saved{margin-left:28px;font-size:12px;color:var(--c-6f625d)}
+.primary{border:0;background:var(--c-ed6e3e);color:var(--c-ffffff);border-radius:9px;padding:10px 16px;font-weight:800;cursor:pointer}.primary:disabled{opacity:.45;cursor:not-allowed}.secondary{border:1px solid var(--c-dcd0cb);background:var(--c-ffffff);color:inherit;border-radius:9px;padding:10px 16px;font-weight:700;cursor:pointer}.actions small{color:var(--c-6f625d);font-size:12px}
 .actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;align-items:center}
 .error{padding:10px 14px;background:var(--c-fff1e9);color:var(--c-a83d1b);border-radius:10px;margin-top:12px;font-size:13px}
 .areaForm{display:flex;flex-direction:column;gap:10px;margin-top:18px}

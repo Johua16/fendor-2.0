@@ -1,6 +1,8 @@
 // Parcel risk classification against provider limits.
 import type { ProviderTerms } from './terms.ts';
 
+/** Reasons that only mean the vendor has not measured the parcel yet (normal before payment). */
+export const MEASUREMENT_PENDING_REASONS = ['Weight not recorded', 'Dimensions not recorded'];
 export type RiskClass = 'standard' | 'review' | 'blocked';
 export type Parcel = { declaredValueKobo: number | null; weightGrams?: number | null; dimensionsMm?: [number, number, number] | null; categories?: string[] };
 export type RiskResult = { riskClass: RiskClass; reasons: string[]; highValue: boolean; providerApprovalRequired: boolean };

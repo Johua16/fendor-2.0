@@ -1,4 +1,4 @@
-# Logistics API (PR 1: foundation, PR 2: vendor preparation)
+# Logistics API (PR 1: foundation, PR 2: vendor preparation, PR 3: admin control centre)
 
 Status: implemented behind `LOGISTICS_ENABLED` (default off). With the flag off every
 path below answers 404 and nothing else in the app reads the logistics tables.
@@ -38,6 +38,7 @@ Plan and audit: see the "Fendora logistics (JAM-Forte): audit and implementation
 | Zone price is not assumed: zone comes from the admin, the zone map, or a route override | `issueQuote` |
 | Quote expiry (terms `quoteValidityMinutes`); expired quotes cannot be accepted | `recordProviderAcceptance` |
 | Provider must accept the declared value; delivery window required | `recordProviderAcceptance` |
+| Before payment, a parcel whose only open risk reasons are "weight/dimensions not recorded" can still get provider acceptance (vendors measure during preparation); dispatch still needs risk fully cleared | `riskCleared(…,'acceptance')` |
 | High-value parcels need a provider approval reference and a risk/insurance note | `approveRisk` |
 | Restricted categories are blocked | `approveRisk`, risk class |
 | Accepted price changes only by amendment (reason; pre-payment → provider re-acceptance; post-payment → provider cost only) | `amendQuote` |
@@ -70,6 +71,8 @@ fields → 400 `UNKNOWN_FIELD`. Stale `version` → 409 `STALE_VERSION`.
 | POST | `/api/admin/logistics/providers/:id/active` | `{active,version,reason}` (needs terms + active rate card) |
 | POST | `/api/admin/logistics/providers/:id/terms` | `{terms,note,baseVersion}` |
 | GET/POST | `/api/admin/logistics/providers/:id/rate-cards` | `{zones:[{code,name,feeKobo}],contractStatus,note}` |
+| GET | `/api/admin/logistics/summary` | – (per-provider counts, average transit, verified delivery revenue/cost/margin) |
+| GET | `/api/admin/logistics/providers/:id/zone-areas` | – (delivery area → zone map) |
 | POST | `/api/admin/logistics/providers/:id/zone-areas` | `{deliveryZoneId,zoneCode}` |
 | POST | `/api/admin/logistics/rate-cards/:id/activate` | `{}` |
 | POST | `/api/admin/logistics/rate-cards/:id/overrides` | `{originArea,destinationZoneId,feeKobo,reason}` |
@@ -92,3 +95,11 @@ fields → 400 `UNKNOWN_FIELD`. Stale `version` → 409 `STALE_VERSION`.
 | POST | `/api/vendor/logistics/shipments/:id/transition` | `{version,to,reason?}` (`preparing_parcel`, `ready_for_pickup`) |
 
 Evidence IDs are existing `uploads` rows with purpose `proof` (private, sealed, `no-store`).
+
+**Admin control centre (PR 3, no migration).** `/admin/logistics`, linked from the admin sidebar only
+while `LOGISTICS_ENABLED` is on. Three tabs: *Shipments* (bucket counts, open a shipment for an order,
+list, and a detail panel with every action above, preparation evidence, quotes and the custody
+timeline), *Providers & pricing* (activate/deactivate with reason, terms editor that publishes a new
+version and labels each term proposed/confirmed/Fendora policy, rate cards and new drafts, zone map,
+route prices), and *Performance & margin*. `GET /api/logistics/status` answers before any database
+connection is opened.

@@ -368,3 +368,20 @@ test('vendor preparation checklist: evidence, ordering, reference check and risk
     assert.equal((await f.db.query("SELECT count(*)::int AS n FROM shipment_preparation_entries WHERE shipment_id=$1 AND task='sealed_parcel_photo'", [id])).rows[0].n, 2);
   } finally { await f.db.close(); }
 });
+
+test('an unmeasured parcel can be accepted before payment but not dispatched; declared value defaults to the gift price', async () => {
+  const { f, L, reservedOrder } = await setup();
+  try {
+    await f.db.query('UPDATE product_variants SET price_kobo=4500000');
+    const order = await reservedOrder();
+    const s = await L.openShipment(f.admin.secret, order.id, { providerId: 'jam-forte' });
+    assert.equal(s.declaredValueKobo, 4500000); assert.equal(s.riskClass, 'review');
+    await L.updateParcel(f.admin.secret, s.id, { version: s.version, originArea: 'Kubwa' });
+    await L.verifyRoute(f.admin.secret, s.id, { version: await v(L, f.admin.secret, s.id), originChecked: true, destinationChecked: true });
+    const q = await L.issueQuote(f.admin.secret, s.id, { version: await v(L, f.admin.secret, s.id), zoneCode: '1A' });
+    const r = await L.recordProviderAcceptance(f.admin.secret, s.id, { version: q.version, quoteId: q.quote.id, providerReference: 'JAM-1', declaredValueAccepted: true, windowStart: new Date().toISOString(), windowEnd: new Date(Date.now() + 3600000).toISOString(), termsOverrideReason: 'Pilot override approved' });
+    assert.equal(r.state, 'ready_for_payment');
+    // A category risk still blocks acceptance-stage clearance.
+    assert.equal((await L.detail(f.admin.secret, s.id)).riskCleared, false);
+  } finally { await f.db.close(); }
+});

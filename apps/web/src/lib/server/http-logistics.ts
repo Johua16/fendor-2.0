@@ -10,11 +10,12 @@ import { logistics, logisticsEnabled } from './logistics.ts';
 //         POST /api/admin/logistics/providers/:id/terms            {terms,note,baseVersion}
 //         GET  /api/admin/logistics/providers/:id/rate-cards
 //         POST /api/admin/logistics/providers/:id/rate-cards       {zones,contractStatus,note}
-//         POST /api/admin/logistics/providers/:id/zone-areas       {deliveryZoneId,zoneCode}
+//         GET/POST /api/admin/logistics/providers/:id/zone-areas   {deliveryZoneId,zoneCode}
 //         POST /api/admin/logistics/rate-cards/:id/activate        {}
 //         POST /api/admin/logistics/rate-cards/:id/overrides       {originArea,destinationZoneId,feeKobo,reason}
 //         POST /api/admin/logistics/route-overrides/:id/deactivate {}
 //         GET  /api/admin/logistics/shipments?bucket=&after=&limit=
+//         GET  /api/admin/logistics/summary                         provider performance and delivery margin
 //         POST /api/admin/logistics/orders/:orderId/shipment       {providerId}
 //         GET  /api/admin/logistics/shipments/:id
 //         POST /api/admin/logistics/shipments/:id/<action>         see ACTIONS (incl. preparation)
@@ -56,7 +57,9 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
   if (req.method === 'GET') {
     if (p.length === 1 && p[0] === 'providers') return json({ providers: await service.providers(secret) });
     if (p.length === 3 && p[0] === 'providers' && p[2] === 'rate-cards') return json({ rateCards: await service.rateCards(secret, p[1]) });
+    if (p.length === 3 && p[0] === 'providers' && p[2] === 'zone-areas') return json({ zoneAreas: await service.zoneAreas(secret, p[1]) });
     if (p.length === 1 && p[0] === 'shipments') return json(await service.list(secret, new URL(req.url).searchParams));
+    if (p.length === 1 && p[0] === 'summary') return json(await service.summary(secret));
     if (p.length === 2 && p[0] === 'shipments') return json(await service.detail(secret, p[1]));
   } else if (req.method === 'POST') {
     if (p.length === 1 && p[0] === 'providers') return json(await service.createProvider(secret, await fields(['id', 'name', 'kind'])));
