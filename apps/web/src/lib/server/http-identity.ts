@@ -5,6 +5,7 @@ import { body } from './http-input.ts';
 import { catalogueResponse } from './http-catalogue.ts';
 import { wishlistResponse } from './http-wishlist.ts';
 import { reviewResponse } from './http-reviews.ts';
+import { logisticsResponse } from './http-logistics.ts';
 import { database, type Database } from './database.ts';
 import { config } from './config.ts';
 import { identity, ApiError, fail } from './identity.ts';
@@ -26,6 +27,8 @@ export async function handleIdentity(req: Request, path: string[], dependencies?
     const db = dependencies?.db ?? ownedDatabase!;
     const service = identity(db, settings), secret = sessionCookie(req), key = path.join('/');
     if(req.method==='POST') await service.throttleWrites();
+    const logisticsResult=await logisticsResponse(req,path,db,secret,headers,settings);
+    if(logisticsResult)return logisticsResult;
     const chatResult=await chatResponse(req,path,db,secret,headers,settings);
     if(chatResult)return chatResult;
     const operationsResult=await operationsResponse(req,path,db,secret,headers,settings);
