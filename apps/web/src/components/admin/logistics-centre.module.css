@@ -79,3 +79,6 @@ button.row:hover,.row[data-selected=true]{background:var(--c-fff5f0)}
 .termsForm label{display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:800}
 @media(max-width:640px){.head h1{font-size:28px}.facts{grid-template-columns:1fr}.two,.termsForm>div{grid-template-columns:1fr}.actions{grid-template-columns:1fr}}
 .recipient{margin-top:12px}.recipient .callout{margin-bottom:10px}
+.finance{margin-top:8px}.money{border:1px solid var(--c-eee5e1);border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;flex-direction:column;gap:4px}.money[data-status=proposed]{border-color:var(--c-e5c9bc);background:var(--c-fff5f0)}.money p{margin:0}.money em{font-style:normal;font-size:10px;font-weight:800;text-transform:uppercase;color:var(--c-a83d1b)}.money small{color:var(--c-6f625d)}.money a{font-size:12px}
+.incident{border:1px solid var(--c-eee5e1);border-radius:12px;padding:12px 14px;margin:8px 0}.incident>p{margin:4px 0}.ledgers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.ledgers div{border:1px solid var(--c-eee5e1);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:2px}.ledgers small{font-size:11px;color:var(--c-6f625d)}.ledgers span{font-size:11px;color:var(--c-776a64)}
+@media(max-width:640px){.ledgers{grid-template-columns:1fr}}

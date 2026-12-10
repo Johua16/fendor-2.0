@@ -1,4 +1,4 @@
-# Logistics API (PR 1: foundation, PR 2: vendor preparation, PR 3: admin control centre, PR 4: checkout gate and recipients)
+# Logistics API (PR 1: foundation, PR 2: vendor preparation, PR 3: admin control centre, PR 4: checkout gate and recipients, PR 5: charges, incidents, invoices)
 
 Status: implemented behind `LOGISTICS_ENABLED` (default off). With the flag off every
 path below answers 404 and nothing else in the app reads the logistics tables.
@@ -88,6 +88,16 @@ fields → 400 `UNKNOWN_FIELD`. Stale `version` → 409 `STALE_VERSION`.
 | POST | `…/amend-quote` | `{version,reason,totalKobo?,providerCostKobo?}` |
 | POST | `…/reassign` | `{version,providerId,reason}` |
 | POST | `…/delivery-code` | `{version,code}` → `{matched,attemptsLeft}` (5 tries; wrong tries are recorded) |
+| GET | `/api/admin/logistics/shipments/:id/finance` | – (charges, incidents with ledger totals) |
+| POST | `…/charges` | `{kind,reason,minutesWaited?,arrivedAt?,amountKobo?,providerReference?,evidenceUploadIds?}` |
+| POST | `/api/admin/logistics/charges/:id/decision` | `{decision:"approve"\|"reject",payer?,note}` |
+| POST | `…/incidents` | `{kind,description,evidenceUploadIds?}` |
+| POST | `/api/admin/logistics/incidents/:id/entries` | `{ledger,entry,amountKobo,reference?,note,aboveCeilingReason?}` |
+| POST | `/api/admin/logistics/incidents/:id/resolve` | `{version,status:"resolved"\|"closed",resolution}` |
+| GET/POST | `/api/admin/logistics/invoices` · `/providers/:id/invoices` | list · `{invoiceNumber,periodStart,periodEnd,totalKobo,receivedOn?,lines?}` |
+| GET | `/api/admin/logistics/invoices/:id` | – (invoice, lines, reconciliation) |
+| POST | `/api/admin/logistics/invoices/:id/lines` · `/status` | `{version,lines}` · `{version,status,note,override?,paymentReference?,paidOn?}` |
+| GET | `/api/admin/logistics/margin?from=&to=` | – |
 | GET | `/api/logistics/orders/:orderId` | customer, own order → `{shipment}` with state, window and the delivery code once a rider is booked |
 | POST | `…/transition` | `{version,to,reason?,evidenceUploadIds?,occurredAt?,bookingReference?,riderName?,riderPhone?,riderIdReference?,recipientConfirmation?:"signature"|"code",exceptionApproved?,includesRecipientPhoto?}` |
 | GET | `/api/logistics/status` | – → `{enabled}` (no database access; used by the UI) |
@@ -128,3 +138,27 @@ do nothing while `LOGISTICS_ENABLED` is off.
   the ordering customer until confirmed; never returned to admins or vendors. Admins check the code
   the rider reports (`delivery-code`), then verify with `recipientConfirmation: "code"`.
   `includesRecipientPhoto: true` is refused without the sender's recorded consent.
+
+**Charges, incidents and invoices (PR 5, migration 025).** `src/lib/server/logistics-finance.ts`. Records
+only: nothing charges, pays or refunds anyone (customer refunds still go through the order refund flow).
+- *Extra charges* (`shipment_charges`): waiting (worked out from the terms: free minutes, block size,
+  fee, rounding), cancellation after dispatch (refused if no rider was ever assigned), and quoted kinds
+  (return, redelivery, additional stop, other) with a provider reference. Duplicates are refused by
+  (shipment, kind, key) and by provider reference across shipments. A charge starts *proposed*;
+  approval needs evidence (except cancellation) and an explicit payer (fendora, customer, vendor,
+  provider), because who pays is not yet a policy. Every step adds a custody-history note.
+- *Incidents* (`logistics_incidents`): damage, loss, delay, wrong item, theft, rider conduct, other.
+  The provider liability ceiling is stored at opening (accepted declared value capped at the
+  contract limit, else the fallback compensation). Money is kept in three insert-only ledgers:
+  customer refund (expected/paid/written off), provider claim and vendor recovery
+  (expected/received/written off). Expected provider claims above the ceiling need a reason.
+  Closing needs every expected amount settled or written off.
+- *Invoices* (`provider_invoices`, insert-only `provider_invoice_lines`): due date = received date
+  + `paymentTermDays`. Lines match shipments by booking reference or name an approved charge.
+  Reconciliation flags total mismatch, unknown booking, amount vs agreed provider cost + approved
+  charges, unapproved charge, double billing (same invoice or another), unfinished shipment, and no
+  agreed cost. *Reconciled* needs a clean result or a documented override; *paid* records the bank
+  reference of a transfer made outside the app, after reconciliation.
+- *Margin* (`GET margin?from&to`): per provider for verified deliveries: delivery revenue − provider
+  cost − charges the provider bills Fendora + charges recovered from customers/vendors; incident money
+  (refunds paid, claims received, recoveries) shown separately.

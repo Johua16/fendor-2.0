@@ -17,3 +17,12 @@ export function cancellationCharge(deliveryFeeKobo: number, riderDispatched: boo
   if (!riderDispatched) return { amountKobo: 0 };
   return { amountKobo: Math.round(deliveryFeeKobo * terms.cancellationAfterDispatchBps.value / 10000) };
 }
+
+/**
+ * Most the provider is liable for on a lost or damaged parcel: the declared value they accepted
+ * (capped at the contract limit), otherwise the fallback compensation. Terms may still be proposed.
+ */
+export function claimCeiling(declaredValueKobo: number | null, declaredAccepted: boolean, terms: ProviderTerms) {
+  if (declaredAccepted && declaredValueKobo !== null) return { ceilingKobo: Math.min(declaredValueKobo, terms.declaredValueLimitKobo.value), basis: 'declared_value' as const };
+  return { ceilingKobo: terms.fallbackCompensationKobo.value, basis: 'fallback_compensation' as const };
+}

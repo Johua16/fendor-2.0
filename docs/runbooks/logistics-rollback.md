@@ -8,7 +8,8 @@
    function, and seed rows for two **inactive** providers. 023 adds the preparation
    tables and widens the `uploads.purpose` check to allow `parcel` (existing rows unaffected;
    if the constraint name differs in production the migration stops and rolls back).
-   024 adds four nullable/defaulted delivery-code columns to `shipments`.
+   024 adds four nullable/defaulted delivery-code columns to `shipments`. 025 adds the charge,
+   incident and invoice tables (new tables only; ledger and invoice lines are insert-only).
 3. Deploy the Worker with `LOGISTICS_ENABLED` unset. Behaviour is unchanged.
 
 ## Pilot

@@ -658,7 +658,7 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
           `SELECT s.provider_id,count(*) AS total,
              count(*) FILTER (WHERE s.state='delivery_verified') AS verified,
              count(*) FILTER (WHERE EXISTS(SELECT 1 FROM shipment_events e WHERE e.shipment_id=s.id AND e.to_state='delivery_failed')) AS failed,
-             count(*) FILTER (WHERE EXISTS(SELECT 1 FROM shipment_events e WHERE e.shipment_id=s.id AND e.to_state='incident_under_investigation')) AS incidents,
+             count(*) FILTER (WHERE EXISTS(SELECT 1 FROM shipment_events e WHERE e.shipment_id=s.id AND e.to_state='incident_under_investigation') OR EXISTS(SELECT 1 FROM logistics_incidents i WHERE i.shipment_id=s.id)) AS incidents,
              count(*) FILTER (WHERE s.state NOT IN ('delivery_verified','returned','cancelled')) AS active,
              avg(extract(epoch FROM (s.delivered_at-s.collected_at))/60) FILTER (WHERE s.delivered_at IS NOT NULL AND s.collected_at IS NOT NULL) AS avg_minutes,
              sum(q.total_kobo) FILTER (WHERE s.state='delivery_verified') AS customer_kobo,
