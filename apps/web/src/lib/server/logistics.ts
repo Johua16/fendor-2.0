@@ -9,7 +9,7 @@ import { LogisticsRuleError, rule } from '../logistics/errors.ts';
 import { assertTransition, isShipmentState, PRE_PAYMENT_STATES, RIDER_ENGAGED_STATES, type ShipmentState, type TransitionFacts } from '../logistics/states.ts';
 import { parseTerms, termValue, unconfirmedTerms, type ProviderTerms } from '../logistics/terms.ts';
 import { computeQuote, parseZones, zoneForArea, type RateZone } from '../logistics/pricing.ts';
-import { classifyParcel } from '../logistics/risk.ts';
+import { classifyParcel, MEASUREMENT_PENDING_REASONS } from '../logistics/risk.ts';
 import { adapterFor, type BookingMode } from '../logistics/providers.ts';
 import { canConfirmReadiness, checklist, preparationData, type PreparationEntry } from '../logistics/preparation.ts';
 
@@ -104,10 +104,12 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
       dimensionsMm: s.length_mm && s.width_mm && s.height_mm ? [s.length_mm, s.width_mm, s.height_mm] : null, categories: s.categories,
     }, terms);
   }
-  function riskCleared(s: ShipmentRow) {
+  /** Before payment the parcel is not measured yet, so only value and category risks count; dispatch needs everything. */
+  function riskCleared(s: ShipmentRow, stage: 'acceptance' | 'dispatch' = 'dispatch') {
     if (s.risk_class === 'blocked') return false;
     if (s.high_value && (!s.provider_approval_reference || !s.insurance_note)) return false;
-    return s.risk_class === 'standard' || s.risk_approved_at !== null;
+    if (s.risk_class === 'standard' || s.risk_approved_at !== null) return true;
+    return stage === 'acceptance' && s.risk_reasons.every(r => MEASUREMENT_PENDING_REASONS.includes(r));
   }
   async function preparationEntries(t: Sql, shipmentId: string): Promise<PreparationEntry[]> {
     return (await t.query<{ task: PreparationEntry['task']; data: PreparationEntry['data']; upload_ids: string[]; created_at: Date; actor_role: 'vendor' | 'admin' }>(
@@ -233,7 +235,15 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
     async rateCards(secret: string | undefined, providerId: string) {
       return tx(async t => {
         await actor(t, secret, 'admin');
-        return (await t.query('SELECT id,version,status,contract_status AS "contractStatus",zones,note,created_at AS "createdAt",activated_at AS "activatedAt",retired_at AS "retiredAt" FROM logistics_rate_cards WHERE provider_id=$1 ORDER BY version DESC LIMIT 50', [providerId])).rows;
+        const cards = (await t.query<{ id: string }>('SELECT id,version,status,contract_status AS "contractStatus",zones,note,created_at AS "createdAt",activated_at AS "activatedAt",retired_at AS "retiredAt" FROM logistics_rate_cards WHERE provider_id=$1 ORDER BY version DESC LIMIT 50', [providerId])).rows;
+        const overrides = (await t.query<{ rateCardId: string }>('SELECT o.id,o.rate_card_id AS "rateCardId",o.origin_area AS "originArea",o.destination_zone_id AS "destinationZoneId",z.name AS "destinationName",o.fee_kobo::int AS "feeKobo",o.reason,o.created_at AS "createdAt" FROM logistics_route_overrides o JOIN delivery_zones z ON z.id=o.destination_zone_id JOIN logistics_rate_cards r ON r.id=o.rate_card_id WHERE r.provider_id=$1 AND o.active ORDER BY o.origin_area,z.name', [providerId])).rows;
+        return cards.map(c => ({ ...c, overrides: overrides.filter(o => o.rateCardId === c.id) }));
+      });
+    },
+    async zoneAreas(secret: string | undefined, providerId: string) {
+      return tx(async t => {
+        await actor(t, secret, 'admin');
+        return (await t.query('SELECT delivery_zone_id AS "deliveryZoneId",zone_code AS "zoneCode" FROM logistics_zone_areas WHERE provider_id=$1', [providerId])).rows;
       });
     },
     async mapZoneArea(secret: string | undefined, providerId: string, input: Record<string, unknown>) {
@@ -431,7 +441,7 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
           [s.id, q.id, by, reference, termsVersion, windowStart, windowEnd]);
         const fresh = await lockShipment(t, s.id);
         if (late) return event(t, s, by, 'admin', 'provider_accepted', s.state, `Provider ref ${reference}${override ? `; unconfirmed terms override: ${override}` : ''}`);
-        assertTransition(s.state, 'ready_for_payment', 'admin', { quoteIssued: true, providerAccepted: true, declaredValueConfirmed: true, riskCleared: riskCleared(fresh) });
+        assertTransition(s.state, 'ready_for_payment', 'admin', { quoteIssued: true, providerAccepted: true, declaredValueConfirmed: true, riskCleared: riskCleared(fresh, 'acceptance') });
         return event(t, s, by, 'admin', 'provider_accepted', 'ready_for_payment', `Provider ref ${reference}${override ? `; unconfirmed terms override: ${override}` : ''}`);
       });
     },
@@ -552,6 +562,25 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const rows = (await t.query<ShipmentRow>(`SELECT * FROM shipments WHERE ${buckets[bucket]} AND ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT $2`, [after, limit + 1])).rows;
         const counts = (await t.query<{ bucket: string; n: string }>(`SELECT b.bucket,count(s.id) AS n FROM (VALUES ${Object.keys(buckets).filter(b => b !== 'all').map(b => `('${b}')`).join(',')}) b(bucket) LEFT JOIN shipments s ON CASE b.bucket ${Object.entries(buckets).filter(([b]) => b !== 'all').map(([b, sql]) => `WHEN '${b}' THEN ${sql.replaceAll('state', 's.state').replaceAll('high_value', 's.high_value')}`).join(' ')} END GROUP BY b.bucket`)).rows;
         return { shipments: rows.slice(0, limit).map(presentAdmin), nextCursor: rows.length > limit ? rows[limit - 1].id : null, counts: Object.fromEntries(counts.map(c => [c.bucket, Number(c.n)])) };
+      });
+    },
+    /** Provider performance and delivery margin from shipments (one grouped query). */
+    async summary(secret: string | undefined) {
+      return tx(async t => {
+        await actor(t, secret, 'admin');
+        const rows = (await t.query<{ provider_id: string; total: string; verified: string; failed: string; incidents: string; active: string; avg_minutes: string | null; customer_kobo: string | null; provider_kobo: string | null }>(
+          `SELECT s.provider_id,count(*) AS total,
+             count(*) FILTER (WHERE s.state='delivery_verified') AS verified,
+             count(*) FILTER (WHERE EXISTS(SELECT 1 FROM shipment_events e WHERE e.shipment_id=s.id AND e.to_state='delivery_failed')) AS failed,
+             count(*) FILTER (WHERE EXISTS(SELECT 1 FROM shipment_events e WHERE e.shipment_id=s.id AND e.to_state='incident_under_investigation')) AS incidents,
+             count(*) FILTER (WHERE s.state NOT IN ('delivery_verified','returned','cancelled')) AS active,
+             avg(extract(epoch FROM (s.delivered_at-s.collected_at))/60) FILTER (WHERE s.delivered_at IS NOT NULL AND s.collected_at IS NOT NULL) AS avg_minutes,
+             sum(q.total_kobo) FILTER (WHERE s.state='delivery_verified') AS customer_kobo,
+             sum(q.provider_cost_kobo) FILTER (WHERE s.state='delivery_verified') AS provider_kobo
+           FROM shipments s LEFT JOIN shipment_quotes q ON q.id=s.accepted_quote_id GROUP BY s.provider_id ORDER BY s.provider_id`)).rows;
+        return { providers: rows.map(r => ({ providerId: r.provider_id, total: Number(r.total), verified: Number(r.verified), failed: Number(r.failed), incidents: Number(r.incidents), active: Number(r.active),
+          averageTransitMinutes: r.avg_minutes === null ? null : Math.round(Number(r.avg_minutes)),
+          deliveryRevenueKobo: Number(r.customer_kobo ?? 0), providerCostKobo: Number(r.provider_kobo ?? 0), deliveryMarginKobo: Number(r.customer_kobo ?? 0) - Number(r.provider_kobo ?? 0) })) };
       });
     },
     async detail(secret: string | undefined, id: string) {

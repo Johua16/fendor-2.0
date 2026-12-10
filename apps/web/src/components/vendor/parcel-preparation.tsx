@@ -24,7 +24,7 @@ export function ParcelPreparation({ orderId, onClose }: { orderId: string; onClo
     catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); await load(); }
     finally { setBusy(''); }
   }
-  if (missing) return <section className={styles.wrap}><div className={styles.top}><div><h2>Parcel checklist</h2><p>Fendora has not booked delivery for this order yet. The checklist appears here once it has.</p></div>{onClose && <button className={styles.ref} onClick={onClose}>Close</button>}</div></section>;
+  if (missing) return <section className={styles.wrap}><div className={styles.top}><div><h2>Parcel checklist</h2><p>Fendora has not booked delivery for this order yet. The checklist appears here once it has.</p></div>{onClose && <button className={styles.secondary} onClick={onClose}>Close</button>}</div></section>;
   if (!shipment) return <section className={styles.wrap} aria-busy="true"><p>Loading parcel checklist…</p>{error && <div className={styles.error} role="alert">{error}</div>}</section>;
   const s = shipment, editable = s.state === 'preparing_parcel';
   return <section className={styles.wrap} aria-labelledby={`parcel-${s.id}`}>
@@ -33,10 +33,10 @@ export function ParcelPreparation({ orderId, onClose }: { orderId: string; onClo
       <span className={styles.ref} title="Write this on the parcel">{s.reference}</span>
     </div>
     {s.rider && <p>Rider: <b>{s.rider.name}</b> · ID {s.rider.idReference}{s.bookingReference ? ` · Booking ${s.bookingReference}` : ''}</p>}
-    {s.state === 'paid' && <div className={styles.actions}><button className={styles.ref} disabled={!!busy} onClick={() => run('start', () => vendorShipmentTransition(s.id, s.version, 'preparing_parcel'))}>{busy === 'start' ? 'Starting…' : 'Start preparing the parcel'}</button></div>}
+    {s.state === 'paid' && <div className={styles.actions}><button className={styles.primary} disabled={!!busy} onClick={() => run('start', () => vendorShipmentTransition(s.id, s.version, 'preparing_parcel'))}>{busy === 'start' ? 'Starting…' : 'Start preparing the parcel'}</button></div>}
     {s.state !== 'paid' && <ol className={styles.tasks}>{s.preparation.map((task, i) => <Task key={task.code} index={i + 1} task={task} editable={editable} busy={busy === task.code} reference={s.reference}
       onSave={fields => run(task.code, () => recordPreparation(s.id, s.version, task.code, fields))} />)}</ol>}
-    {editable && <div className={styles.actions}><button className={styles.ref} disabled={!s.preparationComplete || !!busy} onClick={() => run('ready', () => vendorShipmentTransition(s.id, s.version, 'ready_for_pickup'))}>{busy === 'ready' ? 'Saving…' : 'Mark ready for pickup'}</button>{!s.preparationComplete && <small>Finish every step, then confirm readiness.</small>}{onClose && <button className={styles.ref} onClick={onClose}>Close</button>}</div>}
+    {editable && <div className={styles.actions}><button className={styles.primary} disabled={!s.preparationComplete || !!busy} onClick={() => run('ready', () => vendorShipmentTransition(s.id, s.version, 'ready_for_pickup'))}>{busy === 'ready' ? 'Saving…' : 'Mark ready for pickup'}</button>{!s.preparationComplete && <small>Finish every step, then confirm readiness.</small>}{onClose && <button className={styles.secondary} onClick={onClose}>Close</button>}</div>}
     {error && <div className={styles.error} role="alert">{error}</div>}
   </section>;
 }
@@ -89,5 +89,5 @@ export function PickupAreaForm({ initial }: { initial: { area: string | null; ve
   }
   return <form className={styles.areaForm} onSubmit={submit}><h2>Delivery pickup area</h2><p>The neighbourhood riders collect from, for example Kubwa or Wuse 2. Fendora uses it to price delivery. Your full address stays private.</p>
     <label>Pickup area<input required minLength={2} maxLength={120} value={area} onChange={e => setArea(e.target.value)} /></label>
-    <button className={styles.ref} disabled={busy}>{busy ? 'Saving…' : 'Save pickup area'}</button>{msg && <small role="status">{msg}</small>}</form>;
+    <button className={styles.primary} disabled={busy}>{busy ? 'Saving…' : 'Save pickup area'}</button>{msg && <small role="status">{msg}</small>}</form>;
 }
