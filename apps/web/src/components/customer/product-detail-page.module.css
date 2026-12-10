@@ -8,3 +8,13 @@
 .notifyButton[aria-pressed=true]{background:var(--c-fd7a49);border-color:var(--c-fd7a49)}
 .notifyButton:disabled{opacity:.6;cursor:default}
 .flashSale{margin:8px 0 0;padding:10px 12px;border-radius:10px;background:var(--c-fff1e9);color:var(--c-8b3b20);font-size:13px;line-height:1.45}
+/* Motion (see styles/motion.css): loading preview lines and the save-heart burst. */
+.previewNote{color:var(--c-807571);margin:8px 0 18px}.previewLine{display:block;height:14px;border-radius:7px;margin:0 0 12px;max-width:420px}.previewLine+.previewLine{width:62%}
+.burst{position:absolute;inset:0;border-radius:50%;pointer-events:none}
+.burst::before{content:'';position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;box-shadow:0 -24px 0 var(--c-ef5b7f),21px -12px 0 var(--c-fd7a49),21px 12px 0 var(--c-ef5b7f),0 24px 0 var(--c-fd7a49),-21px 12px 0 var(--c-ef5b7f),-21px -12px 0 var(--c-fd7a49);animation:sparks .6s var(--ease-out) forwards}
+.burst::after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid var(--c-fd7a49);animation:ring .5s var(--ease-out) forwards}
+.burst+svg{animation:heartPop .45s var(--ease-spring)}
+@keyframes sparks{from{scale:.35;opacity:1}to{scale:1.15;opacity:0}}
+@keyframes ring{from{scale:.6;opacity:.9}to{scale:1.7;opacity:0}}
+@keyframes heartPop{0%{scale:1}40%{scale:1.3}100%{scale:1}}
+@media(prefers-reduced-motion:reduce){.burst{display:none}.burst+svg{animation:none}}

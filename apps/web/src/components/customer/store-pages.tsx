@@ -3,13 +3,14 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState, ViewTransition } from 'react';
 import { CSSProperties } from 'react';
 import { CatalogueProduct, getStore, listStores, MarketplaceApiError, PublicStore, StoreProduct } from '../../lib/client/marketplace';
 import { addCartItem, cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
+import { flyToCart } from '../../lib/client/motion';
 import { storeHref } from '../../lib/store-slug';
-import { DisplayProduct, displayProductToCartItem, ProductArt } from './home-page';
+import { DisplayProduct, displayProductToCartItem, ProductArt, productMorphName } from './home-page';
 import { StoreShare, storeUrl } from './store-share';
 import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
@@ -40,7 +41,7 @@ function Chrome({ children, notice, clearNotice }: { children: ReactNode; notice
         <nav className={home.actions} aria-label="Account actions">
           <Link href="/account"><Icon name="user" size={21}/><span>Account</span></Link>
           <Link href="/help"><Icon name="circle-help" size={21}/><span>Help</span></Link>
-          <Link href="/cart" className={home.cart}><Icon name="shopping-cart" size={23}/><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</Link>
+          <Link href="/cart" className={home.cart} data-cart-target=""><Icon name="shopping-cart" size={23}/><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</Link>
         </nav>
       </div>
       <nav className={`${home.shell} ${home.categoryNav}`} aria-label="Marketplace">
@@ -86,9 +87,9 @@ export function SalePrice({ priceKobo, compareAtKobo, className }: { priceKobo: 
 
 function StoreProductCard({ product, onAdd }: { product: StoreProduct; onAdd: () => void }) {
   const visual = categoryArt[product.category] ?? categoryArt.other;
-  return <article className={styles.card}>
+  return <article className={styles.card} data-reveal="">
     <Link href={`/product/${product.id}`} className={styles.cardMedia} aria-label={product.title}>
-      {product.imagePath ? <Image src={product.imagePath} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /> : <ProductArt type={visual.art} tint={visual.tint} />}
+      <ViewTransition name={productMorphName(product.id)} share="morph" default="none">{product.imagePath ? <div className={styles.cardPhoto}><Image src={product.imagePath} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /></div> : <ProductArt type={visual.art} tint={visual.tint} />}</ViewTransition>
       <span className={styles.cardTag}>{label(product.category)}</span>
       {product.flashSale ? <span className={styles.badge}><Icon name="tag" size={12} /> {product.flashSale.percentOff}% off · flash sale</span> : product.badge && <span className={styles.badge}>{product.badge === 'bestseller' ? <><Icon name="sparkles" size={12} /> Bestseller</> : 'New'}</span>}
     </Link>
@@ -97,7 +98,7 @@ function StoreProductCard({ product, onAdd }: { product: StoreProduct; onAdd: ()
       <SalePrice priceKobo={product.priceKobo} compareAtKobo={product.compareAtKobo} />
       <p className={styles.cardNote}><Icon name="check-circle" size={13} /> Stock confirmed before you pay</p>
       <div className={styles.cardActions}>
-        <button type="button" onClick={onAdd}><Icon name="shopping-cart" size={15} /> Add to cart</button>
+        <button type="button" onClick={(event) => { flyToCart(event.currentTarget.closest('article')?.querySelector('a'), event.currentTarget); onAdd(); }}><Icon name="shopping-cart" size={15} /> Add to cart</button>
         <Link href={`/product/${product.id}`}>View</Link>
       </div>
     </div>
@@ -169,7 +170,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
 
   return <Chrome notice={notice} clearNotice={() => setNotice('')}>
     <div className={`${home.shell} ${styles.body}`}>
-      {state === 'loading' ? <div className={styles.skeleton} aria-live="polite" aria-label="Opening store"><div /><span /><i /><i /><i /></div>
+      {state === 'loading' ? <div className={styles.skeleton} aria-live="polite" aria-label="Opening store"><div data-shimmer="" /><span data-shimmer="" /><i data-shimmer="" /><i data-shimmer="" /><i data-shimmer="" /></div>
         : state === 'missing' ? <StatePanel title="This store isn’t available" text="The link may be mistyped, or the vendor is not currently approved on Fendora." action={<Link className={styles.button} href="/stores">See all vendor stores</Link>} />
         : state === 'error' ? <StatePanel title="We couldn’t load this store" text={error} action={<button className={styles.button} onClick={() => window.location.reload()}>Try again</button>} />
         : store && <>
@@ -265,10 +266,10 @@ export function StoreDirectoryPage() {
         {!!stores?.length && <label className={styles.search}><Icon name="search" size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a vendor" aria-label="Find a vendor" /></label>}
       </section>
       {error ? <StatePanel title="We couldn’t load vendor stores" text={error} />
-        : !stores ? <div className={styles.skeleton} aria-live="polite" aria-label="Loading vendor stores"><i /><i /><i /></div>
+        : !stores ? <div className={styles.skeleton} aria-live="polite" aria-label="Loading vendor stores"><i data-shimmer="" /><i data-shimmer="" /><i data-shimmer="" /></div>
         : !stores.length ? <StatePanel title="Vendor stores are being prepared" text="Approved vendors appear here once they have a live product." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />
         : !shown.length ? <StatePanel title="No vendor by that name" text="Check the spelling or browse all stores." action={<button className={styles.button} onClick={() => setQuery('')}>Show all stores</button>} />
-        : <div className={styles.directory}>{shown.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard} style={accentStyle(store.accent)}>
+        : <div className={styles.directory}>{shown.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard} style={accentStyle(store.accent)} data-reveal="">
             <span className={styles.storeBanner} style={store.bannerPath ? undefined : bannerFor(store.slug)} aria-hidden="true">{store.bannerPath && <Image src={store.bannerPath} fill sizes="(max-width: 760px) 100vw, 400px" alt="" unoptimized />}</span>
             <span className={styles.storeLogo} aria-hidden="true">{store.logoPath ? <Image src={store.logoPath} fill sizes="64px" alt="" unoptimized /> : initials(store.name)}</span>
             <div><h2>{store.name}</h2>{store.tagline && <p className={styles.storeTagline}>{store.tagline}</p>}<p><Icon name="shield-check" size={13} /> Verified{since(store) ? ` since ${since(store)}` : ''}</p></div>

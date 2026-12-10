@@ -2,9 +2,10 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState, ViewTransition } from 'react';
 import { addCartItem, cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
+import { flyToCart } from '../../lib/client/motion';
 import { CatalogueProduct, listProducts, MarketplaceApiError } from '../../lib/client/marketplace';
 import { Icon, type IconName } from '../ui/icon';
 import styles from './home-page.module.css';
@@ -75,14 +76,23 @@ export function displayProductToCartItem(product: DisplayProduct) {
   };
 }
 
-export function ProductCard({ product, compact = false, onAdd }: { product: DisplayProduct; compact?: boolean; onAdd?: () => void }) {
-  return <article className={`${styles.productCard} ${compact ? styles.compactCard : ''}`}>
-    {product.imagePath ? <div className={styles.productImage}><Image src={product.imagePath} fill sizes="(max-width: 720px) 55vw, 25vw" alt={product.name} /></div> : <ProductArt type={product.art} tint={product.tint} />}
+/** The photo name shared by a product card and its product page, so the photo morphs between them. */
+export const productMorphName = (id: string) => `product-${id}`;
+
+/**
+ * `grid` marks a card in a grid where each product appears once (the shop): only there does the
+ * photo morph into the product page and the card rise in on scroll. Home rails repeat products,
+ * and a shared photo name must be unique on the page.
+ */
+export function ProductCard({ product, compact = false, grid = false, onAdd }: { product: DisplayProduct; compact?: boolean; grid?: boolean; onAdd?: () => void }) {
+  const visual = product.imagePath ? <div className={styles.productImage}><Image src={product.imagePath} fill sizes="(max-width: 720px) 55vw, 25vw" alt={product.name} /></div> : <ProductArt type={product.art} tint={product.tint} />;
+  return <article className={`${styles.productCard} ${compact ? styles.compactCard : ''}`} data-reveal={grid ? '' : undefined}>
+    {grid && product.id ? <ViewTransition name={productMorphName(product.id)} share="morph" default="none">{visual}</ViewTransition> : visual}
     <div className={styles.vendorLine}><span className={styles.verifiedDot}><Icon name="check" size={12} /></span>{product.storeSlug ? <Link href={storeHref(product.storeSlug)}>{product.vendor}</Link> : product.vendor}</div>
     <h3><Link className={styles.productLink} href={productHref(product)}>{product.name}</Link></h3>
     <div className={styles.priceRow}><strong>{product.price}</strong>{product.old && <del>{product.old}</del>}</div>
     {!compact && <small>Exact stock is confirmed by the vendor before checkout.</small>}
-    {onAdd && <button className={styles.addButton} onClick={onAdd}>Add to cart</button>}
+    {onAdd && <button className={styles.addButton} onClick={(event) => { flyToCart(event.currentTarget.closest('article')?.firstElementChild, event.currentTarget); onAdd(); }}>Add to cart</button>}
   </article>;
 }
 
@@ -132,7 +142,7 @@ export function HomePage() {
         <nav className={styles.actions} aria-label="Account actions">
           <Link href="/account" aria-label="My Account"><Icon name="user" size={21} /><span>My Account</span></Link>
           <Link href="/help"><Icon name="circle-help" size={21} /><span>Help</span></Link>
-          <Link href="/cart" className={styles.cart}><Icon name="shopping-cart" size={23} /><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</Link>
+          <Link href="/cart" className={styles.cart} data-cart-target=""><Icon name="shopping-cart" size={23} /><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</Link>
         </nav>
       </div>
       <CategoryNav />
