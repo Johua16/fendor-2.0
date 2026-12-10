@@ -3,6 +3,7 @@ import { body } from './http-input.ts';
 import { fail } from './identity.ts';
 import { logistics, logisticsEnabled } from './logistics.ts';
 import { logisticsFinance } from './logistics-finance.ts';
+import { logisticsRetention } from './logistics-retention.ts';
 // Logistics routes. Return null for paths they do not own; 404 for every
 // logistics path while LOGISTICS_ENABLED is not "true" (the default).
 //  Admin  GET  /api/admin/logistics/providers
@@ -32,6 +33,10 @@ import { logisticsFinance } from './logistics-finance.ts';
 //         POST /api/admin/logistics/invoices/:id/lines              {version,lines}
 //         POST /api/admin/logistics/invoices/:id/status             {version,status,note,override?,paymentReference?,paidOn?}
 //         GET  /api/admin/logistics/margin?from=&to=
+//         GET  /api/admin/logistics/retention                       preview (changes nothing)
+//         POST /api/admin/logistics/retention/purge                 {shipmentIds,confirm:"PURGE <n>",termsOverrideReason?} (needs LOGISTICS_RETENTION_PURGE=true)
+//         POST /api/admin/logistics/shipments/:id/hold              {reason}
+//         POST /api/admin/logistics/holds/:id/release               {reason}
 //  Any    GET  /api/logistics/status                             {enabled} (no database access)
 //  Customer GET /api/logistics/orders/:orderId                 own order: progress + delivery code once a rider is booked
 //  Vendor GET  /api/vendor/logistics/orders/:orderId
@@ -57,7 +62,7 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
   const customer = path[0] === 'logistics' && path[1] === 'orders' && path.length === 3;
   if (!admin && !vendor && !customer) return null;
   if (!logisticsEnabled()) fail(404, 'NOT_FOUND', 'Endpoint not found.');
-  const service = logistics(db, settings.outboxKey), finance = logisticsFinance(db), p = path.slice(2), json = (value: unknown) => Response.json(value, { headers });
+  const service = logistics(db, settings.outboxKey), finance = logisticsFinance(db), retention = logisticsRetention(db, settings.outboxKey), p = path.slice(2), json = (value: unknown) => Response.json(value, { headers });
   const fields = async (allowed: string[]) => {
     const input = await body(req);
     if (Object.keys(input).some(k => !allowed.includes(k))) fail(400, 'UNKNOWN_FIELD', 'Unexpected request fields.');
@@ -86,6 +91,7 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
     if (p.length === 1 && p[0] === 'invoices') return json(await finance.invoices(secret, new URL(req.url).searchParams));
     if (p.length === 2 && p[0] === 'invoices') return json(await finance.invoice(secret, p[1]));
     if (p.length === 1 && p[0] === 'margin') return json(await finance.margin(secret, new URL(req.url).searchParams));
+    if (p.length === 1 && p[0] === 'retention') return json(await retention.preview(secret));
   } else if (req.method === 'POST') {
     if (p.length === 1 && p[0] === 'providers') return json(await service.createProvider(secret, await fields(['id', 'name', 'kind'])));
     if (p.length === 3 && p[0] === 'providers') {
@@ -97,6 +103,9 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
     if (p.length === 3 && p[0] === 'rate-cards' && p[2] === 'activate') { await fields([]); return json(await service.activateRateCard(secret, p[1])); }
     if (p.length === 3 && p[0] === 'rate-cards' && p[2] === 'overrides') return json(await service.addRouteOverride(secret, p[1], await fields(['originArea', 'destinationZoneId', 'feeKobo', 'reason'])));
     if (p.length === 3 && p[0] === 'route-overrides' && p[2] === 'deactivate') { await fields([]); return json(await service.deactivateRouteOverride(secret, p[1])); }
+    if (p.length === 2 && p[0] === 'retention' && p[1] === 'purge') return json(await retention.purge(secret, await fields(['shipmentIds', 'confirm', 'termsOverrideReason'])));
+    if (p.length === 3 && p[0] === 'shipments' && p[2] === 'hold') return json(await retention.placeHold(secret, p[1], await fields(['reason', 'version'])));
+    if (p.length === 3 && p[0] === 'holds' && p[2] === 'release') return json(await retention.releaseHold(secret, p[1], await fields(['reason'])));
     if (p.length === 3 && p[0] === 'shipments' && p[2] === 'charges') return json(await finance.proposeCharge(secret, p[1], await fields(['kind', 'reason', 'minutesWaited', 'arrivedAt', 'amountKobo', 'providerReference', 'evidenceUploadIds'])));
     if (p.length === 3 && p[0] === 'charges' && p[2] === 'decision') return json(await finance.decideCharge(secret, p[1], await fields(['decision', 'payer', 'note'])));
     if (p.length === 3 && p[0] === 'shipments' && p[2] === 'incidents') return json(await finance.openIncident(secret, p[1], await fields(['kind', 'description', 'evidenceUploadIds'])));

@@ -9,6 +9,7 @@ import { checkout } from '../src/lib/server/checkout.ts';
 import { fulfilment } from '../src/lib/server/fulfilment.ts';
 import { assertPaymentGate, shipmentPaymentVerified } from '../src/lib/server/logistics-checkout.ts';
 import { logisticsFinance } from '../src/lib/server/logistics-finance.ts';
+import { logisticsRetention } from '../src/lib/server/logistics-retention.ts';
 import { SHIPMENT_STATES, assertTransition, allowedNext } from '../src/lib/logistics/states.ts';
 import { computeQuote, JAM_FORTE_PROPOSED_ZONES, splitShipmentTotal, zoneForArea } from '../src/lib/logistics/pricing.ts';
 import { classifyParcel } from '../src/lib/logistics/risk.ts';
@@ -539,5 +540,50 @@ test('extra charges, incidents with separate ledgers, invoice reconciliation and
     const margin = await F.margin(A, new URLSearchParams());
     assert.deepEqual(margin.providers.map(p => [p.deliveries, p.deliveryRevenueKobo, p.providerCostKobo, p.chargesBilledKobo, p.chargesRecoveredKobo, p.marginKobo]), [[1, 400000, 400000, 50000, 50000, 0]]);
     assert.equal(margin.incidents.claimsReceivedKobo, 10000);
+  } finally { await f.db.close(); }
+});
+
+test('evidence retention: preview, legal hold, blockers, confirmed purge', async () => {
+  const { f, L, reservedOrder, markPaid, proof, now } = await setup();
+  try {
+    const R = logisticsRetention(f.db, KEY, now), F = logisticsFinance(f.db, now), A = f.admin.secret;
+    const make = async (closedMonthsAgo: number) => {
+      const o = await reservedOrder(); await markPaid(o.id);
+      const { id } = await L.openShipment(A, o.id, { providerId: 'jam-forte' });
+      const photo = await proof();
+      await f.db.query("UPDATE shipments SET state='delivery_verified',verified_at=now()-make_interval(months=>$2),private_rider='sealed',delivery_code='sealed' WHERE id=$1", [id, closedMonthsAgo]);
+      await f.db.query("UPDATE shipments SET version=version+1 WHERE id=$1", [id]);
+      await f.db.query("INSERT INTO shipment_events(id,shipment_id,shipment_version,actor_role,event_type,from_state,to_state,evidence_upload_ids) SELECT $1,$2,version,'admin','moved_to_collected','paid','paid',$3 FROM shipments WHERE id=$2", [randomUUID(), id, [photo]]);
+      return { id, photo };
+    };
+    const old = await make(7), recent = await make(1), held = await make(8), disputed = await make(9);
+    const hold = await R.placeHold(A, held.id, { reason: 'Customer dispute pending with the bank' });
+    await assert.rejects(R.placeHold(A, held.id, { reason: 'Second hold on the same shipment' }), { code: 'HOLD_EXISTS' });
+    await F.openIncident(A, disputed.id, { kind: 'loss', description: 'Customer says it never arrived' });
+    const preview = await R.preview(A);
+    assert.deepEqual(preview.eligible.map(e => e.shipmentId), [old.id]);
+    assert.equal(preview.notDue, 1);
+    assert.deepEqual(Object.fromEntries(preview.blocked.map(b => [b.shipmentId, b.blockers])), { [held.id]: ['legal hold'], [disputed.id]: ['open incident'] });
+    const ids = [old.id, held.id];
+    await withFlags({ LOGISTICS_RETENTION_PURGE: undefined }, async () => assert.rejects(R.purge(A, { shipmentIds: ids, confirm: 'PURGE 2' }), { code: 'PURGE_DISABLED' }));
+    await withFlags({ LOGISTICS_RETENTION_PURGE: 'true' }, async () => {
+      await assert.rejects(R.purge(A, { shipmentIds: ids, confirm: 'PURGE' }), { code: 'CONFIRMATION_REQUIRED' });
+      // The 6-month retention term is still proposed: deleting on it needs a recorded override.
+      await assert.rejects(R.purge(A, { shipmentIds: ids, confirm: 'PURGE 2' }), { code: 'TERM_UNCONFIRMED' });
+      const before = (await f.db.query<{ payload: string }>('SELECT payload FROM uploads WHERE id=$1', [old.photo])).rows[0].payload;
+      const run = await R.purge(A, { shipmentIds: ids, confirm: 'PURGE 2', termsOverrideReason: 'Founder approved 6 months for the pilot' });
+      assert.deepEqual(run.purged, [old.id]); assert.equal(run.uploadsPurged, 1);
+      assert.deepEqual(run.skipped, [{ shipmentId: held.id, reason: 'legal hold' }]);
+      const up = (await f.db.query<{ payload: string; purged_at: Date | null }>('SELECT payload,purged_at FROM uploads WHERE id=$1', [old.photo])).rows[0];
+      assert.notEqual(up.payload, before); assert.ok(up.purged_at);
+      const s = (await f.db.query<{ private_rider: string | null; delivery_code: string | null; evidence_purged_at: Date | null }>('SELECT private_rider,delivery_code,evidence_purged_at FROM shipments WHERE id=$1', [old.id])).rows[0];
+      assert.equal(s.private_rider, null); assert.equal(s.delivery_code, null); assert.ok(s.evidence_purged_at);
+      assert.equal((await L.detail(A, old.id)).events.at(-1)?.type, 'evidence_purged');
+      // Held evidence is untouched; releasing the hold makes it eligible.
+      assert.equal((await f.db.query<{ purged_at: Date | null }>('SELECT purged_at FROM uploads WHERE id=$1', [held.photo])).rows[0].purged_at, null);
+      await R.releaseHold(A, hold.id, { reason: 'Bank dispute closed in our favour' });
+      assert.deepEqual((await R.preview(A)).eligible.map(e => e.shipmentId), [held.id]);
+      await assert.rejects(f.db.query('DELETE FROM logistics_retention_runs'), /insert-only/);
+    });
   } finally { await f.db.close(); }
 });
