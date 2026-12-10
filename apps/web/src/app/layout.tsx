@@ -19,5 +19,5 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: '#fe5a01', width: 'device-width', initialScale: 1 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeInitScript }} /><link rel="preload" href="/fonts/jakarta-latin-v1.woff2" as="font" type="font/woff2" crossOrigin="" /><link rel="preload" href="/fonts/fraunces-latin-v1.woff2" as="font" type="font/woff2" crossOrigin="" /></head><body>{children}<ShopperBottomNav /><ThemeToggle /><AppInstall /></body></html>;
+  return <html lang="en" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeInitScript }} /></head><body>{children}<ShopperBottomNav /><ThemeToggle /><AppInstall /></body></html>;
 }
