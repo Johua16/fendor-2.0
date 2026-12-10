@@ -11,6 +11,7 @@ import { parseTerms, termValue, unconfirmedTerms, type ProviderTerms } from '../
 import { computeQuote, parseZones, zoneForArea, type RateZone } from '../logistics/pricing.ts';
 import { classifyParcel } from '../logistics/risk.ts';
 import { adapterFor, type BookingMode } from '../logistics/providers.ts';
+import { canConfirmReadiness, checklist, preparationData, type PreparationEntry } from '../logistics/preparation.ts';
 
 export function logisticsEnabled() { return process.env.LOGISTICS_ENABLED === 'true'; }
 
@@ -92,7 +93,7 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
     if (!Array.isArray(ids) || ids.length > 20) fail(400, 'INVALID_INPUT', 'Check evidence uploads.');
     const list = [...new Set(ids.map(uuid))];
     if (list.length) {
-      const found = (await t.query<{ id: string }>("SELECT id FROM uploads WHERE id=ANY($1::uuid[]) AND purpose='proof' AND status<>'rejected'", [list])).rows.length;
+      const found = (await t.query<{ id: string }>("SELECT id FROM uploads WHERE id=ANY($1::uuid[]) AND purpose IN ('proof','parcel') AND status<>'rejected'", [list])).rows.length;
       if (found !== list.length) fail(400, 'EVIDENCE_NOT_FOUND', 'Upload each evidence photo before attaching it.');
     }
     return list;
@@ -108,9 +109,14 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
     if (s.high_value && (!s.provider_approval_reference || !s.insurance_note)) return false;
     return s.risk_class === 'standard' || s.risk_approved_at !== null;
   }
-  // PR 2 replaces this with the vendor preparation checklist.
-  function preparationComplete(s: ShipmentRow) {
-    return s.declared_value_kobo !== null && s.weight_grams !== null && s.length_mm !== null && s.width_mm !== null && s.height_mm !== null;
+  async function preparationEntries(t: Sql, shipmentId: string): Promise<PreparationEntry[]> {
+    return (await t.query<{ task: PreparationEntry['task']; data: PreparationEntry['data']; upload_ids: string[]; created_at: Date; actor_role: 'vendor' | 'admin' }>(
+      'SELECT task,data,upload_ids,created_at,actor_role FROM shipment_preparation_entries WHERE shipment_id=$1 ORDER BY created_at,id', [shipmentId])).rows
+      .map(r => ({ task: r.task, data: r.data, uploadIds: r.upload_ids, createdAt: r.created_at, actorRole: r.actor_role }));
+  }
+  /** Mandatory vendor checklist complete, plus the parcel facts dispatch relies on. */
+  async function preparationComplete(t: Sql, s: ShipmentRow) {
+    return s.declared_value_kobo !== null && s.weight_grams !== null && s.length_mm !== null && checklist(await preparationEntries(t, s.id)).complete;
   }
   async function quoteCurrent(t: Sql, s: ShipmentRow, requireAccepted: boolean) {
     const q = requireAccepted ? await quoteById(t, s.accepted_quote_id) : await latestQuote(t, s.id);
@@ -278,10 +284,14 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const { terms } = await currentTerms(t, providerId);
         const zone = (await t.query<{ zone_id: string }>('SELECT zone_id FROM order_deliveries WHERE order_id=$1', [orderId])).rows[0];
         const state: ShipmentState = o.payment_verified ? 'paid' : ['reserved', 'awaiting_payment'].includes(o.state) ? 'awaiting_logistics_quotation' : 'awaiting_vendor_confirmation';
-        const risk = classifyParcel({ declaredValueKobo: null, categories: [] }, terms);
+        // Declared value defaults to the gift's price at order time (documented; the admin may change it).
+        const snapshot = (await t.query<{ product_snapshot: { unitPriceKobo?: number }; quantity: number }>('SELECT product_snapshot,quantity FROM order_requests WHERE id=$1', [orderId])).rows[0];
+        const declared = typeof snapshot.product_snapshot?.unitPriceKobo === 'number' && snapshot.product_snapshot.unitPriceKobo > 0 ? snapshot.product_snapshot.unitPriceKobo * snapshot.quantity : null;
+        const origin = (await t.query<{ area: string }>('SELECT area FROM vendor_pickup_areas WHERE vendor_user_id=$1', [o.vendor_id])).rows[0]?.area ?? null;
+        const risk = classifyParcel({ declaredValueKobo: declared, categories: [] }, terms);
         const id = randomUUID(), reference = `FSH-${randomBytes(4).toString('hex').toUpperCase()}`;
-        await t.query('INSERT INTO shipments(id,order_id,provider_id,reference,state,destination_zone_id,risk_class,risk_reasons,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-          [id, orderId, providerId, reference, state, zone?.zone_id ?? null, risk.riskClass, JSON.stringify(risk.reasons), by]);
+        await t.query('INSERT INTO shipments(id,order_id,provider_id,reference,state,destination_zone_id,risk_class,risk_reasons,high_value,declared_value_kobo,origin_area,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
+          [id, orderId, providerId, reference, state, zone?.zone_id ?? null, risk.riskClass, JSON.stringify(risk.reasons), risk.highValue, declared, origin, by]);
         await t.query("INSERT INTO shipment_events(id,shipment_id,shipment_version,actor_id,actor_role,event_type,from_state,to_state,note) VALUES($1,$2,0,$3,'admin','shipment_opened','new',$4,$5)",
           [randomUUID(), id, by, state, o.payment_verified ? 'Opened after payment (checkout gate off).' : '']);
         return presentAdmin((await t.query<ShipmentRow>('SELECT * FROM shipments WHERE id=$1', [id])).rows[0]);
@@ -506,7 +516,7 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
           orderReserved: ['reserved', 'awaiting_payment', 'confirmed', 'preparing', 'ready_for_dispatch', 'out_for_delivery', 'delivered'].includes(o.state),
           quoteIssued: await quoteCurrent(t, s, !PRE_PAYMENT_STATES.has(s.state) || to === 'paid'),
           providerAccepted: !!s.provider_accepted_at, declaredValueConfirmed: !!s.declared_value_confirmed_at, riskCleared: riskCleared(s),
-          paymentVerified: o.payment_verified, preparationComplete: preparationComplete(s), bookingRecorded,
+          paymentVerified: o.payment_verified, preparationComplete: await preparationComplete(t, s), bookingRecorded,
           pickupEvidence: to === 'collected' && files.length > 0, deliveryEvidence: to === 'delivered_pending_verification' && files.length > 0,
           recipientConfirmation, exceptionApproved, returnEvidence: to === 'returned' && files.length > 0, reason,
         };
@@ -551,7 +561,65 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         if (!s) fail(404, 'NOT_FOUND', 'Shipment not found.');
         const quotes = (await t.query<QuoteRow>('SELECT * FROM shipment_quotes WHERE shipment_id=$1 ORDER BY created_at DESC,id DESC LIMIT 50', [s.id])).rows.map(presentQuote);
         const events = (await t.query('SELECT id,shipment_version AS version,actor_id AS "actorId",actor_role AS "actorRole",event_type AS type,from_state AS "from",to_state AS "to",custodian,note,evidence_upload_ids AS "evidenceUploadIds",occurred_at AS "occurredAt",created_at AS "createdAt" FROM shipment_events WHERE shipment_id=$1 ORDER BY shipment_version', [s.id])).rows;
-        return { shipment: presentAdmin(s), quotes, events, preparationComplete: preparationComplete(s), riskCleared: riskCleared(s) };
+        const prep = checklist(await preparationEntries(t, s.id));
+        return { shipment: presentAdmin(s), quotes, events, preparation: prep.tasks, preparationComplete: await preparationComplete(t, s), riskCleared: riskCleared(s) };
+      });
+    },
+    async pickupArea(secret: string | undefined) {
+      return tx(async t => {
+        const by = await actor(t, secret, 'vendor');
+        const row = (await t.query<{ area: string; version: number }>('SELECT area,version FROM vendor_pickup_areas WHERE vendor_user_id=$1', [by])).rows[0];
+        return { area: row?.area ?? null, version: row?.version ?? null };
+      });
+    },
+    async savePickupArea(secret: string | undefined, input: Record<string, unknown>) {
+      const area = text(input.area, 'pickup area', 2, 120);
+      return tx(async t => {
+        const by = await actor(t, secret, 'vendor');
+        const row = (await t.query<{ version: number }>('SELECT version FROM vendor_pickup_areas WHERE vendor_user_id=$1 FOR UPDATE', [by])).rows[0];
+        if (row) {
+          if (row.version !== int(input.version, 'version')) fail(409, 'STALE_VERSION', 'Reload before saving.');
+          await t.query('UPDATE vendor_pickup_areas SET area=$2,version=version+1,updated_at=now() WHERE vendor_user_id=$1', [by, area]);
+        } else await t.query('INSERT INTO vendor_pickup_areas(vendor_user_id,area) VALUES($1,$2)', [by, area]);
+        // Shipments not yet quoted pick up the new area; quoted ones keep the verified origin.
+        await t.query("UPDATE shipments s SET origin_area=$2,origin_verified_at=NULL,origin_verified_by=NULL,updated_at=now() FROM order_requests o WHERE o.id=s.order_id AND o.vendor_id=$1 AND s.state IN ('awaiting_vendor_confirmation','awaiting_logistics_quotation') AND s.origin_area IS DISTINCT FROM $2", [by, area]);
+        return { area, version: row ? row.version + 1 : 0 };
+      });
+    },
+    /** Records one preparation task (vendor for own shipments, or an admin on their behalf). */
+    async recordPreparation(secret: string | undefined, id: string, input: Record<string, unknown>, role: 'vendor' | 'admin') {
+      return tx(async t => {
+        const by = await actor(t, secret, role);
+        const s = await lockShipment(t, id, input.version);
+        const o = await order(t, s.order_id);
+        if (role === 'vendor' && o.vendor_id !== by) fail(404, 'NOT_FOUND', 'Shipment not found.');
+        if (s.state !== 'preparing_parcel') fail(409, 'INVALID_STATE', 'Start preparation before recording the checklist.');
+        const raw = input.uploadIds === undefined ? [] : input.uploadIds;
+        if (!Array.isArray(raw) || raw.length > 10) fail(400, 'INVALID_INPUT', 'Attach up to 10 photos.');
+        const uploadIds = [...new Set(raw.map(uuid))];
+        if (uploadIds.length) {
+          // Vendors attach only their own private parcel photos; admins may attach parcel or proof photos.
+          const ok = (await t.query<{ id: string }>(role === 'vendor'
+            ? "SELECT id FROM uploads WHERE id=ANY($1::uuid[]) AND purpose='parcel' AND owner_id=$2 AND status<>'rejected'"
+            : "SELECT id FROM uploads WHERE id=ANY($1::uuid[]) AND purpose IN ('parcel','proof') AND status<>'rejected' AND $2::uuid IS NOT NULL", [uploadIds, by])).rows.length;
+          if (ok !== uploadIds.length) fail(400, 'EVIDENCE_NOT_FOUND', 'Upload each photo before attaching it.');
+        }
+        const { task, data } = preparationData(input.task, input, uploadIds, { shipmentReference: s.reference });
+        if (task === 'readiness_confirmation') canConfirmReadiness(await preparationEntries(t, s.id));
+        // Keep the clock strictly increasing per shipment so "latest entry" ordering is unambiguous.
+        const last = (await t.query<{ at: Date | null }>('SELECT max(created_at) AS at FROM shipment_preparation_entries WHERE shipment_id=$1', [s.id])).rows[0].at;
+        const at = new Date(Math.max(now(), last ? new Date(last).getTime() + 1 : 0));
+        await t.query('INSERT INTO shipment_preparation_entries(id,shipment_id,task,data,upload_ids,actor_id,actor_role,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)', [randomUUID(), s.id, task, JSON.stringify(data), uploadIds, by, role, at]);
+        if (task === 'weight_dimensions') {
+          const { terms } = await currentTerms(t, s.provider_id);
+          const [l, w, h] = data.dimensionsMm!;
+          const risk = parcelRisk({ ...s, weight_grams: data.weightGrams!, length_mm: l, width_mm: w, height_mm: h }, terms);
+          const changed = s.weight_grams !== data.weightGrams || s.length_mm !== l || s.width_mm !== w || s.height_mm !== h;
+          await t.query(`UPDATE shipments SET weight_grams=$2,length_mm=$3,width_mm=$4,height_mm=$5,risk_class=$6,risk_reasons=$7,high_value=$8${changed ? ',risk_approved_at=NULL,risk_approved_by=NULL,risk_note=NULL' : ''} WHERE id=$1`,
+            [s.id, data.weightGrams, l, w, h, risk.riskClass, JSON.stringify(risk.reasons), risk.highValue]);
+        }
+        const result = await event(t, s, by, role, `preparation_${task}`, s.state, '', uploadIds);
+        return { ...result, task, complete: checklist(await preparationEntries(t, s.id)).complete };
       });
     },
     /** Vendors see only what they need to hand the parcel over: no recipient, price or rider phone. */
@@ -561,7 +629,9 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const s = (await t.query<ShipmentRow & { vendor_id: string }>('SELECT s.*,o.vendor_id FROM shipments s JOIN order_requests o ON o.id=s.order_id WHERE s.order_id=$1', [uuid(orderId)])).rows[0];
         if (!s || s.vendor_id !== by) fail(404, 'NOT_FOUND', 'Shipment not found.');
         const rider = s.private_rider ? unseal(s.private_rider, key) as { name: string; idReference: string } : null;
-        return { id: s.id, reference: s.reference, state: s.state, version: s.version, windowStart: s.window_start, windowEnd: s.window_end,
+        const prep = checklist(await preparationEntries(t, s.id));
+        return { preparation: prep.tasks.map(task => ({ code: task.code, label: task.label, help: task.help, done: task.done, entry: task.entry ? { data: task.entry.data, uploadIds: task.entry.uploadIds, createdAt: task.entry.createdAt } : null })), preparationComplete: prep.complete,
+          id: s.id, reference: s.reference, state: s.state, version: s.version, windowStart: s.window_start, windowEnd: s.window_end,
           weightGrams: s.weight_grams, dimensionsMm: s.length_mm ? [s.length_mm, s.width_mm, s.height_mm] : null,
           bookingReference: s.booking_reference, rider: rider ? { name: rider.name, idReference: rider.idReference } : null };
       });

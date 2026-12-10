@@ -17,8 +17,12 @@ import { logistics, logisticsEnabled } from './logistics.ts';
 //         GET  /api/admin/logistics/shipments?bucket=&after=&limit=
 //         POST /api/admin/logistics/orders/:orderId/shipment       {providerId}
 //         GET  /api/admin/logistics/shipments/:id
-//         POST /api/admin/logistics/shipments/:id/<action>         see ACTIONS
+//         POST /api/admin/logistics/shipments/:id/<action>         see ACTIONS (incl. preparation)
+//  Any    GET  /api/logistics/status                             {enabled} (no database access)
 //  Vendor GET  /api/vendor/logistics/orders/:orderId
+//         GET  /api/vendor/logistics/pickup-area
+//         POST /api/vendor/logistics/pickup-area                   {area,version?}
+//         POST /api/vendor/logistics/shipments/:id/preparation     {version,task,...task fields}
 //         POST /api/vendor/logistics/shipments/:id/transition      {version,to,reason?}
 const ACTIONS: Record<string, string[]> = {
   parcel: ['version', 'declaredValueKobo', 'weightGrams', 'dimensionsMm', 'categories', 'originArea', 'deliveryMode'],
@@ -28,10 +32,12 @@ const ACTIONS: Record<string, string[]> = {
   'provider-acceptance': ['version', 'quoteId', 'providerReference', 'declaredValueAccepted', 'windowStart', 'windowEnd', 'termsOverrideReason'],
   'amend-quote': ['version', 'reason', 'totalKobo', 'providerCostKobo'],
   reassign: ['version', 'providerId', 'reason'],
+  preparation: ['version', 'task', 'note', 'serials', 'notApplicable', 'reason', 'weightGrams', 'dimensionsMm', 'reference', 'confirmed', 'uploadIds'],
   transition: ['version', 'to', 'reason', 'evidenceUploadIds', 'occurredAt', 'bookingReference', 'riderName', 'riderPhone', 'riderIdReference', 'recipientConfirmation', 'exceptionApproved'],
 };
 export async function logisticsResponse(req: Request, path: string[], db: Database, secret: string | undefined, headers: Headers, settings: { outboxKey: string }): Promise<Response | null> {
   const admin = path[0] === 'admin' && path[1] === 'logistics', vendor = path[0] === 'vendor' && path[1] === 'logistics';
+  if (path.length === 2 && path[0] === 'logistics' && path[1] === 'status' && req.method === 'GET') return Response.json({ enabled: logisticsEnabled() }, { headers });
   if (!admin && !vendor) return null;
   if (!logisticsEnabled()) fail(404, 'NOT_FOUND', 'Endpoint not found.');
   const service = logistics(db, settings.outboxKey), p = path.slice(2), json = (value: unknown) => Response.json(value, { headers });
@@ -42,6 +48,8 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
   };
   if (vendor) {
     if (req.method === 'GET' && p.length === 2 && p[0] === 'orders') return json(await service.vendorView(secret, p[1]));
+    if (p.length === 1 && p[0] === 'pickup-area') return json(req.method === 'GET' ? await service.pickupArea(secret) : await service.savePickupArea(secret, await fields(['area', 'version'])));
+    if (req.method === 'POST' && p.length === 3 && p[0] === 'shipments' && p[2] === 'preparation') return json(await service.recordPreparation(secret, p[1], await fields(ACTIONS.preparation), 'vendor'));
     if (req.method === 'POST' && p.length === 3 && p[0] === 'shipments' && p[2] === 'transition') return json(await service.transition(secret, p[1], await fields(['version', 'to', 'reason']), 'vendor'));
     fail(404, 'NOT_FOUND', 'Endpoint not found.');
   }
@@ -73,6 +81,7 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
         case 'amend-quote': return json(await service.amendQuote(secret, id, input));
         case 'reassign': return json(await service.reassignProvider(secret, id, input));
         case 'transition': return json(await service.transition(secret, id, input, 'admin'));
+        case 'preparation': return json(await service.recordPreparation(secret, id, input, 'admin'));
       }
     }
   }

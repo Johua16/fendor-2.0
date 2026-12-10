@@ -5,7 +5,9 @@
 1. Take an RDS snapshot in the AWS console (`fendora-pre-022-YYYY-MM-DD`).
 2. Apply migrations with `npm run db:migrate` through the usual SSM tunnel
    (see `deployment-and-migrations.md`). 022 is add-only: new tables, one trigger
-   function, and seed rows for two **inactive** providers.
+   function, and seed rows for two **inactive** providers. 023 adds the preparation
+   tables and widens the `uploads.purpose` check to allow `parcel` (existing rows unaffected;
+   if the constraint name differs in production the migration stops and rolls back).
 3. Deploy the Worker with `LOGISTICS_ENABLED` unset. Behaviour is unchanged.
 
 ## Pilot

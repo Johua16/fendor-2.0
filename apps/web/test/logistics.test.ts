@@ -118,10 +118,32 @@ async function setup() {
     await f.db.query("INSERT INTO uploads(id,owner_id,purpose,payload,bytes,status) VALUES($1,$2,'proof',$3,1,'approved')", [id, f.admin.id, seal('photo', KEY)]);
     return id;
   }
+  async function parcelPhoto(owner = f.vendor.id) {
+    const id = randomUUID();
+    await f.db.query("INSERT INTO uploads(id,owner_id,purpose,payload,bytes,status) VALUES($1,$2,'parcel',$3,1,'approved')", [id, owner, seal('photo', KEY)]);
+    return id;
+  }
+  /** Completes the vendor checklist for a shipment in preparing_parcel. */
+  async function prepare(id: string, weightGrams = 2000, dimensionsMm = [300, 300, 200]) {
+    const reference = (await L.detail(f.admin.secret, id)).shipment.reference;
+    const steps: Record<string, unknown>[] = [
+      { task: 'product_inspection', note: 'Checked colour, size and seal' },
+      { task: 'product_photos', uploadIds: [await parcelPhoto()] },
+      { task: 'serial_numbers', notApplicable: true, reason: 'Not a serialised item' },
+      { task: 'packaging_condition', note: 'New box, no dents', uploadIds: [await parcelPhoto()] },
+      { task: 'sealed_parcel_photo', uploadIds: [await parcelPhoto()] },
+      { task: 'weight_dimensions', weightGrams, dimensionsMm },
+      { task: 'shipment_reference', reference },
+      { task: 'readiness_confirmation', confirmed: true },
+    ];
+    let last;
+    for (const step of steps) last = await L.recordPreparation(f.vendor.secret, id, { version: await v(L, f.admin.secret, id), ...step }, 'vendor');
+    return last!;
+  }
   async function markPaid(orderId: string) {
     await f.db.query("UPDATE order_requests SET total_kobo=10000,accepted_total_kobo=10000,payment_verified=true,state='confirmed',stock_held=false,reservation_expires_at=NULL WHERE id=$1", [orderId]);
   }
-  return { f, L, terms, card, reservedOrder, proof, markPaid, advance: (ms: number) => { clock += ms; } };
+  return { f, L, terms, card, reservedOrder, proof, markPaid, prepare, parcelPhoto, advance: (ms: number) => { clock += ms; } };
 }
 const v = async (L: ReturnType<typeof logistics>, secret: string, id: string) => (await L.detail(secret, id)).shipment.version;
 
@@ -144,7 +166,10 @@ test('logistics routes are hidden unless the feature flag is on', async () => {
     const req = new Request('https://fendora.test/api/admin/logistics/providers');
     await assert.rejects(logisticsResponse(req, ['admin', 'logistics', 'providers'], s.f.db, s.f.admin.secret, new Headers(), { outboxKey: KEY }), { status: 404 });
     assert.equal(await logisticsResponse(req, ['admin', 'orders'], s.f.db, s.f.admin.secret, new Headers(), { outboxKey: KEY }), null);
+    const status = new Request('https://fendora.test/api/logistics/status');
+    assert.deepEqual(await (await logisticsResponse(status, ['logistics', 'status'], s.f.db, undefined, new Headers(), { outboxKey: KEY }))!.json(), { enabled: false });
     process.env.LOGISTICS_ENABLED = 'true';
+    assert.deepEqual(await (await logisticsResponse(status, ['logistics', 'status'], s.f.db, undefined, new Headers(), { outboxKey: KEY }))!.json(), { enabled: true });
     const res = await logisticsResponse(req, ['admin', 'logistics', 'providers'], s.f.db, s.f.admin.secret, new Headers(), { outboxKey: KEY });
     assert.equal(res?.status, 200);
     await assert.rejects(logisticsResponse(req, ['admin', 'logistics', 'providers'], s.f.db, s.f.customer.secret, new Headers(), { outboxKey: KEY }), { status: 403 });
@@ -217,7 +242,7 @@ test('high-value and blocked parcels need risk handling before payment', async (
 });
 
 test('chain of custody after payment: preparation, booking, evidence and verified delivery', async () => {
-  const { f, L, reservedOrder, proof, markPaid } = await setup();
+  const { f, L, reservedOrder, proof, markPaid, prepare } = await setup();
   try {
     const a = await reservedOrder(), b = await reservedOrder();
     await markPaid(a.id); await markPaid(b.id);
@@ -229,7 +254,8 @@ test('chain of custody after payment: preparation, booking, evidence and verifie
     await assert.rejects(L.transition(f.outsider.secret, id, { version: s.version, to: 'preparing_parcel' }, 'vendor'), { code: 'NOT_FOUND' });
     await L.transition(f.vendor.secret, id, { version: s.version, to: 'preparing_parcel' }, 'vendor');
     await assert.rejects(L.transition(f.vendor.secret, id, { version: await v(L, f.admin.secret, id), to: 'ready_for_pickup' }, 'vendor'), { code: 'PREPARATION_INCOMPLETE' });
-    await L.updateParcel(f.admin.secret, id, { version: await v(L, f.admin.secret, id), declaredValueKobo: 30_000_00, weightGrams: 2000, dimensionsMm: [300, 300, 200] });
+    await L.updateParcel(f.admin.secret, id, { version: await v(L, f.admin.secret, id), declaredValueKobo: 30_000_00 });
+    assert.equal((await prepare(id)).complete, true);
     await L.transition(f.vendor.secret, id, { version: await v(L, f.admin.secret, id), to: 'ready_for_pickup' }, 'vendor');
     const booking = { bookingReference: 'JAM-BK-77', riderName: 'Rider One', riderPhone: '+2348000000001', riderIdReference: 'JAM-R-12' };
     // Opened after payment: no accepted quote yet, so dispatch is refused.
@@ -301,5 +327,44 @@ test('provider reassignment, deactivation and post-payment cost amendments', asy
     const amended = await L.amendQuote(f.admin.secret, s.id, { version: await v(L, f.admin.secret, s.id), reason: 'Rider fuel surcharge agreed', providerCostKobo: 300000, totalKobo: 1 });
     const latest = (await L.detail(f.admin.secret, s.id)).quotes[0];
     assert.equal(latest.id, amended.quoteId); assert.equal(latest.totalKobo, 250000); assert.equal(latest.providerCostKobo, 300000); assert.equal(latest.amendsQuoteId, q.quote.id);
+  } finally { await f.db.close(); }
+});
+
+test('vendor preparation checklist: evidence, ordering, reference check and risk recalculation', async () => {
+  const { f, L, reservedOrder, markPaid, parcelPhoto, prepare } = await setup();
+  try {
+    await L.savePickupArea(f.vendor.secret, { area: 'Kubwa' });
+    const order = await reservedOrder();
+    await markPaid(order.id);
+    const s = await L.openShipment(f.admin.secret, order.id, { providerId: 'jam-forte' });
+    assert.equal(s.originArea, 'Kubwa'); assert.equal(s.declaredValueKobo, 10000);
+    const id = s.id;
+    await assert.rejects(L.recordPreparation(f.vendor.secret, id, { version: s.version, task: 'product_inspection', note: 'Looks fine to me' }, 'vendor'), { code: 'INVALID_STATE' });
+    await L.transition(f.vendor.secret, id, { version: s.version, to: 'preparing_parcel' }, 'vendor');
+    const ver = () => v(L, f.admin.secret, id);
+    await assert.rejects(L.recordPreparation(f.outsider.secret, id, { version: await ver(), task: 'product_inspection', note: 'Not my order at all' }, 'vendor'), { code: 'NOT_FOUND' });
+    await assert.rejects(L.recordPreparation(f.vendor.secret, id, { version: await ver(), task: 'product_photos' }, 'vendor'), { code: 'EVIDENCE_REQUIRED' });
+    await assert.rejects(L.recordPreparation(f.vendor.secret, id, { version: await ver(), task: 'product_photos', uploadIds: [await parcelPhoto(f.outsider.id)] }, 'vendor'), { code: 'EVIDENCE_NOT_FOUND' });
+    await assert.rejects(L.recordPreparation(f.vendor.secret, id, { version: await ver(), task: 'shipment_reference', reference: 'FSH-WRONG' }, 'vendor'), { code: 'REFERENCE_MISMATCH' });
+    await assert.rejects(L.recordPreparation(f.vendor.secret, id, { version: await ver(), task: 'readiness_confirmation', confirmed: true }, 'vendor'), { code: 'PREPARATION_INCOMPLETE' });
+    await assert.rejects(L.recordPreparation(f.vendor.secret, id, { version: await ver(), task: 'serial_numbers', serials: [] }, 'vendor'), { code: 'INVALID_INPUT' });
+    // Overweight parcel: risk moves to review; readiness then needs a risk approval before dispatch.
+    const done = await prepare(id, 26_000, [400, 300, 300]);
+    assert.equal(done.complete, true);
+    const detail = await L.detail(f.admin.secret, id);
+    assert.equal(detail.shipment.weightGrams, 26000); assert.equal(detail.shipment.riskClass, 'review');
+    assert.ok(detail.preparation.every(t => t.done));
+    // A change after readiness makes readiness stale until reconfirmed.
+    const again = await L.recordPreparation(f.vendor.secret, id, { version: await ver(), task: 'sealed_parcel_photo', uploadIds: [await parcelPhoto()] }, 'vendor');
+    assert.equal(again.complete, false);
+    await assert.rejects(L.transition(f.vendor.secret, id, { version: await ver(), to: 'ready_for_pickup' }, 'vendor'), { code: 'PREPARATION_INCOMPLETE' });
+    const ready = await L.recordPreparation(f.vendor.secret, id, { version: await ver(), task: 'readiness_confirmation', confirmed: true }, 'vendor');
+    assert.equal(ready.complete, true);
+    await L.transition(f.vendor.secret, id, { version: await ver(), to: 'ready_for_pickup' }, 'vendor');
+    const view = await L.vendorView(f.vendor.secret, order.id);
+    assert.equal(view.preparationComplete, true); assert.equal(view.preparation.length, 8);
+    await assert.rejects(f.db.query('DELETE FROM shipment_preparation_entries'), /insert-only/);
+    // Evidence history keeps both sealed-parcel photos.
+    assert.equal((await f.db.query("SELECT count(*)::int AS n FROM shipment_preparation_entries WHERE shipment_id=$1 AND task='sealed_parcel_photo'", [id])).rows[0].n, 2);
   } finally { await f.db.close(); }
 });
