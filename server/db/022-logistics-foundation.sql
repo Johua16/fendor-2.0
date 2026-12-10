@@ -194,7 +194,9 @@ INSERT INTO logistics_provider_terms(id,provider_id,version,terms,note) VALUES
   "additionalStopPricing":{"value":"quoted","status":"proposed"},
   "paymentTermDays":{"value":7,"status":"proposed","note":"Seven calendar days, subject to contract."},
   "evidenceRetentionMonths":{"value":6,"status":"proposed","note":"Held longer for active disputes, audits or claims."},
-  "marginBps":{"value":0,"status":"fendora_policy","note":"Fendora margin on delivery; 0 until the founder sets one."},
+  "marginTiers":{"value":[{"upToGiftKobo":null,"bps":0}],"status":"fendora_policy","note":"Founder (10 Dec): a percentage margin that depends on the gift price. Bands and percentages not set yet."},
+  "marginBasis":{"value":"delivery_fee","status":"fendora_policy","note":"Percentage applied to the delivery fee; switch to gift_value if the margin is a share of the gift price."},
+  "highValueCeilingKobo":{"value":30000000,"status":"fendora_policy","note":"Recommended pilot ceiling: above this, the provider is not used without founder approval."},
   "taxMode":{"value":"inclusive","status":"fendora_policy","note":"Rates treated as VAT-inclusive until confirmed."},
   "taxRateBps":{"value":750,"status":"fendora_policy","note":"Nigerian VAT 7.5%."},
   "quoteValidityMinutes":{"value":120,"status":"fendora_policy","note":"How long a delivery quote stays valid for acceptance."},
@@ -203,9 +205,9 @@ INSERT INTO logistics_provider_terms(id,provider_id,version,terms,note) VALUES
  }'::jsonb,'JAM-Forte proposal, 10 Dec 2026. Not contractually confirmed.');
 INSERT INTO logistics_rate_cards(id,provider_id,version,status,contract_status,zones,note) VALUES
  ('7f1d2c4e-0a6b-4c1e-9a51-2b7e8c3d1a02','jam-forte',1,'draft','proposed','[
-  {"code":"1A","name":"Zone 1A","feeKobo":170000},
-  {"code":"1B","name":"Zone 1B","feeKobo":300000},
-  {"code":"2","name":"Zone 2","feeKobo":400000},
-  {"code":"3","name":"Zone 3","feeKobo":600000},
-  {"code":"4","name":"Zone 4","feeKobo":700000}
- ]'::jsonb,'JAM-Forte proposed base rates, 10 Dec 2026. Zone-to-area map not yet supplied.');
+  {"code":"1A","name":"Zone 1A","feeKobo":170000,"areas":["Kubwa","Dutse","Gado Nasko","Byazhin","Arab Road"]},
+  {"code":"1B","name":"Zone 1B","feeKobo":300000,"areas":["Ushafa","Bwari Main","Dawaki","Gwarinpa","Kagini"]},
+  {"code":"2","name":"Zone 2","feeKobo":400000,"areas":["Wuse","Maitama","Jabi","Utako","Garki","Central Area","Life Camp","Katampe","Jahi","Wuse 2","Wuye"]},
+  {"code":"3","name":"Zone 3","feeKobo":600000,"areas":["Lugbe","Apo","Gudu","Karu","Nyanya","Asokoro","Guzape","Dei-Dei"]},
+  {"code":"4","name":"Zone 4","feeKobo":700000,"areas":["Kuje","Gwagwalada","Kurudu","Mararaba","Suleja","Airport Road"]}
+ ]'::jsonb,'JAM-Forte proposed base rates, 10 Dec 2026. Area lists from the founder, 10 Dec 2026 (zones appear Kubwa-centred; origin not confirmed).');

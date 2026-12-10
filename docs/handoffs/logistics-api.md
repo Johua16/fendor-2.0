@@ -15,7 +15,17 @@ Plan and audit: see the "Fendora logistics (JAM-Forte): audit and implementation
   provider acceptance is accepted. JAM-Forte v1 holds the 10 Dec 2026 proposal, all `proposed`.
 - **Rate cards** (`logistics_rate_cards`): versioned zone fees; one `active` card per provider;
   draft → active → retired. Card `contract_status` is carried into each quote's `unconfirmedTerms`.
-- **Zone areas** map a Fendora delivery area to a provider zone code (a suggestion only).
+- **Zone area lists** (founder, 10 Dec 2026) are stored on each rate-card zone (`areas`). A quote's
+  zone comes from, in order: the admin's choice, the zone map, then a case-insensitive match of the
+  delivery-area name against these lists (`breakdown.zoneSource`). The lists look Kubwa-centred; the
+  distance origin is not confirmed, so the admin verifies each route and can add a route override.
+- **Margin** (`marginTiers`, `marginBasis`): a percentage chosen by gift-price band (founder, 10 Dec
+  2026: margin depends on the gift price; bands not set yet, so one 0% band). Applied to the delivery
+  fee by default; `gift_value` applies it to the gift price instead.
+- **High-value ceiling** (`highValueCeilingKobo`, Fendora policy, ₦300,000 recommended): parcels above
+  it are `blocked` for that provider. Between the declared-value limit and the ceiling they need provider
+  approval and a risk/insurance note.
+- **Zone map** entries map a Fendora delivery area to a provider zone code (a suggestion only).
   **Route overrides** price a specific pickup area → delivery area pair.
 - **Shipment** (`shipments`): one per order. 17 states (`src/lib/logistics/states.ts`).
 - **Quotes** (`shipment_quotes`) and **events** (`shipment_events`) are insert-only (DB trigger).

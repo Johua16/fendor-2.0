@@ -10,6 +10,7 @@ export function classifyParcel(parcel: Parcel, terms: ProviderTerms): RiskResult
   const categories = new Set(parcel.categories ?? []);
   const restricted = terms.restrictedCategories.value.filter(c => categories.has(c));
   if (restricted.length) return { riskClass: 'blocked', reasons: [`Restricted category: ${restricted.join(', ')}`], highValue: false, providerApprovalRequired: false };
+  if ((parcel.declaredValueKobo ?? 0) > terms.highValueCeilingKobo.value) return { riskClass: 'blocked', reasons: ['Declared value above Fendora’s high-value ceiling for this provider'], highValue: true, providerApprovalRequired: true };
   if (parcel.declaredValueKobo === null || !Number.isSafeInteger(parcel.declaredValueKobo) || parcel.declaredValueKobo <= 0) reasons.push('Declared value missing');
   const highValue = (parcel.declaredValueKobo ?? 0) > terms.declaredValueLimitKobo.value;
   if (highValue) reasons.push('Declared value above the provider’s standard limit');

@@ -8,7 +8,7 @@ import { seal, unseal } from './security.ts';
 import { LogisticsRuleError, rule } from '../logistics/errors.ts';
 import { assertTransition, isShipmentState, PRE_PAYMENT_STATES, RIDER_ENGAGED_STATES, type ShipmentState, type TransitionFacts } from '../logistics/states.ts';
 import { parseTerms, termValue, unconfirmedTerms, type ProviderTerms } from '../logistics/terms.ts';
-import { computeQuote, parseZones, type RateZone } from '../logistics/pricing.ts';
+import { computeQuote, parseZones, zoneForArea, type RateZone } from '../logistics/pricing.ts';
 import { classifyParcel } from '../logistics/risk.ts';
 import { adapterFor, type BookingMode } from '../logistics/providers.ts';
 
@@ -366,10 +366,15 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const zones: RateZone[] = parseZones(card.zones);
         const override = (await t.query<{ id: string; fee_kobo: string }>('SELECT id,fee_kobo FROM logistics_route_overrides WHERE rate_card_id=$1 AND lower(origin_area)=lower($2) AND destination_zone_id=$3 AND active', [card.id, s.origin_area, s.destination_zone_id])).rows[0];
         const mapped = (await t.query<{ zone_code: string }>('SELECT zone_code FROM logistics_zone_areas WHERE provider_id=$1 AND delivery_zone_id=$2', [s.provider_id, s.destination_zone_id])).rows[0];
-        const zoneCode = optionalText(input.zoneCode, 'zone code', 1, 12)?.toUpperCase() ?? mapped?.zone_code ?? null;
+        const area = (await t.query<{ name: string }>('SELECT name FROM delivery_zones WHERE id=$1', [s.destination_zone_id])).rows[0];
+        const chosen = optionalText(input.zoneCode, 'zone code', 1, 12)?.toUpperCase() ?? null, byArea = zoneForArea(zones, area?.name);
+        const zoneCode = chosen ?? mapped?.zone_code ?? byArea;
+        const zoneSource = chosen ? 'admin' : mapped ? 'zone_map' : byArea ? 'area_name' : null;
+        const o = (await t.query<{ product_snapshot: { unitPriceKobo?: number }; quantity: number }>('SELECT product_snapshot,quantity FROM order_requests WHERE id=$1', [s.order_id])).rows[0];
+        const giftValueKobo = typeof o?.product_snapshot?.unitPriceKobo === 'number' ? o.product_snapshot.unitPriceKobo * o.quantity : null;
         const unconfirmed = [...unconfirmedTerms(terms), ...(card.contract_status === 'proposed' ? ['rateCard'] : [])];
-        const breakdown = computeQuote({ zones, zoneCode, overrideFeeKobo: override ? Number(override.fee_kobo) : null, terms,
-          adjustmentKobo: input.adjustmentKobo === undefined ? 0 : int(input.adjustmentKobo, 'adjustment', -1e10, 1e10), adjustmentReason: optionalText(input.adjustmentReason, 'adjustment reason', 5, 500), unconfirmedTerms: unconfirmed });
+        const breakdown = { ...computeQuote({ zones, zoneCode, overrideFeeKobo: override ? Number(override.fee_kobo) : null, terms, giftValueKobo,
+          adjustmentKobo: input.adjustmentKobo === undefined ? 0 : int(input.adjustmentKobo, 'adjustment', -1e10, 1e10), adjustmentReason: optionalText(input.adjustmentReason, 'adjustment reason', 5, 500), unconfirmedTerms: unconfirmed }), zoneSource };
         const quoteId = randomUUID(), expiresAt = new Date(now() + terms.quoteValidityMinutes.value * 60000);
         await t.query('INSERT INTO shipment_quotes(id,shipment_id,provider_id,rate_card_id,terms_version,route_override_id,zone_code,origin_area,destination_zone_id,breakdown,total_kobo,provider_cost_kobo,expires_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
           [quoteId, s.id, s.provider_id, card.id, termsVersion, override?.id ?? null, breakdown.zoneCode, s.origin_area, s.destination_zone_id, JSON.stringify(breakdown), breakdown.totalKobo, breakdown.providerCostKobo, expiresAt, by]);

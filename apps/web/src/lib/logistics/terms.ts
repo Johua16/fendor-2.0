@@ -8,6 +8,9 @@ export type TermStatus = 'proposed' | 'confirmed' | 'fendora_policy';
 export type Term<T> = { value: T; status: TermStatus; note?: string };
 export type Rounding = 'up' | 'down' | 'nearest';
 export type TaxMode = 'inclusive' | 'exclusive' | 'exempt';
+/** Margin percentage by gift price band; the last band has no upper bound (null). */
+export type MarginTier = { upToGiftKobo: number | null; bps: number };
+export type MarginBasis = 'delivery_fee' | 'gift_value';
 export type ProviderTerms = {
   declaredValueLimitKobo: Term<number>;
   fallbackCompensationKobo: Term<number>;
@@ -22,7 +25,9 @@ export type ProviderTerms = {
   additionalStopPricing: Term<'quoted'>;
   paymentTermDays: Term<number>;
   evidenceRetentionMonths: Term<number>;
-  marginBps: Term<number>;
+  marginTiers: Term<MarginTier[]>;
+  marginBasis: Term<MarginBasis>;
+  highValueCeilingKobo: Term<number>;
   taxMode: Term<TaxMode>;
   taxRateBps: Term<number>;
   quoteValidityMinutes: Term<number>;
@@ -49,7 +54,9 @@ export const JAM_FORTE_PROPOSED_TERMS: ProviderTerms = {
   additionalStopPricing: p('quoted'),
   paymentTermDays: p(7, 'Seven calendar days, subject to contract.'),
   evidenceRetentionMonths: p(6, 'Held longer for active disputes, audits or claims.'),
-  marginBps: f(0, 'Fendora margin on delivery; 0 until the founder sets one.'),
+  marginTiers: f([{ upToGiftKobo: null, bps: 0 }], 'Founder (10 Dec): a percentage margin that depends on the gift price. Bands and percentages not set yet.'),
+  marginBasis: f('delivery_fee', 'Percentage applied to the delivery fee; switch to gift_value if the margin is a share of the gift price.'),
+  highValueCeilingKobo: f(300_000_00, 'Recommended pilot ceiling: above this, the provider is not used without founder approval.'),
   taxMode: f('inclusive', 'Rates treated as VAT-inclusive until confirmed.'),
   taxRateBps: f(750, 'Nigerian VAT 7.5%.'),
   quoteValidityMinutes: f(120, 'How long a delivery quote stays valid for acceptance.'),
@@ -71,7 +78,10 @@ const VALIDATORS: Record<TermKey, (v: unknown) => boolean> = {
   freeWaitingMinutes: int(0, 1440), waitingBlockMinutes: int(1, 1440), waitingBlockFeeKobo: int(0, 1e9),
   waitingRounding: v => v === 'up' || v === 'down' || v === 'nearest',
   cancellationAfterDispatchBps: int(0, 10000), returnsPricing: v => v === 'quoted', additionalStopPricing: v => v === 'quoted',
-  paymentTermDays: int(0, 365), evidenceRetentionMonths: int(1, 120), marginBps: int(0, 10000),
+  paymentTermDays: int(0, 365), evidenceRetentionMonths: int(1, 120),
+  marginTiers: v => Array.isArray(v) && v.length >= 1 && v.length <= 10 && v.every((t, i) => t && typeof t === 'object' && int(0, 10000)(t.bps)
+    && (i === v.length - 1 ? t.upToGiftKobo === null : int(1, 1e12)(t.upToGiftKobo) && (i === 0 || t.upToGiftKobo > v[i - 1].upToGiftKobo))),
+  marginBasis: v => v === 'delivery_fee' || v === 'gift_value', highValueCeilingKobo: int(1, 1e12),
   taxMode: v => v === 'inclusive' || v === 'exclusive' || v === 'exempt', taxRateBps: int(0, 10000),
   quoteValidityMinutes: int(5, 10080), reviewCategories: words, restrictedCategories: words,
 };

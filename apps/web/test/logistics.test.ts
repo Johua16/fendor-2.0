@@ -6,7 +6,7 @@ import { seal } from '../src/lib/server/security.ts';
 import { logistics } from '../src/lib/server/logistics.ts';
 import { logisticsResponse } from '../src/lib/server/http-logistics.ts';
 import { SHIPMENT_STATES, assertTransition, allowedNext } from '../src/lib/logistics/states.ts';
-import { computeQuote, JAM_FORTE_PROPOSED_ZONES, splitShipmentTotal } from '../src/lib/logistics/pricing.ts';
+import { computeQuote, JAM_FORTE_PROPOSED_ZONES, splitShipmentTotal, zoneForArea } from '../src/lib/logistics/pricing.ts';
 import { classifyParcel } from '../src/lib/logistics/risk.ts';
 import { waitingCharge, cancellationCharge } from '../src/lib/logistics/charges.ts';
 import { JAM_FORTE_PROPOSED_TERMS as T, parseTerms, termValue, unconfirmedTerms, type ProviderTerms } from '../src/lib/logistics/terms.ts';
@@ -38,12 +38,27 @@ test('pricing uses the versioned zone rate, route overrides, margin, tax and rea
   assert.equal(base.totalKobo, 400000); assert.equal(base.taxKobo, Math.round(400000 * 750 / 10750)); assert.equal(base.providerCostKobo, 400000);
   const override = computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '2', overrideFeeKobo: 550000, terms: T });
   assert.equal(override.source, 'route_override'); assert.equal(override.totalKobo, 550000);
-  const margin = computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '1a', terms: withTerms({ marginBps: 1000, taxMode: 'exclusive' }) });
+  const margin = computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '1a', terms: withTerms({ marginTiers: [{ upToGiftKobo: null, bps: 1000 }], taxMode: 'exclusive' }) });
   assert.equal(margin.marginKobo, 17000); assert.equal(margin.taxKobo, Math.round(187000 * 0.075)); assert.equal(margin.totalKobo, 187000 + margin.taxKobo); assert.equal(margin.providerCostKobo, 170000);
   assert.throws(() => computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '2', terms: T, adjustmentKobo: 50000 }), { code: 'REASON_REQUIRED' });
   assert.equal(computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '2', terms: T, adjustmentKobo: 50000, adjustmentReason: 'Gated estate access' }).totalKobo, 450000);
   assert.throws(() => computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '2', terms: T, adjustmentKobo: -500000, adjustmentReason: 'Too much off' }), { code: 'INVALID_AMOUNT' });
   assert.throws(() => computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '9', terms: T }), { code: 'ZONE_UNKNOWN' });
+  // Margin percentage depends on the gift price (bands), applied to the delivery fee or the gift value.
+  const tiers = withTerms({ marginTiers: [{ upToGiftKobo: 50_000_00, bps: 1000 }, { upToGiftKobo: 200_000_00, bps: 500 }, { upToGiftKobo: null, bps: 200 }] });
+  assert.equal(computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '2', terms: tiers, giftValueKobo: 30_000_00 }).marginKobo, 40000);
+  assert.equal(computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '2', terms: tiers, giftValueKobo: 150_000_00 }).marginKobo, 20000);
+  assert.equal(computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '2', terms: tiers, giftValueKobo: 500_000_00 }).marginKobo, 8000);
+  assert.throws(() => computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '2', terms: tiers }), { code: 'GIFT_VALUE_REQUIRED' });
+  const giftBasis = computeQuote({ zones: JAM_FORTE_PROPOSED_ZONES, zoneCode: '2', terms: { ...tiers, marginBasis: { value: 'gift_value', status: 'fendora_policy' } }, giftValueKobo: 30_000_00 });
+  assert.equal(giftBasis.marginKobo, 300000); assert.equal(giftBasis.totalKobo, 700000);
+  // Founder's area lists (10 Dec) suggest the zone; matching is case-insensitive and unknown areas get none.
+  assert.equal(zoneForArea(JAM_FORTE_PROPOSED_ZONES, 'kubwa'), '1A');
+  assert.equal(zoneForArea(JAM_FORTE_PROPOSED_ZONES, 'Gwarinpa'), '1B');
+  assert.equal(zoneForArea(JAM_FORTE_PROPOSED_ZONES, 'Wuse 2'), '2');
+  assert.equal(zoneForArea(JAM_FORTE_PROPOSED_ZONES, 'Asokoro'), '3');
+  assert.equal(zoneForArea(JAM_FORTE_PROPOSED_ZONES, 'Suleja'), '4');
+  assert.equal(zoneForArea(JAM_FORTE_PROPOSED_ZONES, 'Lekki'), null);
   assert.equal(splitShipmentTotal([{ shipmentId: 'a', totalKobo: 170000 }, { shipmentId: 'b', totalKobo: 400000 }]), 570000);
   assert.throws(() => splitShipmentTotal([{ shipmentId: 'a', totalKobo: 1 }, { shipmentId: 'a', totalKobo: 1 }]), { code: 'DUPLICATE_SHIPMENT' });
 });
@@ -57,6 +72,8 @@ test('risk classification flags value, weight, size and category limits', () => 
   assert.equal(classifyParcel({ ...ok, dimensionsMm: [inMm(24), 100, 100] }, T).riskClass, 'review');
   assert.equal(classifyParcel({ ...ok, categories: ['fragile'] }, T).riskClass, 'review');
   assert.equal(classifyParcel({ ...ok, categories: ['hazardous'] }, T).riskClass, 'blocked');
+  assert.equal(classifyParcel({ ...ok, declaredValueKobo: 300_000_01 }, T).riskClass, 'blocked');
+  assert.equal(classifyParcel({ ...ok, declaredValueKobo: 300_000_00 }, T).riskClass, 'review');
   assert.match(classifyParcel({ declaredValueKobo: null }, T).reasons.join(), /Declared value missing/);
 });
 
@@ -72,7 +89,8 @@ test('waiting and cancellation charges follow configurable provider terms', () =
 
 test('unconfirmed contract terms are flagged and need an override to be relied on', () => {
   assert.ok(unconfirmedTerms(T).includes('declaredValueLimitKobo'));
-  assert.ok(!unconfirmedTerms(T).includes('marginBps'));
+  assert.ok(!unconfirmedTerms(T).includes('marginTiers'));
+  assert.throws(() => parseTerms({ ...T, marginTiers: { value: [{ upToGiftKobo: 5000000, bps: 500 }], status: 'fendora_policy' } }), { code: 'INVALID_TERMS' });
   assert.throws(() => termValue(T, 'declaredValueLimitKobo', { requireSettled: true }), { code: 'TERM_UNCONFIRMED' });
   assert.equal(termValue(T, 'declaredValueLimitKobo', { requireSettled: true, overrideReason: 'Pilot: founder approved by phone' }), 100_000_00);
   assert.throws(() => parseTerms({ ...T, surprise: { value: 1, status: 'proposed' } }), { code: 'INVALID_TERMS' });
@@ -145,12 +163,13 @@ test('verify-before-payment: route checks, immutable quotes, expiry and declared
     await assert.rejects(L.issueQuote(f.admin.secret, id, { version: opened.version }), { code: 'ORIGIN_UNVERIFIED' });
     await L.updateParcel(f.admin.secret, id, { version: await v(L, f.admin.secret, id), originArea: 'Wuse 2', declaredValueKobo: 45_000_00, weightGrams: 1500, dimensionsMm: [300, 200, 150] });
     await L.verifyRoute(f.admin.secret, id, { version: await v(L, f.admin.secret, id), originChecked: true, destinationChecked: true });
-    // No zone mapping yet: the admin must pick the zone (zone price is not assumed).
+    // Area 'Central' is in no zone list and not mapped: the admin must pick the zone (zone price is not assumed).
     await assert.rejects(L.issueQuote(f.admin.secret, id, { version: await v(L, f.admin.secret, id) }), { code: 'ZONE_REQUIRED' });
     const zone = (await f.db.query<{ zone_id: string }>('SELECT zone_id FROM order_deliveries WHERE order_id=$1', [order.id])).rows[0].zone_id;
     await L.mapZoneArea(f.admin.secret, 'jam-forte', { deliveryZoneId: zone, zoneCode: '2' });
     const q1 = await L.issueQuote(f.admin.secret, id, { version: await v(L, f.admin.secret, id) });
     assert.equal(q1.quote.totalKobo, 400000); assert.equal(q1.state, 'awaiting_logistics_acceptance');
+    assert.equal(q1.quote.breakdown.zoneSource, 'zone_map'); assert.equal(q1.quote.breakdown.giftValueKobo, 10000);
     assert.ok((q1.quote.breakdown.unconfirmedTerms as string[]).includes('rateCard'));
     await assert.rejects(f.db.query('UPDATE shipment_quotes SET total_kobo=1 WHERE id=$1', [q1.quote.id]), /insert-only/);
     await assert.rejects(f.db.query('DELETE FROM shipment_quotes WHERE id=$1', [q1.quote.id]), /insert-only/);
@@ -184,7 +203,9 @@ test('high-value and blocked parcels need risk handling before payment', async (
     await L.updateParcel(f.admin.secret, id, { version: await v(L, f.admin.secret, id), originArea: 'Maitama', declaredValueKobo: 250_000_00 });
     assert.equal((await L.detail(f.admin.secret, id)).shipment.highValue, true);
     await L.verifyRoute(f.admin.secret, id, { version: await v(L, f.admin.secret, id), originChecked: true, destinationChecked: true });
-    const q = await L.issueQuote(f.admin.secret, id, { version: await v(L, f.admin.secret, id), zoneCode: '3' });
+    await f.db.query("UPDATE delivery_zones SET name='Asokoro'");
+    const q = await L.issueQuote(f.admin.secret, id, { version: await v(L, f.admin.secret, id) });
+    assert.equal(q.quote.breakdown.zoneCode, '3'); assert.equal(q.quote.breakdown.zoneSource, 'area_name'); assert.equal(q.quote.totalKobo, 600000);
     const accept = { providerReference: 'JAM-WA-002', declaredValueAccepted: true, windowStart: new Date(Date.now() + 3600000).toISOString(), windowEnd: new Date(Date.now() + 7200000).toISOString(), termsOverrideReason: 'Pilot override approved', quoteId: q.quote.id };
     await assert.rejects(L.recordProviderAcceptance(f.admin.secret, id, { ...accept, version: await v(L, f.admin.secret, id) }), { code: 'RISK_REVIEW_REQUIRED' });
     await assert.rejects(L.approveRisk(f.admin.secret, id, { version: await v(L, f.admin.secret, id), note: 'Checked the hamper contents' }), { code: 'PROVIDER_APPROVAL_REQUIRED' });
