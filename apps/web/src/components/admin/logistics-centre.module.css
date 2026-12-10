@@ -1,5 +1,7 @@
 .page{max-width:1180px;margin:32px auto;padding:0 16px 60px;color:var(--c-2f2623)}
 .page a{color:var(--c-b84824)}
+.page a.back{display:inline-flex;align-items:center;gap:8px;margin:0 0 18px;padding:9px 16px;border:1px solid var(--c-ddcfca);border-radius:999px;background:var(--c-ffffff);color:var(--c-2f2623);font-weight:800;text-decoration:none}
+.page a.back:hover,.page a.back:focus-visible{border-color:var(--c-2f2623);background:var(--c-2f2623);color:var(--c-ffffff)}
 .head small{color:var(--c-bb4d28);font-weight:900;letter-spacing:.1em}
 .head h1{font-size:34px;letter-spacing:-.03em;margin:4px 0}
 .head p{margin:0 0 20px;color:var(--c-6f625d);max-width:720px}

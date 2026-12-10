@@ -24,7 +24,7 @@ export function LogisticsCentre() {
   }, []);
   useEffect(() => { void logisticsEnabled().then(on => { setEnabled(on); if (on) void loadProviders(); }); }, [loadProviders]);
   return <main className={styles.page}>
-    <p><Link href="/admin">← Admin dashboard</Link></p>
+    <Link href="/admin" className={styles.back}><span aria-hidden="true">←</span> Back to admin dashboard</Link>
     <header className={styles.head}><div><small>FENDORA LOGISTICS</small><h1>Logistics control centre</h1><p>Quotes, parcel risk, dispatch and proof of delivery for every provider. Bookings are made manually with each provider and recorded here.</p></div></header>
     {enabled === null && <p>Loading…</p>}
     {enabled === false && <div className={styles.callout}><b>Logistics is switched off</b><p>Set <code>LOGISTICS_ENABLED=true</code> on the Worker after migrations 022 and 023 are applied. Checkout and orders are not affected either way.</p></div>}
