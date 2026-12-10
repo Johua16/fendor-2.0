@@ -46,8 +46,12 @@ def in_gamut_from(L,a,b):
     return from_oklab(L,0,0)
 # Scrims dim the page behind a sheet or dialog: they stay dark in both themes.
 KEEP_DARK = {'19120f66'}
+# Shadows (tokens.css --shadow-*) use this near-black so depth stays a shadow, never a glow, in dark mode.
+SHADOW = '1a110d'
+# Text and marks laid over photos stay white in both themes.
+ON_PHOTO = 'fffffe'
 def dark(h):
-    if h in KEEP_DARK: return h
+    if h in KEEP_DARK or h.startswith(SHADOW) or h.startswith(ON_PHOTO): return h
     r,g,b = int(h[0:2],16),int(h[2:4],16),int(h[4:6],16)
     L,a,bb = to_oklab(r,g,b); C = math.hypot(a,bb)
     if C > 0.09 and 0.55 <= L <= 0.86:

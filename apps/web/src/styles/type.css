@@ -1,0 +1,13 @@
+/*
+ * Type (premium pass, 2026-12-10). Stephen asked to keep the original Arial font, so both
+ * stacks are Arial; the variables stay so pages can be re-themed in one place later.
+ */
+:root {
+  --font-body: Arial, Helvetica, sans-serif;
+  --font-display: Arial, Helvetica, sans-serif;
+}
+
+body { font-family: var(--font-body); }
+h1, h2 { text-wrap: balance; }
+/* Prices line up digit-for-digit. */
+[data-price] { font-variant-numeric: lining-nums tabular-nums; }

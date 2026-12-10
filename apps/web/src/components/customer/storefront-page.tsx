@@ -28,7 +28,7 @@ function formatNaira(value: number) { return `₦${value.toLocaleString('en-NG')
 
 function toDisplayProduct(product: CatalogueProduct): DisplayProduct {
   const visual = categoryArt[product.category] ?? categoryArt.other;
-  return { id: product.id, variantId: product.variantId, name: product.title, vendor: product.vendor?.name ?? 'Approved Fendora vendor', storeSlug: product.vendor?.storeSlug, price: `₦${Math.round(product.priceKobo / 100).toLocaleString('en-NG')}`, old: product.compareAtKobo && product.compareAtKobo > product.priceKobo ? `₦${Math.round(product.compareAtKobo / 100).toLocaleString('en-NG')}` : undefined, imagePath: product.imagePath, description: product.description, category: product.category, ...visual };
+  return { id: product.id, variantId: product.variantId, name: product.title, vendor: product.vendor?.name ?? 'Approved Fendora vendor', storeSlug: product.vendor?.storeSlug, price: `₦${Math.round(product.priceKobo / 100).toLocaleString('en-NG')}`, old: product.compareAtKobo && product.compareAtKobo > product.priceKobo ? `₦${Math.round(product.compareAtKobo / 100).toLocaleString('en-NG')}` : undefined, imagePath: product.imagePath, hoverImagePath: product.galleryPaths?.[0], description: product.description, category: product.category, ...visual };
 }
 
 export function StorefrontPage() {
