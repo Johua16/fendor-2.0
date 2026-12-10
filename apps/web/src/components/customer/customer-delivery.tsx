@@ -8,6 +8,7 @@ import { CustomerHeader } from './customer-orders';
 import { OrderTextUpdates } from './order-text-updates';
 import home from './home-page.module.css';
 import styles from './customer-delivery.module.css';
+import { GiftNote } from './gift-note';
 
 type Form = { zoneId: string; recipientName: string; phone: string; address: string; instructions: string; deliveryDate: string };
 const blank: Form = { zoneId: '', recipientName: '', phone: '', address: '', instructions: '', deliveryDate: '' };
@@ -104,6 +105,7 @@ function DeliveryForm({ order, grouped, form, setForm, gift,setGift,packaging,ed
     <label>Relationship<input disabled={!editable} maxLength={100} value={gift.relationship??''} onChange={e=>setGift({...gift,relationship:e.target.value})}/></label>
     <label className={styles.full}>Packaging<select disabled={!editable} value={gift.packagingId??''} onChange={e=>{const option=packaging.find(p=>p.id===e.target.value);setGift({...gift,packagingId:e.target.value,packagingPreference:option?.name??''});}}><option value="">Choose packaging</option>{packaging.map(p=><option key={p.id} value={p.id}>{p.name} — ₦{(Number(p.priceKobo)/100).toLocaleString('en-NG')}</option>)}</select></label>
     <label className={styles.full}>Gift message <small>Optional</small><textarea disabled={!editable} maxLength={1000} value={gift.giftMessage??''} onChange={e=>setGift({...gift,giftMessage:e.target.value})}/></label>
+    {!!gift.giftMessage?.trim() && <div className={styles.full}><GiftNote message={gift.giftMessage} recipient={gift.recipientName} /></div>}
     {editable && <div className={styles.full}><button type="button" disabled={saving} onClick={saveGiftForLater}>Save gift details for later</button><small>You can add the recipient’s address later.</small></div>}
     <label className={styles.full}>Full delivery address<textarea required disabled={!editable} autoComplete="street-address" placeholder="House number, street, neighbourhood, city and state" minLength={10} maxLength={1000} value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} /><small>Include the house or building number and a nearby landmark.</small></label>
     <label className={styles.full}>Delivery city / area<input required disabled={!editable || !zones.length} list="delivery-area-options" value={area} placeholder={zones.length ? 'Type your city, e.g. Abuja' : 'Delivery coverage is awaiting setup'} onChange={event => chooseArea(event.target.value)} onBlur={event => event.currentTarget.setCustomValidity(form.zoneId ? '' : 'Choose a matching supported delivery area.')} onInput={event => event.currentTarget.setCustomValidity('')} /><datalist id="delivery-area-options">{zones.map(zone => <option key={zone.id} value={areaLabel(zone)}/>)}</datalist><small>{!zones.length ? 'Fendora has not configured delivery coverage yet. Contact support before proceeding.' : selected ? 'Area matched. Fendora will confirm the exact address, delivery fee and feasibility before payment.' : 'Choose a suggested area after typing. An address alone does not confirm delivery coverage.'}</small></label>

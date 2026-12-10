@@ -41,3 +41,27 @@
 .productImage{height:auto;aspect-ratio:1/1}
 .priceRow strong{font-size:19px;font-weight:600}
 .addButton{border-radius:var(--radius-pill)}
+/* Premium pass, part 2 (2026-12-10): announcement line, dark footer with the Fendora promise, softer toasts.
+   The footer stays dark in both themes (var(--c-1a110d) and var(--c-fffffe) keep their colour, see theme-palette.py). */
+.announce{margin:0 auto 0 0;display:inline-flex;align-items:center;gap:7px;color:var(--c-fffffecc);font-size:12px;letter-spacing:.01em}
+.announce svg{color:var(--c-ff9d78)}
+.announce span{opacity:.5}
+@media(max-width:900px){.announce{display:none}}
+.footer{background:var(--c-1a110d);color:var(--c-fffffe);border-top:0}
+.footer .logo{color:var(--c-fffffe)}
+.footer .logo small{color:var(--c-fffffe99)}
+.footerPromise{list-style:none;margin:0 auto;padding-block:34px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;border-bottom:1px solid var(--c-fffffe1f)}
+.footerPromise li{display:grid;grid-template-columns:auto 1fr;column-gap:12px;row-gap:2px;align-items:start}
+.footerPromise svg{grid-row:span 2;color:var(--c-fd7a49);margin-top:1px}
+.footerPromise b{font-family:var(--font-display);font-weight:600;font-size:17px;letter-spacing:-.005em}
+.footerPromise span{font-size:13px;line-height:1.5;color:var(--c-fffffea6)}
+.footer .footerGrid p{color:var(--c-fffffeb3)}
+.footer .footerGrid h3{color:var(--c-fffffe);font-size:12px;letter-spacing:.12em}
+.footer .footerGrid a:not(.logo){color:var(--c-fffffebf)}
+.footer .footerGrid a:not(.logo):hover{color:var(--c-ff9d78)}
+.footer .copyright{border-top:1px solid var(--c-fffffe1f);color:var(--c-fffffe8c)}
+@media(max-width:900px){.footerPromise{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.footerPromise{grid-template-columns:1fr;gap:16px;padding-block:26px}}
+.toast{border-radius:var(--radius-pill);padding:12px 18px;box-shadow:var(--shadow-lg);align-items:center}
+@keyframes fx-toast{from{opacity:0;transform:translateY(-10px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:no-preference){.toast{animation:fx-toast .3s var(--ease-out)}}

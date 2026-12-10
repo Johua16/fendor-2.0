@@ -12,6 +12,7 @@ import { ProductPhoto } from '../ui/product-photo';
 import styles from './home-page.module.css';
 import { HeroShowcase } from './hero-showcase';
 import { storeHref } from '../../lib/store-slug';
+import { SiteFooter, UtilityBar } from './site-chrome';
 
 // The categories vendors can list under (server/catalogue `categories`). Menus and the category grid link to filtered /shop.
 export const marketplaceCategories: [label: string, value: string, icon: IconName][] = [
@@ -131,12 +132,12 @@ export function HomePage() {
 
   function addToCart(product: DisplayProduct) {
     addCartItem(displayProductToCartItem(product));
-    setNotice(`${product.name} has been added to your cart.`);
+    setNotice(`Added to your cart: ${product.name}`);
   }
 
   return <div className={styles.page}>
     <header className={styles.header}>
-      <div className={styles.utility}><div className={styles.shell}><span className={styles.betaBadge}>PUBLIC BETA</span><Link className={styles.utilityLink} href="/help">Help & Support</Link><Link className={styles.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
+      <UtilityBar />
       <div className={`${styles.shell} ${styles.mainHeader}`}>
         <Link href="/" className={styles.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
         <form className={styles.search} onSubmit={handleSearch} role="search">
@@ -205,6 +206,6 @@ export function HomePage() {
       <section className={`${styles.shell} ${styles.newsletter}`}><div><span className={styles.pill}>CURATED UPDATES</span><h2>Stay in the loop</h2><p>Receive new collections, vendor stories, and thoughtful gift ideas.</p></div><form onSubmit={(e) => { e.preventDefault(); setNotice('You’re on the Fendora updates list.'); }}><div><input required type="email" placeholder="Enter your email address" aria-label="Email address" /><button>Subscribe</button></div><small>No spam. Unsubscribe at any time.</small></form></section>
     </main>
 
-    <footer className={styles.footer} id="support"><div className={`${styles.shell} ${styles.footerGrid}`}><div><Link href="/" className={styles.logo}><Image src="/icons/home/logo.svg" width={40} height={40} alt="" /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link><p>Thoughtful products from approved vendors, coordinated through one dependable marketplace.</p><a href="mailto:officialfendora@gmail.com">officialfendora@gmail.com</a></div><div><h3>Shopping</h3><Link href="/shop">Browse products</Link><Link href="/saved">Saved products</Link><Link href="/cart">Cart</Link></div><div><h3>Customer care</h3><Link href="/help">Help centre</Link><Link href="/orders">Order tracking</Link><Link href="/support">Contact Fendora</Link></div><div><h3>Trust & policies</h3><Link href="/policies/refunds">Refunds & cancellations</Link><Link href="/policies/returns">Returns</Link><Link href="/policies/privacy">Privacy notice</Link><Link href="/policies/terms">Marketplace terms</Link><Link href="/policies/vendor-agreement">Vendor agreement</Link></div></div><div className={`${styles.shell} ${styles.copyright}`}>Fendora is operated by Fendora Innovations Limited · RC 9980315 · Nigeria · © 2026</div></footer>
+    <SiteFooter id="support" />
   </div>;
 }

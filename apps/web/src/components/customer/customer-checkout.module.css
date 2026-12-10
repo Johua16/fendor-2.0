@@ -11,3 +11,6 @@
 .quote label small{color:var(--c-81736d);font-weight:500}
 .saving{display:block;color:var(--c-1f7a4d);font-weight:700;font-size:11px;margin-top:3px}
 .quote dl>.discount{color:var(--c-1f7a4d);font-weight:700}
+/* Premium pass, part 2: card-safety line under the pay buttons. */
+.cardSafety{display:flex;gap:8px;align-items:flex-start;margin:12px 0 0;font-size:12px;line-height:1.5;color:var(--c-5f5551)}
+.cardSafety svg{flex:none;margin-top:2px;color:var(--c-1f7a4d)}

@@ -22,3 +22,7 @@
 @media(prefers-reduced-motion:reduce){.burst{display:none}.burst+svg{animation:none}}
 /* Premium pass: small label headings stay in the sans; the serif is for titles. */
 .benefits h2{font-family:var(--font-body)}
+/* Premium pass, part 2: trust cues under the order buttons. */
+.trustRow{list-style:none;margin:14px 0 4px;padding:14px 0 0;border-top:1px solid var(--hairline);display:grid;gap:9px}
+.trustRow li{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--c-4e4542)}
+.trustRow svg{color:var(--c-1f7a4d);flex:none}

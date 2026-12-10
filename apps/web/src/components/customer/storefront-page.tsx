@@ -11,6 +11,7 @@ import { DisplayProduct, displayProductToCartItem, ProductCard } from './home-pa
 import { Icon } from '../ui/icon';
 import home from './home-page.module.css';
 import styles from './storefront-page.module.css';
+import { SiteFooter, UtilityBar } from './site-chrome';
 
 const categoryOptions = [
   ['All products', ''], ['Flowers', 'flowers'], ['Cakes', 'cakes'], ['Hampers', 'hampers'],
@@ -123,12 +124,12 @@ export function StorefrontPage() {
 
   function addToCart(product: DisplayProduct) {
     addCartItem(displayProductToCartItem(product));
-    setNotice(`${product.name} added to cart`);
+    setNotice(`Added to your cart: ${product.name}`);
   }
 
   return <div className={home.page}>
     <header className={home.header}>
-      <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><Link className={home.utilityLink} href="/help">Help & Support</Link><Link className={home.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
+      <UtilityBar />
       <div className={`${home.shell} ${home.mainHeader}`}>
         <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
         <form className={home.search} onSubmit={runSearch} role="search">
@@ -152,12 +153,12 @@ export function StorefrontPage() {
 
     <main>
       <section className={`${home.shell} ${styles.intro}`}>
-        <div><p className={home.kicker}>FENDORA MARKETPLACE</p><h1>Shop products from approved vendors</h1><p>Browse approved public listings. Fendora confirms and reserves your exact quantity before checkout can open.</p></div>
+        <div><p className={home.kicker}>FENDORA MARKETPLACE</p><h1>Thoughtful gifts from vendors we’ve checked</h1><p>Every listing here comes from a business Fendora has approved. We confirm and hold your exact item before you pay.</p></div>
         <div className={styles.promise}><b>✓</b><span><strong>Confirmation before payment</strong><small>No payment request until stock and order details are approved.</small></span></div>
       </section>
 
       <section className={`${home.shell} ${styles.catalogue}`}>
-        <div className={styles.catalogueHead}><div><p className={home.kicker}>BROWSE THE MARKETPLACE</p><h2>{submittedQuery ? `Results for “${submittedQuery}”` : 'Shop the marketplace'}</h2><p>{loading ? 'Searching approved listings…' : `${visibleProducts.length}${nextCursor ? '+' : ''} product${visibleProducts.length === 1 ? '' : 's'} available to request`}</p></div><label>Sort by<select value={sort} onChange={(event) => setSort(event.target.value as ProductSort)}>{sortOptions.map(([label, value]) => <option key={value} value={value} disabled={value === 'rating' && !ratingsAvailable}>{value === 'rating' && !ratingsAvailable ? 'Top rated (coming soon)' : label}</option>)}</select></label></div>
+        <div className={styles.catalogueHead}><div><p className={home.kicker}>BROWSE THE MARKETPLACE</p><h2>{submittedQuery ? `Results for “${submittedQuery}”` : 'The full collection'}</h2><p>{loading ? 'Searching approved listings…' : `${visibleProducts.length}${nextCursor ? '+' : ''} product${visibleProducts.length === 1 ? '' : 's'} available to request`}</p></div><label>Sort by<select value={sort} onChange={(event) => setSort(event.target.value as ProductSort)}>{sortOptions.map(([label, value]) => <option key={value} value={value} disabled={value === 'rating' && !ratingsAvailable}>{value === 'rating' && !ratingsAvailable ? 'Top rated (coming soon)' : label}</option>)}</select></label></div>
         <div className={styles.filters} aria-label="Filter by category">{categoryOptions.map(([label, value]) => <button key={value || 'all'} aria-pressed={category === value} className={category === value ? styles.activeFilter : ''} onClick={() => setCategory(value)}>{label}</button>)}</div>
         <div className={styles.refine}>
           <form className={styles.priceForm} onSubmit={applyPrice} aria-label="Filter by price">
@@ -183,6 +184,6 @@ export function StorefrontPage() {
       <section className={`${home.shell} ${home.newsletter}`}><div><span className={home.pill}>CURATED UPDATES</span><h2>Stay in the loop</h2><p>Receive new collections, vendor stories, and thoughtful gift ideas.</p></div><form onSubmit={(event) => { event.preventDefault(); setNotice('You’re on the Fendora updates list.'); }}><div><input required type="email" placeholder="Enter your email address" aria-label="Email address" /><button>Subscribe</button></div><small>No spam. Unsubscribe at any time.</small></form></section>
     </main>
 
-    <footer className={home.footer} id="support"><div className={`${home.shell} ${home.footerGrid}`}><div><Link href="/" className={home.logo}><Image src="/icons/home/logo.svg" width={40} height={40} alt="" /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link><p>Thoughtful products from approved vendors, coordinated through one dependable marketplace.</p><a href="mailto:officialfendora@gmail.com">officialfendora@gmail.com</a></div><div><h3>Shopping</h3><Link href="/shop">Browse products</Link><Link href="/stores">Vendor stores</Link><Link href="/saved">Saved products</Link><Link href="/cart">Cart</Link></div><div><h3>Selling</h3><Link href="/welcome">Sell on Fendora</Link><Link href="/vendor">Vendor hub</Link><Link href="/policies/vendor-agreement">Vendor standards</Link></div><div><h3>Customer care</h3><Link href="/help">Help centre</Link><Link href="/orders">Order tracking</Link><Link href="/support">Contact Fendora</Link></div><div><h3>Trust & policies</h3><Link href="/policies/refunds">Refunds & cancellations</Link><Link href="/policies/returns">Returns</Link><Link href="/policies/privacy">Privacy notice</Link><Link href="/policies/terms">Terms</Link></div></div><div className={`${home.shell} ${home.copyright}`}>Fendora is operated by Fendora Innovations Limited · RC 9980315 · Nigeria · © 2026</div></footer>
+    <SiteFooter id="support" />
   </div>;
 }

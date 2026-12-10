@@ -19,6 +19,7 @@ import shop from './storefront-page.module.css';
 import styles from './store-pages.module.css';
 import { RatingLine, ReviewsSection } from './reviews';
 import { signaturePicks } from '../../lib/client/signature-picks';
+import { SiteFooter, UtilityBar } from './site-chrome';
 
 const categoryArt: Record<string, Pick<DisplayProduct, 'art' | 'tint'>> = {
   flowers: { art: 'tea', tint: '#ead9cc' }, cakes: { art: 'tea', tint: '#f1dfd8' }, hampers: { art: 'bag', tint: '#ead8c6' },
@@ -36,7 +37,7 @@ function Chrome({ children, notice, clearNotice }: { children: ReactNode; notice
   function search(event: FormEvent) { event.preventDefault(); router.push(query.trim() ? `/shop?q=${encodeURIComponent(query.trim())}` : '/shop'); }
   return <div className={home.page}>
     <header className={home.header}>
-      <div className={home.utility}><div className={home.shell}><span className={home.betaBadge}>PUBLIC BETA</span><Link className={home.utilityLink} href="/help">Help & Support</Link><Link className={home.utilityLink} href="/welcome">Sell on Fendora</Link></div></div>
+      <UtilityBar />
       <div className={`${home.shell} ${home.mainHeader}`}>
         <Link href="/" className={home.logo} aria-label="Fendora home"><Image src="/icons/home/logo.svg" width={40} height={40} alt="" priority /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link>
         <form className={home.search} onSubmit={search} role="search"><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search products across Fendora" aria-label="Search products" /><button aria-label="Submit search"><Icon name="search" size={19}/></button></form>
@@ -53,7 +54,7 @@ function Chrome({ children, notice, clearNotice }: { children: ReactNode; notice
     </header>
     {notice && <button className={home.toast} onClick={clearNotice} aria-live="polite">{notice}<span>×</span></button>}
     <main>{children}</main>
-    <footer className={home.footer}><div className={`${home.shell} ${home.footerGrid}`}><div><Link href="/" className={home.logo}><Image src="/icons/home/logo.svg" width={40} height={40} alt="" /><span><b>Fendora</b><small>MARKETPLACE</small></span></Link><p>Thoughtful products from approved vendors, coordinated through one dependable marketplace.</p><a href="mailto:officialfendora@gmail.com">officialfendora@gmail.com</a></div><div><h3>Shopping</h3><Link href="/shop">Browse products</Link><Link href="/stores">Vendor stores</Link><Link href="/saved">Saved products</Link><Link href="/cart">Cart</Link></div><div><h3>Selling</h3><Link href="/welcome">Sell on Fendora</Link><Link href="/vendor">Vendor hub</Link><Link href="/policies/vendor-agreement">Vendor standards</Link></div><div><h3>Customer care</h3><Link href="/help">Help centre</Link><Link href="/orders">Order tracking</Link><Link href="/support">Contact Fendora</Link></div><div><h3>Trust & policies</h3><Link href="/policies/refunds">Refunds & cancellations</Link><Link href="/policies/returns">Returns</Link><Link href="/policies/privacy">Privacy notice</Link><Link href="/policies/terms">Terms</Link></div></div><div className={`${home.shell} ${home.copyright}`}>Fendora is operated by Fendora Innovations Limited · RC 9980315 · Nigeria · © 2026</div></footer>
+    <SiteFooter />
   </div>;
 }
 
@@ -174,7 +175,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
   function addToCart(product: CatalogueProduct) {
     const visual = categoryArt[product.category] ?? categoryArt.other;
     addCartItem(displayProductToCartItem({ id: product.id, variantId: product.variantId, name: product.title, vendor: product.vendor.name, storeSlug: product.vendor.storeSlug, price: naira(product.priceKobo), imagePath: product.imagePath, description: product.description, category: product.category, ...visual }));
-    setNotice(`${product.title} added to cart`);
+    setNotice(`Added to your cart: ${product.title}`);
   }
   async function share() {
     if (!store) return;

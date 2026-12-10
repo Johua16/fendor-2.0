@@ -5,7 +5,7 @@ export type IconName =
   | 'check' | 'check-circle' | 'chevron-left' | 'chevron-right' | 'circle-help'
   | 'clock' | 'cooking-pot' | 'headphones' | 'heart' | 'home' | 'image'
   | 'laptop' | 'log-out' | 'map-pin' | 'menu' | 'message-circle' | 'package'
-  | 'plus' | 'receipt' | 'search' | 'settings' | 'shield-check' | 'shirt'
+  | 'plus' | 'receipt' | 'search' | 'settings' | 'shield-check' | 'lock' | 'shirt'
   | 'shopping-basket' | 'shoe' | 'smartphone' | 'sparkles' | 'store' | 'tag'
   | 'truck' | 'user' | 'user-check' | 'users' | 'wallet' | 'watch' | 'x'
   | 'shopping-cart' | 'gift';
@@ -53,6 +53,7 @@ const paths: Record<IconName, ReactNode> = {
   wallet: <><path d="M3 6a2 2 0 0 1 2-2h14v16H5a2 2 0 0 1-2-2Z" /><path d="M3 8h16" /><path d="M15 12h6v4h-6a2 2 0 0 1 0-4Z" /></>,
   watch: <><rect x="7" y="6" width="10" height="12" rx="3" /><path d="m9 6 1-4h4l1 4" /><path d="m9 18 1 4h4l1-4" /><path d="M12 9v3l2 1" /></>,
   'shopping-cart': <><circle cx="9" cy="20" r="1" /><circle cx="19" cy="20" r="1" /><path d="M3 4h2l2.4 10.4a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 2-1.6L21 8H7" /></>,
+  lock: <><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
   gift: <><rect x="3" y="8" width="18" height="13" rx="1" /><path d="M12 8v13" /><path d="M3 12h18" /><path d="M7.5 8C5 8 4 6.8 4 5.5S5 3 6.5 3C9 3 12 8 12 8" /><path d="M16.5 8C19 8 20 6.8 20 5.5S19 3 17.5 3C15 3 12 8 12 8" /></>,
   x: <><path d="m6 6 12 12" /><path d="m18 6-12 12" /></>,
 };
