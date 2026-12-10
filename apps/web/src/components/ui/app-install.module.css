@@ -1,5 +1,5 @@
-.banner { position: fixed; z-index: 60; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius: 16px; background: var(--c-ffffff); color: var(--color-text); box-shadow: 0 10px 30px rgb(25 18 15 / 18%); }
-.icon { flex: none; border-radius: 10px; }
+.banner { position: fixed; z-index: 60; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius:var(--radius-md); background: var(--c-ffffff); color: var(--color-text); box-shadow: 0 10px 30px rgb(25 18 15 / 18%); }
+.icon { flex: none; border-radius:var(--radius-sm); }
 .text { flex: 1; min-width: 0; margin: 0; display: grid; font-size: 14px; line-height: 1.35; }
 .text span { color: var(--color-muted); }
 .install { flex: none; min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--c-fe5a01); color: var(--c-ffffff); font: inherit; font-weight: 700; cursor: pointer; }

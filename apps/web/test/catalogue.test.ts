@@ -148,3 +148,47 @@ test('catalogue HTTP contract, pagination, filtering and CSRF',async()=>{
     assert.equal(detail.status,200);
   } finally {await db.close();}
 });
+test('products keep several images in the vendor order, and gallery images become public with the listing',async()=>{
+  const {db,api,vendor,other}=await fixture();
+  const { uploads } = await import('../src/lib/server/uploads.ts');
+  const { seal } = await import('../src/lib/server/security.ts');
+  const key='ab'.repeat(32);
+  try {
+    const photo=async(owner:string,status='approved')=>{const id=randomUUID();await db.query('INSERT INTO uploads(id,owner_id,purpose,payload,bytes,status) VALUES($1,$2,$3,$4,1,$5)',[id,owner,'product',seal(Buffer.from('img').toString('base64'),key),status]);return id;};
+    const [a,b,c]=[await photo(vendor.id,'pending'),await photo(vendor.id,'pending'),await photo(vendor.id,'pending')];
+    const cover=`/api/media/${a}`, second=`/api/media/${b}`, third=`/api/media/${c}`;
+    const created=await api.create(vendor.secret,{...input,imagePath:cover,galleryPaths:[second,third]});
+    assert.deepEqual(created.galleryPaths,[second,third]);
+    assert.deepEqual((await api.create(vendor.secret,input)).galleryPaths,[],'older clients without a gallery still work');
+    await assert.rejects(api.create(vendor.secret,{...input,galleryPaths:Array.from({length:8},(_,i)=>`/media/catalogue/p${i}.webp`)}),{code:'INVALID_INPUT'});
+    await assert.rejects(api.create(vendor.secret,{...input,imagePath:cover,galleryPaths:[cover]}),{code:'INVALID_INPUT'});
+    await assert.rejects(api.create(vendor.secret,{...input,imagePath:null,galleryPaths:[second]}),{code:'INVALID_INPUT'});
+    await assert.rejects(api.create(vendor.secret,{...input,galleryPaths:['https://example.com/x.jpg']}),{code:'INVALID_INPUT'});
+    await assert.rejects(api.create(vendor.secret,{...input,imagePath:cover,galleryPaths:[`/api/media/${await photo(other.id)}`]}),{code:'IMAGE_REQUIRED'},'another vendor\'s image cannot be borrowed');
+
+    await api.mutate(vendor.secret,created.id,{version:0},'submit');
+    const statuses=(await db.query<{status:string}>('SELECT status FROM uploads WHERE id=ANY($1::uuid[])',[[a,b,c]])).rows.map(r=>r.status);
+    assert.deepEqual(statuses,['approved','approved','approved'],'publishing makes every listing image public');
+    const live=await api.detail(created.id);
+    assert.equal(live.imagePath,cover);
+    assert.deepEqual(live.galleryPaths,[second,third]);
+    const files=uploads(db,key,'http://localhost');
+    assert.equal((await files.read(undefined,c)).toString(),'img','gallery images are served publicly on a live listing');
+
+    // Reorder: the third image becomes the cover; an edit without galleryPaths keeps the gallery.
+    const reordered=await api.mutate(vendor.secret,created.id,{...input,imagePath:third,galleryPaths:[cover,second],version:1},'edit');
+    assert.equal(reordered.imagePath,third);
+    assert.deepEqual(reordered.galleryPaths,[cover,second]);
+    const kept=await api.mutate(vendor.secret,created.id,{...input,imagePath:third,version:2},'edit');
+    assert.deepEqual(kept.galleryPaths,[cover,second]);
+    const trimmed=await api.mutate(vendor.secret,created.id,{...input,imagePath:third,galleryPaths:[],version:3},'edit');
+    assert.deepEqual(trimmed.galleryPaths,[]);
+    await assert.rejects(files.read(undefined,b),{code:'UNAUTHENTICATED'},'a removed image is no longer public');
+
+    // A rejected gallery image blocks publishing until it is replaced or removed.
+    const refused=await photo(vendor.id,'rejected');
+    const draft=await api.create(vendor.secret,{...input});
+    await db.query('UPDATE products SET gallery_paths=$2::text[] WHERE id=$1',[draft.id,[`/api/media/${refused}`]]);
+    await assert.rejects(api.mutate(vendor.secret,draft.id,{version:0},'submit'),{code:'IMAGE_REJECTED'});
+  } finally {await db.close();}
+});

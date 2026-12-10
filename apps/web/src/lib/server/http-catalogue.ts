@@ -6,7 +6,7 @@ import { stores, storeProfile } from './stores.ts';
 import { vendorSales } from './vendor-sales.ts';
 import { promotions } from './promotions.ts';
 // 'sku' is still accepted from older cached app versions but ignored: Fendora generates SKUs.
-const fields=['title','description','category','imagePath','sku','priceKobo','compareAtKobo','stockQuantity'];
+const fields=['title','description','category','imagePath','galleryPaths','sku','priceKobo','compareAtKobo','stockQuantity'];
 export async function catalogueResponse(req:Request,path:string[],db:Database,secret:string|undefined,headers:Headers,settings?:{outboxKey:string;origin:string}):Promise<Response|null> {
   if(path[0]==='stores') {
     if(req.method!=='GET'||path.length>2) fail(404,'NOT_FOUND','Endpoint not found.');

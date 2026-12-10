@@ -78,7 +78,7 @@ export function CartPage() {
               <header className={styles.vendorHead}><div className={styles.vendorIdentity}><span>{item.vendor.split(' ').map((word) => word[0]).slice(0, 2).join('')}</span><div><h2>{item.vendor}</h2><small>Approved listing · Exact stock confirmation required</small></div></div><Link href="/shop">Browse products →</Link></header>
               <div className={styles.itemRow}>
                 <Link className={styles.visual} href={`/product/${item.productId ?? item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')}`}>{item.imagePath ? <Image src={item.imagePath} fill sizes="150px" alt={item.name} /> : <ProductArt type={item.art} tint={item.tint} />}</Link>
-                <div className={styles.itemInfo}><div className={styles.itemTop}><div><h3>{item.name}</h3><p>{item.option}</p></div><div className={styles.itemPrice}><strong>{formatNaira(item.priceKobo * item.quantity)}</strong>{item.oldPriceKobo && <del>{formatNaira(item.oldPriceKobo * item.quantity)}</del>}</div></div>
+                <div className={styles.itemInfo}><div className={styles.itemTop}><div><h3>{item.name}</h3><p>{item.option}</p></div><div className={styles.itemPrice}><strong data-price="">{formatNaira(item.priceKobo * item.quantity)}</strong>{item.oldPriceKobo && <del>{formatNaira(item.oldPriceKobo * item.quantity)}</del>}</div></div>
                   <span className={styles.status}><i /> Vendor will confirm this exact item and quantity</span>
                   <div className={styles.controls}><div className={styles.stepper}><button onClick={() => updateQuantity(item.id, -1)} aria-label={`Decrease ${item.name} quantity`}>−</button><span>{item.quantity}</span><button onClick={() => updateQuantity(item.id, 1)} aria-label={`Increase ${item.name} quantity`}>+</button></div><div className={styles.itemActions}><button onClick={() => saveForLater(item.id)}>♡ Save for later</button><button onClick={() => removeItem(item.id)}>Remove</button></div></div>
                 </div>
@@ -91,7 +91,7 @@ export function CartPage() {
           <aside className={styles.summary}>
             <h2>Order request summary</h2>
             <dl><div><dt>Products ({itemCount})</dt><dd>{formatNaira(subtotal)}</dd></div><div><dt>Packaging</dt><dd>Confirmed later</dd></div><div><dt>Delivery</dt><dd>Calculated later</dd></div></dl>
-            <div className={styles.estimate}><span>Current product total</span><strong>{formatNaira(subtotal)}</strong><small>This is not the final payable amount.</small></div>
+            <div className={styles.estimate}><span>Current product total</span><strong data-price="">{formatNaira(subtotal)}</strong><small>This is not the final payable amount.</small></div>
             <Link className={styles.primary} href="/orders/new">Continue to order request</Link>
             <p className={styles.signIn}>You’ll be asked to sign in if needed.</p>
             <ol className={styles.nextSteps}><li><span>1</span><div><b>Tell us about the recipient</b><small>Add delivery and optional gift details.</small></div></li><li><span>2</span><div><b>Vendors confirm availability</b><small>Each vendor checks the exact product and quantity.</small></div></li><li><span>3</span><div><b>Fendora sends the final quote</b><small>Pay only after stock, packaging and delivery are confirmed.</small></div></li></ol>

@@ -53,6 +53,6 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   ] : null;
   return <>
     {structured && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdScript(structured) }} />}
-    <ProductDetailPage slug={slug} />
+    <ProductDetailPage slug={slug} preview={product?.imagePath ? { title: product.title, imagePath: product.imagePath } : undefined} />
   </>;
 }

@@ -3,19 +3,22 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState, ViewTransition } from 'react';
 import { CSSProperties } from 'react';
 import { CatalogueProduct, getStore, listStores, MarketplaceApiError, PublicStore, StoreProduct } from '../../lib/client/marketplace';
 import { addCartItem, cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
+import { flyToCart } from '../../lib/client/motion';
 import { storeHref } from '../../lib/store-slug';
-import { DisplayProduct, displayProductToCartItem, ProductArt } from './home-page';
+import { DisplayProduct, displayProductToCartItem, ProductArt, productMorphName } from './home-page';
 import { StoreShare, storeUrl } from './store-share';
 import { Icon } from '../ui/icon';
+import { ProductPhoto } from '../ui/product-photo';
 import home from './home-page.module.css';
 import shop from './storefront-page.module.css';
 import styles from './store-pages.module.css';
 import { RatingLine, ReviewsSection } from './reviews';
+import { signaturePicks } from '../../lib/client/signature-picks';
 
 const categoryArt: Record<string, Pick<DisplayProduct, 'art' | 'tint'>> = {
   flowers: { art: 'tea', tint: '#ead9cc' }, cakes: { art: 'tea', tint: '#f1dfd8' }, hampers: { art: 'bag', tint: '#ead8c6' },
@@ -40,7 +43,7 @@ function Chrome({ children, notice, clearNotice }: { children: ReactNode; notice
         <nav className={home.actions} aria-label="Account actions">
           <Link href="/account"><Icon name="user" size={21}/><span>Account</span></Link>
           <Link href="/help"><Icon name="circle-help" size={21}/><span>Help</span></Link>
-          <Link href="/cart" className={home.cart}><Icon name="shopping-cart" size={23}/><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</Link>
+          <Link href="/cart" className={home.cart} data-cart-target=""><Icon name="shopping-cart" size={23}/><span>Cart</span>{cartCount > 0 && <b>{cartCount}</b>}</Link>
         </nav>
       </div>
       <nav className={`${home.shell} ${home.categoryNav}`} aria-label="Marketplace">
@@ -81,27 +84,39 @@ const naira = (kobo: number) => `₦${Math.round(kobo / 100).toLocaleString('en-
 
 export function SalePrice({ priceKobo, compareAtKobo, className }: { priceKobo: number; compareAtKobo?: number | null; className?: string }) {
   const off = compareAtKobo && compareAtKobo > priceKobo ? Math.round((1 - priceKobo / compareAtKobo) * 100) : 0;
-  return <p className={className ?? styles.cardPrice}>{naira(priceKobo)}{off > 0 && <><s aria-label={`was ${naira(compareAtKobo!)}`}>{naira(compareAtKobo!)}</s><span className={styles.saving}>-{off}%</span></>}</p>;
+  return <p className={className ?? styles.cardPrice}><span data-price="">{naira(priceKobo)}</span>{off > 0 && <><s aria-label={`was ${naira(compareAtKobo!)}`}>{naira(compareAtKobo!)}</s><span className={styles.saving}>-{off}%</span></>}</p>;
 }
 
 function StoreProductCard({ product, onAdd }: { product: StoreProduct; onAdd: () => void }) {
   const visual = categoryArt[product.category] ?? categoryArt.other;
-  return <article className={styles.card}>
-    <Link href={`/product/${product.id}`} className={styles.cardMedia} aria-label={product.title}>
-      {product.imagePath ? <Image src={product.imagePath} fill sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /> : <ProductArt type={visual.art} tint={visual.tint} />}
+  return <article className={styles.card} data-reveal="">
+    <div className={styles.cardMedia}>
+      <ViewTransition name={productMorphName(product.id)} share="morph" default="none">{product.imagePath ? <ProductPhoto className={styles.cardPhoto} src={product.imagePath} hoverSrc={product.galleryPaths?.[0]} sizes="(max-width: 640px) 50vw, (max-width: 1100px) 33vw, 280px" alt="" /> : <ProductArt type={visual.art} tint={visual.tint} />}</ViewTransition>
       <span className={styles.cardTag}>{label(product.category)}</span>
       {product.flashSale ? <span className={styles.badge}><Icon name="tag" size={12} /> {product.flashSale.percentOff}% off · flash sale</span> : product.badge && <span className={styles.badge}>{product.badge === 'bestseller' ? <><Icon name="sparkles" size={12} /> Bestseller</> : 'New'}</span>}
-    </Link>
+    </div>
     <div className={styles.cardBody}>
-      <h3><Link href={`/product/${product.id}`}>{product.title}</Link></h3>
+      {/* The title link stretches over the whole card, so a tap anywhere opens the product. */}
+      <h3><Link href={`/product/${product.id}`} className={styles.cardLink}>{product.title}</Link></h3>
       <SalePrice priceKobo={product.priceKobo} compareAtKobo={product.compareAtKobo} />
       <p className={styles.cardNote}><Icon name="check-circle" size={13} /> Stock confirmed before you pay</p>
       <div className={styles.cardActions}>
-        <button type="button" onClick={onAdd}><Icon name="shopping-cart" size={15} /> Add to cart</button>
-        <Link href={`/product/${product.id}`}>View</Link>
+        <button type="button" onClick={(event) => { flyToCart(event.currentTarget.closest('article')?.firstElementChild, event.currentTarget); onAdd(); }}><Icon name="shopping-cart" size={15} /> Add to cart</button>
+        <Link href={`/product/${product.id}`} tabIndex={-1} aria-hidden="true">View</Link>
       </div>
     </div>
   </article>;
+}
+
+// No morph names in Signature picks: the same products also appear in the grid below.
+function SignaturePicks({ store, products }: { store: PublicStore; products: StoreProduct[] }) {
+  return <section className={styles.picks} style={accentStyle(store.accent)} aria-labelledby="store-picks">
+    <div className={styles.picksHead}><div><p className={home.kicker}>FROM THE COLLECTION</p><h2 id="store-picks">Signature picks</h2></div><p>A first look at what {store.name} does best.</p></div>
+    <div className={styles.picksRow}>{products.map((product, index) => <Link key={product.id} href={`/product/${product.id}`} className={styles.pick} data-reveal="">
+      <ProductPhoto className={styles.pickPhoto} src={product.imagePath!} alt="" sizes={index === 0 ? '(max-width: 760px) 74vw, 480px' : '(max-width: 760px) 74vw, 360px'} />
+      <span className={styles.pickText}><small>{label(product.category)}</small><b>{product.title}</b><span data-price="">{naira(product.priceKobo)}</span></span>
+    </Link>)}</div>
+  </section>;
 }
 
 export function VendorStorePage({ slug }: { slug: string }) {
@@ -146,6 +161,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
     if (sort === 'price-high') return [...list].sort((a, b) => b.priceKobo - a.priceKobo);
     return list;
   }, [products, category, query, sort]);
+  const picks = useMemo(() => signaturePicks(products), [products]);
   const priceRange = products.length ? [Math.min(...products.map((p) => p.priceKobo)), Math.max(...products.map((p) => p.priceKobo))] : null;
 
   async function loadMore() {
@@ -169,7 +185,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
 
   return <Chrome notice={notice} clearNotice={() => setNotice('')}>
     <div className={`${home.shell} ${styles.body}`}>
-      {state === 'loading' ? <div className={styles.skeleton} aria-live="polite" aria-label="Opening store"><div /><span /><i /><i /><i /></div>
+      {state === 'loading' ? <div className={styles.skeleton} aria-live="polite" aria-label="Opening store"><div data-shimmer="" /><span data-shimmer="" /><i data-shimmer="" /><i data-shimmer="" /><i data-shimmer="" /></div>
         : state === 'missing' ? <StatePanel title="This store isn’t available" text="The link may be mistyped, or the vendor is not currently approved on Fendora." action={<Link className={styles.button} href="/stores">See all vendor stores</Link>} />
         : state === 'error' ? <StatePanel title="We couldn’t load this store" text={error} action={<button className={styles.button} onClick={() => window.location.reload()}>Try again</button>} />
         : store && <>
@@ -212,6 +228,8 @@ export function VendorStorePage({ slug }: { slug: string }) {
             <li><Icon name="gift" size={20} /><b>Gift-ready</b><span>Add packaging and a personal message at checkout.</span></li>
             <li><Icon name="truck" size={20} /><b>Delivered by Fendora</b><span>We collect, deliver and keep you updated.</span></li>
           </ul>
+
+          {picks.length > 0 && <SignaturePicks store={store} products={picks} />}
 
           <section id="products" className={styles.products} style={accentStyle(store.accent)} aria-labelledby="store-products">
             <div className={styles.productsHead}>
@@ -265,10 +283,10 @@ export function StoreDirectoryPage() {
         {!!stores?.length && <label className={styles.search}><Icon name="search" size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a vendor" aria-label="Find a vendor" /></label>}
       </section>
       {error ? <StatePanel title="We couldn’t load vendor stores" text={error} />
-        : !stores ? <div className={styles.skeleton} aria-live="polite" aria-label="Loading vendor stores"><i /><i /><i /></div>
+        : !stores ? <div className={styles.skeleton} aria-live="polite" aria-label="Loading vendor stores"><i data-shimmer="" /><i data-shimmer="" /><i data-shimmer="" /></div>
         : !stores.length ? <StatePanel title="Vendor stores are being prepared" text="Approved vendors appear here once they have a live product." action={<Link className={styles.button} href="/shop">Browse all products</Link>} />
         : !shown.length ? <StatePanel title="No vendor by that name" text="Check the spelling or browse all stores." action={<button className={styles.button} onClick={() => setQuery('')}>Show all stores</button>} />
-        : <div className={styles.directory}>{shown.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard} style={accentStyle(store.accent)}>
+        : <div className={styles.directory}>{shown.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard} style={accentStyle(store.accent)} data-reveal="">
             <span className={styles.storeBanner} style={store.bannerPath ? undefined : bannerFor(store.slug)} aria-hidden="true">{store.bannerPath && <Image src={store.bannerPath} fill sizes="(max-width: 760px) 100vw, 400px" alt="" unoptimized />}</span>
             <span className={styles.storeLogo} aria-hidden="true">{store.logoPath ? <Image src={store.logoPath} fill sizes="64px" alt="" unoptimized /> : initials(store.name)}</span>
             <div><h2>{store.name}</h2>{store.tagline && <p className={styles.storeTagline}>{store.tagline}</p>}<p><Icon name="shield-check" size={13} /> Verified{since(store) ? ` since ${since(store)}` : ''}</p></div>

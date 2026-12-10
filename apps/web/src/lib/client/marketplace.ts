@@ -5,6 +5,8 @@ export type CatalogueProduct = {
   description: string;
   category: string;
   imagePath: string | null;
+  /** Extra images after the cover, in the vendor's order. Older API responses may omit it. */
+  galleryPaths?: string[];
   variantId: string;
   priceKobo: number;
   /** Optional crossed-out "was" price; only set when higher than priceKobo. */
@@ -122,8 +124,8 @@ export async function getProduct(id: string, signal?: AbortSignal) {
   return requestJson<{ product: CatalogueProduct }>(`/api/products/${encodeURIComponent(id)}`, { signal });
 }
 export async function listVendorProducts(signal?:AbortSignal){return requestJson<{products:VendorProduct[];nextCursor:string|null}>('/api/vendor/products?limit=50',{signal});}
-export async function createVendorProduct(input:{title:string;description:string;category:string;imagePath:string|null;priceKobo:number;compareAtKobo?:number|null;stockQuantity:number}){return requestJson<{product:VendorProduct}>('/api/vendor/products',{method:'POST',body:JSON.stringify(input)});}
-export async function editVendorProduct(id:string,input:{version:number;title:string;description:string;category:string;imagePath:string|null;priceKobo:number;compareAtKobo?:number|null;stockQuantity:number}){return requestJson<{product:VendorProduct}>(`/api/vendor/products/${encodeURIComponent(id)}/edit`,{method:'POST',body:JSON.stringify(input)});}
+export async function createVendorProduct(input:{title:string;description:string;category:string;imagePath:string|null;galleryPaths?:string[];priceKobo:number;compareAtKobo?:number|null;stockQuantity:number}){return requestJson<{product:VendorProduct}>('/api/vendor/products',{method:'POST',body:JSON.stringify(input)});}
+export async function editVendorProduct(id:string,input:{version:number;title:string;description:string;category:string;imagePath:string|null;galleryPaths?:string[];priceKobo:number;compareAtKobo?:number|null;stockQuantity:number}){return requestJson<{product:VendorProduct}>(`/api/vendor/products/${encodeURIComponent(id)}/edit`,{method:'POST',body:JSON.stringify(input)});}
 export async function submitVendorProduct(id:string,version:number){return requestJson<{product:VendorProduct}>(`/api/vendor/products/${encodeURIComponent(id)}/submit`,{method:'POST',body:JSON.stringify({version})});}
 export async function pauseVendorProduct(id:string,version:number){return requestJson<{product:VendorProduct}>(`/api/vendor/products/${encodeURIComponent(id)}/pause`,{method:'POST',body:JSON.stringify({version})});}
 export async function listVendorOrders(signal?:AbortSignal){return requestJson<{orders:OrderRequest[];nextCursor:string|null}>('/api/vendor/orders?limit=50',{signal});}

@@ -1,0 +1,9 @@
+.photo{position:relative;overflow:hidden;background:var(--c-f1ece9)}
+.photo img{object-fit:cover}
+.main{opacity:0;transition:opacity .45s var(--ease-out),transform .5s var(--ease-out)}
+.photo[data-loaded] .main{opacity:1}
+.alt{opacity:0;transition:opacity .35s var(--ease-out)}
+/* Hover photo: only on devices that can hover, and only once the card is hovered. */
+@media (hover:none){.alt{display:none}}
+@media (hover:hover){:global(article):hover .alt{opacity:1}}
+@media (prefers-reduced-motion:reduce){.main,.alt{transition:none}}
