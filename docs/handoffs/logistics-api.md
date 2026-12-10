@@ -1,4 +1,4 @@
-# Logistics API (PR 1: foundation)
+# Logistics API (PR 1: foundation, PR 2: vendor preparation)
 
 Status: implemented behind `LOGISTICS_ENABLED` (default off). With the flag off every
 path below answers 404 and nothing else in the app reads the logistics tables.
@@ -46,8 +46,17 @@ Plan and audit: see the "Fendora logistics (JAM-Forte): audit and implementation
 | Rider's "delivered" only reaches `delivered_pending_verification`; verification needs recipient signature evidence or an admin-approved documented exception | state machine |
 | Rider name/phone/ID sealed with `OUTBOX_KEY`; vendors never see recipient, price or rider phone | `transition`, `vendorView` |
 
-PR 1 treats "preparation complete" as declared value + weight + dimensions recorded; PR 2 replaces
-this with the vendor preparation checklist. OTP confirmation arrives in PR 4.
+**Vendor preparation (PR 2, migration 023).** Eight mandatory tasks (`src/lib/logistics/preparation.ts`):
+product inspection (note), product photos, serial numbers (or not applicable with a reason), packaging
+condition (note + photo), sealed parcel photo, weight and dimensions (also updates the shipment and
+re-runs risk; a change clears an earlier risk approval), shipment reference (vendor retypes the `FSH-…`
+reference written on the parcel), and readiness confirmation. Entries are insert-only; the latest entry
+per task is current, and readiness only counts if it is newer than every other task, so any later change
+needs readiness again. `ready_for_pickup` and dispatch require the checklist complete. Photos are
+`uploads` with purpose `parcel`: vendor-only upload, visible only to the owner and Fendora admins,
+refused while the flag is off. Shipments default their declared value to the gift's price at order time
+and their pickup origin to the vendor's pickup area (`vendor_pickup_areas`; the full address stays
+sealed in the vendor profile). OTP confirmation arrives in PR 4.
 
 ## Endpoints
 
@@ -76,7 +85,10 @@ fields → 400 `UNKNOWN_FIELD`. Stale `version` → 409 `STALE_VERSION`.
 | POST | `…/amend-quote` | `{version,reason,totalKobo?,providerCostKobo?}` |
 | POST | `…/reassign` | `{version,providerId,reason}` |
 | POST | `…/transition` | `{version,to,reason?,evidenceUploadIds?,occurredAt?,bookingReference?,riderName?,riderPhone?,riderIdReference?,recipientConfirmation?:"signature",exceptionApproved?}` |
-| GET | `/api/vendor/logistics/orders/:orderId` | – (own orders only) |
+| GET | `/api/logistics/status` | – → `{enabled}` (no database access; used by the UI) |
+| GET | `/api/vendor/logistics/orders/:orderId` | – (own orders only; includes the checklist) |
+| GET/POST | `/api/vendor/logistics/pickup-area` | `{area,version?}` |
+| POST | `/api/vendor/logistics/shipments/:id/preparation` | `{version,task,note?,serials?,notApplicable?,reason?,weightGrams?,dimensionsMm?,reference?,confirmed?,uploadIds?}` (admins: same body on `/api/admin/logistics/shipments/:id/preparation`) |
 | POST | `/api/vendor/logistics/shipments/:id/transition` | `{version,to,reason?}` (`preparing_parcel`, `ready_for_pickup`) |
 
 Evidence IDs are existing `uploads` rows with purpose `proof` (private, sealed, `no-store`).

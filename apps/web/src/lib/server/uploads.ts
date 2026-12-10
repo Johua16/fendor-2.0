@@ -7,6 +7,7 @@ import {seal,unseal} from './security.ts';
 import {audit} from './operations-common.ts';
 import {notify,notifyAdmins} from './notifications.ts';
 import {stripWebpMetadata} from './webp-sanitizer.ts';
+import {logisticsEnabled} from './logistics.ts';
 
 type CloudflareImageInfo = {format?: unknown; fileSize?: unknown; width?: unknown; height?: unknown};
 type CloudflareImagesBinding = {
@@ -81,7 +82,9 @@ export function uploads(db:Database,key:string,origin:string) {
  const api={
   async create(secret:string|undefined,purpose:string,bytes:Buffer) {
    const u=await user(secret);
-   if(!['product','document','proof'].includes(purpose)) fail(400,'INVALID_INPUT','Invalid purpose.');
+   if(!['product','document','proof','parcel'].includes(purpose)) fail(400,'INVALID_INPUT','Invalid purpose.');
+   // Parcel evidence (logistics preparation photos) is private to the vendor and Fendora admins.
+   if(purpose==='parcel') {if(!logisticsEnabled()) fail(400,'INVALID_INPUT','Invalid purpose.');await actor(db,secret,'vendor');}
    // Product media is accepted only from an approved vendor. Check before
    // decoding so ordinary customers cannot consume image-processing capacity.
    if(purpose==='product') await actor(db,secret,'vendor');
@@ -98,7 +101,7 @@ export function uploads(db:Database,key:string,origin:string) {
    return db.transaction(async tx=>{
     // Recheck under the transaction so an intervening vendor suspension cannot
     // leave a new product asset behind.
-    if(purpose==='product') await actor(tx,secret,'vendor');
+    if(purpose==='product'||purpose==='parcel') await actor(tx,secret,'vendor');
     await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[u.id]);
     const total=(await tx.query<{total:string}>('SELECT COALESCE(sum(bytes),0)::text AS total FROM uploads WHERE owner_id=$1',[u.id])).rows[0];
     if(Number(total.total)+clean.length>100*1024*1024) fail(409,'UPLOAD_QUOTA','Account upload quota reached.');

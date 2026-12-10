@@ -1,0 +1,41 @@
+// Browser client for the logistics APIs (feature-flagged; every call tolerates the feature being off).
+type ErrorEnvelope = { error?: { code?: string; message?: string } };
+export class LogisticsError extends Error { status: number; code: string; constructor(status: number, code: string, message: string) { super(message); this.status = status; this.code = code; } }
+async function request<T>(path: string, body?: Record<string, unknown>): Promise<T> {
+  const response = await fetch(path, { method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+  const value = await response.json().catch(() => ({})) as T & ErrorEnvelope;
+  if (!response.ok) throw new LogisticsError(response.status, value.error?.code ?? 'REQUEST_FAILED', value.error?.message ?? 'Fendora could not complete this request.');
+  return value;
+}
+let statusPromise: Promise<boolean> | null = null;
+/** One cheap request per page load; no database access on the server. */
+export function logisticsEnabled(): Promise<boolean> {
+  statusPromise ??= request<{ enabled: boolean }>('/api/logistics/status').then(r => r.enabled === true).catch(() => false);
+  return statusPromise;
+}
+export type PreparationTaskView = { code: string; label: string; help: string; done: boolean; entry: { data: Record<string, unknown>; uploadIds: string[]; createdAt: string } | null };
+export type VendorShipment = {
+  id: string; reference: string; state: string; version: number; windowStart: string | null; windowEnd: string | null;
+  weightGrams: number | null; dimensionsMm: [number, number, number] | null; bookingReference: string | null;
+  rider: { name: string; idReference: string } | null; preparation: PreparationTaskView[]; preparationComplete: boolean;
+};
+export const vendorShipment = (orderId: string) => request<VendorShipment>(`/api/vendor/logistics/orders/${orderId}`);
+export const vendorShipmentTransition = (id: string, version: number, to: 'preparing_parcel' | 'ready_for_pickup') => request<{ version: number; state: string }>(`/api/vendor/logistics/shipments/${id}/transition`, { version, to });
+export const recordPreparation = (id: string, version: number, task: string, fields: Record<string, unknown>) => request<{ version: number; complete: boolean }>(`/api/vendor/logistics/shipments/${id}/preparation`, { version, task, ...fields });
+export const pickupArea = () => request<{ area: string | null; version: number | null }>('/api/vendor/logistics/pickup-area');
+export const savePickupArea = (area: string, version: number | null) => request<{ area: string; version: number }>('/api/vendor/logistics/pickup-area', version === null ? { area } : { area, version });
+export async function uploadParcelPhoto(file: File): Promise<string> {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Choose a JPEG, PNG or WebP photo.');
+  if (file.size === 0 || file.size > 5 * 1024 * 1024) throw new Error('Choose a photo smaller than 5 MB.');
+  const response = await fetch('/api/uploads?purpose=parcel', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file });
+  const value = await response.json().catch(() => ({})) as { id?: string } & ErrorEnvelope;
+  if (!response.ok || !value.id) throw new LogisticsError(response.status, value.error?.code ?? 'UPLOAD_FAILED', value.error?.message ?? 'The photo could not be uploaded.');
+  return value.id;
+}
+export const SHIPMENT_STATE_TEXT: Record<string, string> = {
+  paid: 'Paid: start preparing the parcel', preparing_parcel: 'Preparing parcel', ready_for_pickup: 'Ready for pickup',
+  rider_assigned: 'Rider assigned', collected: 'Collected by rider', in_transit: 'In transit',
+  delivered_pending_verification: 'Delivered, pending verification', delivery_verified: 'Delivery verified',
+  delivery_failed: 'Delivery attempt failed', return_requested: 'Return requested', returned: 'Returned to you',
+  incident_under_investigation: 'Under investigation', cancelled: 'Cancelled',
+};
