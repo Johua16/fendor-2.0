@@ -1,4 +1,5 @@
 import { assertPaymentGate, shipmentPaymentVerified } from './logistics-checkout.ts';
+import { payoutHook } from './payout-ledger.ts';
 import { randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor, uuid } from './catalogue.ts';
@@ -166,6 +167,8 @@ export function onlinePayments(db: Database, origin: string) {
       await tx.query("UPDATE order_requests SET payment_verified=true,state='confirmed',stock_held=false,reservation_expires_at=NULL,version=version+1 WHERE id=$1", [row.id]);
       await tx.query("INSERT INTO order_events(id,order_id,actor_id,from_state,to_state,order_version,event_type) VALUES($1,$2,NULL,$3,'confirmed',$4,'online_payment_verified')", [randomUUID(), row.id, row.state, row.version + 1]);
       await shipmentPaymentVerified(tx, row.id, Date.now(), lockedAttempt.created_at);
+      // Record commission + vendor earnings (no transfer). Never blocks the payment confirmation.
+      await payoutHook(tx, row.id, null, 'Online payment verified.');
       return { orderId: row.id, status: 'succeeded' };
     });
   }

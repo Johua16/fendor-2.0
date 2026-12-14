@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database,Sql } from './database.ts';
 import { actor,uuid } from './catalogue.ts';
 import { fail,text } from './identity.ts';
+import { payoutFlags,payoutHook } from './payout-ledger.ts';
 export async function balances(tx:Sql,id:string) {
  const rows=(await tx.query<{id:string;received_kobo:string;refunded_kobo:string;status:string}>(`SELECT p.id,(p.received_kobo+COALESCE((SELECT sum(c.delta_kobo) FROM payment_corrections c WHERE c.payment_id=p.id),0))::text AS received_kobo,p.status,COALESCE((SELECT sum(r.amount_kobo) FROM payment_refunds r WHERE r.payment_id=p.id),0)::text AS refunded_kobo FROM payment_records p WHERE p.order_id=$1 AND p.status<>$$discrepancy$$ ORDER BY p.id`,[id])).rows;
  const net=rows.reduce((sum,r)=>sum+BigInt(r.received_kobo)-BigInt(r.refunded_kobo),0n);
@@ -36,11 +37,19 @@ export function refunds(db:Database) {
      const payment=ledger.rows.find(p=>p.id===paymentId);
      if(!payment) fail(404,'NOT_FOUND','Receipt not found on this order.');
      if(BigInt(input.amountKobo)>BigInt(payment.received_kobo)-BigInt(payment.refunded_kobo)) fail(409,'REFUND_EXCEEDS_RECEIPT','Refund exceeds remaining received funds.');
+     // Refund money and payout money must never be spent twice: no refund while a vendor payout for this order is in flight,
+     // and a refund after the vendor was paid needs an explicit acknowledgement (it becomes a disclosed adjustment, never a silent debit).
+     if(payoutFlags().ledger){
+      const earning=(await tx.query<{id:string;live:boolean;paid:boolean}>("SELECT e.id,EXISTS(SELECT 1 FROM vendor_payout_items i JOIN vendor_payouts p ON p.id=i.payout_id WHERE i.earning_id=e.id AND NOT i.released AND p.state IN ('pending_approval','approved','processing')) AS live,EXISTS(SELECT 1 FROM vendor_payout_items i JOIN vendor_payouts p ON p.id=i.payout_id WHERE i.earning_id=e.id AND NOT i.released AND p.state='paid') AS paid FROM vendor_earnings e WHERE e.order_id=$1 FOR UPDATE OF e",[id])).rows[0];
+      if(earning?.live) fail(409,'PAYOUT_IN_PROGRESS','A vendor payout for this order is in progress. Wait for it to finish or cancel it before refunding.');
+      if(earning?.paid&&input.payoutAcknowledged!==true) fail(409,'VENDOR_ALREADY_PAID','The vendor has already been paid for this order. Confirm you understand this refund is funded by Fendora until it is allocated.');
+     }
      const refundId=randomUUID();
      const inserted=(await tx.query('INSERT INTO payment_refunds(id,payment_id,bank_reference,amount_kobo,recorded_by,note) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(bank_reference) DO NOTHING RETURNING id',[refundId,paymentId,reference,input.amountKobo,by,note])).rows;
      if(!inserted.length) fail(409,'REFERENCE_CONFLICT','Refund reference already used.');
      await tx.query('UPDATE order_requests SET version=version+1 WHERE id=$1',[id]);
      await tx.query('INSERT INTO order_events(id,order_id,actor_id,from_state,to_state,order_version,event_type) VALUES($1,$2,$3,$4,$4,$5,$6)',[randomUUID(),id,by,row.state,row.version+1,'refund_recorded']);
+     await payoutHook(tx,id,by,'Customer refund recorded.');
      return {refundId,orderId:id,version:row.version+1};
     }
     if(row.version!==input.version) fail(409,'STALE_VERSION','Reload the order.');

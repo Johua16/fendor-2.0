@@ -20,7 +20,7 @@ export async function orderResponse(req:Request,path:string[],db:Database,secret
   } else if(req.method==='POST') {
     if(scope==='admin' && rest.length===2 && ['record-refund','close-refunded'].includes(rest[1])) {
       const input=await body(req);
-      const allowed=rest[1]==='record-refund'?['version','paymentId','bankReference','amountKobo','note','bankRefundChecked']:['version','note'];
+      const allowed=rest[1]==='record-refund'?['version','paymentId','bankReference','amountKobo','note','bankRefundChecked','payoutAcknowledged']:['version','note'];
       if(Object.keys(input).some(k=>!allowed.includes(k))) fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
       return Response.json(await refunds(db).change(secret,rest[0],input,rest[1] as 'record-refund'|'close-refunded'),{headers});
     }

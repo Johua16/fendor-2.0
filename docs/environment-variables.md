@@ -25,6 +25,14 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | `PUBLIC_CHECKOUT_ENABLED` | Var | **`false`** until founder approval. |
 | `LOGISTICS_ENABLED` | Var | **`false`/unset** by default. `true` exposes the logistics admin/vendor APIs (`/api/admin/logistics/*`, `/api/vendor/logistics/*`). Needs migration 022 applied first. Does not change checkout. |
 | `LOGISTICS_CHECKOUT_GATE` | Var | Unset by default. `true` (with `LOGISTICS_ENABLED=true`) makes the checkout total use the provider-confirmed delivery price, and payment wait for it. Keep unset until the founder approves after the pilot. Needs migration 024. |
+| `PAYOUT_LEDGER_ENABLED` | Var | **Unset** by default. `true` records commission + vendor earnings when a payment is verified, keeps earning states in step with delivery/refunds, and runs the payout worker sweep. Moves no money. Needs migration 027. |
+| `PAYOUTS_ENABLED` | Var | **Unset** by default. `true` allows payouts to be created/approved. Founder approval required. |
+| `PAYOUT_PROVIDER_ARRANGEMENT_APPROVED` | Var | **Unset** by default. Set `true` only after the payment provider confirms in writing that Fendora's delayed vendor payout arrangement is permitted on its account. Every payout step refuses without it. |
+| `PAYOUT_APPROVER_IDS` | Var | Comma-separated user ids of the founder/finance officers who may approve payouts and publish the vendor agreement. Empty = nobody can (fail closed). |
+| `PAYOUT_AUTOMATED_TRANSFERS` | Var | **Unset** by default (manual bank transfers recorded by finance). `true` sends approved payouts through Paystack Transfers and enables `/api/payments/transfer-approval/paystack`. Separate founder authorisation. |
+| `PAYOUT_FOUR_EYES` | Var | Default on. `false` lets one person both create and approve a payout, and mark delivered and verify delivery (only if Fendora has a single operator). |
+| `PAYOUT_RELEASE_HOURS` | Var | Hours after verified delivery before earnings become payable. Default `48` (founder decision pending). |
+| `PAYOUT_SANDBOX` | Var | Tests/local only: in-memory payout bank. Refused when `NODE_ENV=production`. |
 | `LOGISTICS_DEFAULT_PROVIDER` | Var | Optional. Provider id (e.g. `jam-forte`) used when checkout opens a shipment. If unset, the only active provider is used. |
 | `LOGISTICS_RETENTION_PURGE` | Var | Unset by default. `true` allows an admin to purge logistics evidence past the retention period (typed confirmation, legal holds respected). Irreversible: set only with founder approval, after a snapshot, and unset again afterwards. Needs migration 026. |
 | `ALLOW_SANDBOX_PAYMENTS` | Var | **`false`** in every Cloudflare environment. |

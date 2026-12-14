@@ -6,6 +6,7 @@ import {seal,unseal} from './security.ts';
 import {integer,lockOrder,orderEvent,audit} from './operations-common.ts';
 import {logisticsEnabled} from './logistics.ts';
 import {shipmentDeliveryChanged} from './logistics-checkout.ts';
+import {payoutHook} from './payout-ledger.ts';
 /** Optional recipient plan (logistics PR 4). Absent fields keep today's behaviour: standard delivery, rider calls the recipient, no recipient photo. */
 export function deliveryPlan(input:Record<string,unknown>) {
  const mode=input.deliveryMode===undefined||input.deliveryMode===null||input.deliveryMode===''?'standard':input.deliveryMode;
@@ -64,7 +65,9 @@ export function fulfilment(db:Database,key:string) {
     if(action==='delivered'||action==='returned') {const proof=uuid(input.proofId);if(input.proofChecked!==true)fail(400,'PROOF_REQUIRED','Check delivery/return evidence.');
      if(!(await tx.query("SELECT id FROM uploads WHERE id=$1 AND purpose='proof' AND status='approved'",[proof])).rows.length)fail(400,'PROOF_REQUIRED','Approved proof image required.');
      await tx.query('UPDATE order_deliveries SET proof_id=$2 WHERE order_id=$1',[id,proof]);}
-    return orderEvent(tx,row,by,rule.to,action,note);
+    const result=await orderEvent(tx,row,by,rule.to,action,note);
+    if(['delivered','returned','delivery-failed'].includes(action))await payoutHook(tx,id,by,`Order ${rule.to.replaceAll('_',' ')}.`);
+    return result;
    });
   }
  };
