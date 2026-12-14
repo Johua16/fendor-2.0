@@ -230,6 +230,12 @@ export function payouts(db: Database, key: string) {
       if (!/^\d{10}$/.test(accountNumber)) fail(400, 'INVALID_INPUT', 'Enter your 10-digit NUBAN account number.');
       const bank = BANKS.find(b => b.code === bankCode);
       if (!bank) fail(400, 'INVALID_INPUT', 'Choose your bank from the list.');
+      // Sign-in first, and at most 5 accounts a day: the bank name check must not become a name-lookup tool.
+      await tx(async t => {
+        const by = await actor(t, secret, 'vendor');
+        const recent = Number((await t.query<{ n: string }>("SELECT count(*)::text AS n FROM vendor_payout_accounts WHERE vendor_id=$1 AND created_at>now()-interval '1 day'", [by])).rows[0].n);
+        if (recent >= 5) fail(429, 'TOO_MANY_ACCOUNTS', 'You have changed your bank account too many times today. Try again tomorrow or contact Fendora support.');
+      });
       const resolved = await resolveAccount(bankCode, accountNumber);
       return tx(async t => {
         const by = await actor(t, secret, 'vendor');
@@ -339,6 +345,7 @@ export function payouts(db: Database, key: string) {
     },
     /** Manual delivery verification for orders without a logistics shipment (or with logistics switched off). */
     async verifyDelivery(secret: string | undefined, orderId: string, input: Record<string, unknown>) {
+      if (!payoutFlags().ledger) fail(503, 'PAYOUT_LEDGER_OFF', 'Vendor earnings are not switched on yet.');
       const method = text(input.method, 'verification method', 3, 40);
       if (!['recipient_signature', 'recipient_confirmed_by_call', 'customer_confirmed', 'documented_exception'].includes(method)) fail(400, 'INVALID_INPUT', 'Choose how delivery was confirmed.');
       if (input.evidenceChecked !== true) fail(400, 'EVIDENCE_CHECK_REQUIRED', 'Confirm you checked the delivery evidence yourself.');
@@ -593,7 +600,8 @@ export function payouts(db: Database, key: string) {
       return tx(async t => {
         const by = await actor(t, secret, 'admin');
         const p = await lockPayout(t, id, input.version);
-        if (!(p.state === 'pending_approval' || (p.state === 'approved' && p.method === 'manual_bank_transfer'))) fail(409, 'INVALID_STATE', 'This payout can no longer be cancelled.');
+        // 'approved' is safe for provider transfers too: execute() only sends after claiming the payout under this same row lock.
+        if (!(p.state === 'pending_approval' || p.state === 'approved')) fail(409, 'INVALID_STATE', 'This payout can no longer be cancelled.');
         await t.query("UPDATE vendor_payouts SET state='cancelled',failure_reason=$2,version=version+1,updated_at=now() WHERE id=$1", [p.id, reason]);
         await payoutEvent(t, p, 'cancelled', by, 'payout_cancelled', reason);
         await sharedRelease(t, p, 'cancelled', by, `Payout cancelled: ${reason}`);

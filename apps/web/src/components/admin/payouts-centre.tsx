@@ -16,21 +16,26 @@ const when = (v: string | null | undefined) => v ? new Date(v).toLocaleString() 
 const message = (e: unknown, fallback: string) => e instanceof Error ? e.message : fallback;
 
 export function PayoutsCentre() {
-  const [tab, setTab] = useState<Tab>('overview'), [overview, setOverview] = useState<AdminOverview | null>(null), [error, setError] = useState('');
-  const load = useCallback(async () => { try { setOverview(await adminPayouts<AdminOverview>('overview')); setError(''); } catch (e) { setError(message(e, 'Could not load payouts.')); } }, []);
+  const [tab, setTab] = useState<Tab>('overview'), [overview, setOverview] = useState<AdminOverview | null>(null), [off, setOff] = useState(false), [error, setError] = useState('');
+  const load = useCallback(async () => {
+    try { const r = await adminPayouts<AdminOverview | { enabled: false }>('overview'); if ('enabled' in r) setOff(true); else setOverview(r); setError(''); }
+    catch (e) { setError(message(e, 'Could not load payouts.')); }
+  }, []);
   useEffect(() => { void load(); }, [load]);
   return <main className={styles.page}>
     <Link href="/admin" className={styles.back}><span aria-hidden="true">←</span> Back to admin dashboard</Link>
     <header className={styles.head}><div><small>FENDORA FINANCE</small><h1>Vendor payouts</h1><p>Vendors are paid only after delivery is verified. Every payout needs a second person to approve it, and nothing is sent while payouts are switched off.</p></div></header>
     {error && <div className={styles.error} role="alert">{error}</div>}
+    {off && <div className={styles.callout}><b>The earnings ledger is switched off</b><p>Nothing is recorded or paid until migration 027 is applied and <code>PAYOUT_LEDGER_ENABLED=true</code> is set on the Worker. Checkout and orders work the same either way.</p></div>}
     {overview && <Flags flags={overview.flags} />}
-    <nav className={styles.tabs} aria-label="Payout sections">{TABS.map(([t, name]) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{name}{t === 'accounts' && overview?.pendingAccounts ? <i className={styles.badge}>{overview.pendingAccounts}</i> : null}</button>)}</nav>
+    {overview && <><nav className={styles.tabs} aria-label="Payout sections">{TABS.map(([t, name]) => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{name}{t === 'accounts' && overview?.pendingAccounts ? <i className={styles.badge}>{overview.pendingAccounts}</i> : null}</button>)}</nav>
     {tab === 'overview' && overview && <Overview data={overview} />}
     {tab === 'earnings' && <Earnings onChange={load} />}
     {tab === 'payouts' && <Payouts onChange={load} />}
     {tab === 'accounts' && <Accounts onChange={load} />}
     {tab === 'reconciliation' && <ReconciliationView />}
     {tab === 'agreement' && <Agreement onChange={load} />}
+    </>}
   </main>;
 }
 
@@ -152,14 +157,14 @@ function PayoutRow({ p, busy, act }: { p: AdminPayout; busy: boolean; act: (path
   const manual = p.method === 'manual_bank_transfer';
   return <>
     <div className={styles.row}><span>{p.reference}</span><span>{p.vendor ?? p.vendorId.slice(0, 8)}</span><span>{naira(p.amountKobo)}</span><span>{p.bankName} ••{p.last4}</span><span><em data-state={p.state === 'paid' ? 'delivery_verified' : p.state === 'failed' || p.state === 'reversed' ? 'cancelled' : p.state}>{p.state.replaceAll('_', ' ')}</em>{p.failureReason ? <small className={styles.hint}><br />{p.failureReason}</small> : null}</span><span>{when(p.requestedAt)}</span></div>
-    {['pending_approval', 'approved', 'processing', 'failed'].includes(p.state) && <div className={styles.actions} style={{ padding: '0 14px 14px' }}>
+    {['pending_approval', 'approved', 'processing'].includes(p.state) && <div className={styles.actions} style={{ padding: '0 14px 14px' }}>
       {p.state === 'pending_approval' && <Action title="Approve payout" busy={busy} onSubmit={f => act(`payouts/${p.id}/approve`, { version: p.version, fundsConfirmed: f.get('funds') === 'on', note: f.get('note') || undefined }, manual ? 'Approved. Make the bank transfer, then record it as paid.' : 'Approved and sent to the provider.')}>
         {manual && <label className={styles.check}><input type="checkbox" name="funds" required /> Fendora’s bank account has the money for this transfer</label>}<label>Note (optional)<textarea name="note" /></label></Action>}
-      {p.state === 'processing' && manual && <Action title="Record as paid" busy={busy} onSubmit={f => act(`payouts/${p.id}/paid`, { version: p.version, bankReference: f.get('ref'), bankTransferChecked: f.get('checked') === 'on' }, 'Recorded as paid.')}>
+      {p.state === 'approved' && manual && <Action title="Record as paid" busy={busy} onSubmit={f => act(`payouts/${p.id}/paid`, { version: p.version, bankReference: f.get('ref'), bankTransferChecked: f.get('checked') === 'on' }, 'Recorded as paid.')}>
         <label>Bank transfer reference<input name="ref" required minLength={4} /></label><label className={styles.check}><input type="checkbox" name="checked" required /> I checked the transfer left Fendora’s account to {p.bankName} ••{p.last4}</label></Action>}
       {p.state === 'processing' && !manual && <Action title="Check with provider" busy={busy} onSubmit={() => act(`payouts/${p.id}/reconcile`, {}, 'Checked with the provider.')}><p className={styles.hint}>Asks the provider for this reference. Never sends money again.</p></Action>}
-      {p.state === 'processing' && manual && <Action title="Mark failed" busy={busy} onSubmit={f => act(`payouts/${p.id}/failed`, { version: p.version, reason: f.get('reason') }, 'Marked failed. The earnings are ready to pay again.')}><label>Reason<textarea name="reason" required minLength={10} /></label></Action>}
-      {p.state === 'failed' && !manual && <Action title="Retry transfer" busy={busy} onSubmit={() => act(`payouts/${p.id}/retry`, {}, 'Retry sent.')}><p className={styles.hint}>Only for a definite failure. Eligibility is checked again first.</p></Action>}
+      {p.state === 'approved' && manual && <Action title="Mark failed" busy={busy} onSubmit={f => act(`payouts/${p.id}/failed`, { version: p.version, reason: f.get('reason') }, 'Marked failed. The earnings are ready to pay again.')}><label>Reason<textarea name="reason" required minLength={10} /></label></Action>}
+      {p.state === 'approved' && !manual && <Action title="Send transfer again" busy={busy} onSubmit={() => act(`payouts/${p.id}/retry`, {}, 'Transfer sent to the provider.')}><p className={styles.hint}>For an approved transfer that was not sent (for example the balance check failed). Eligibility is checked again first; a sent transfer is never sent twice.</p></Action>}
       {['pending_approval', 'approved'].includes(p.state) && <Action title="Cancel payout" busy={busy} onSubmit={f => act(`payouts/${p.id}/cancel`, { version: p.version, reason: f.get('reason') }, 'Payout cancelled.')}><label>Reason<textarea name="reason" required minLength={10} /></label></Action>}
     </div>}
   </>;

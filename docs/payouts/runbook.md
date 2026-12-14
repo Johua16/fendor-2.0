@@ -17,7 +17,7 @@ Production steps (snapshot, migration, deploy, any flag) need the founder's expr
 
 1. Review and merge the payout PRs (do not merge the release PR).
 2. Take a manual RDS snapshot in the AWS console (`fendora-pre-027-YYYY-MM-DD`).
-3. Apply migration 027 (`npm run db:migrate` through the SSM tunnel). It is additive: new tables, triggers and the version-1 commission schedule. `payout_settings.ledger_started_at` is set at apply time; orders paid before it stay outside the ledger.
+3. Apply migration 027 (`npm run db:migrate` through the SSM tunnel). It is additive: new tables, triggers and the version-1 commission schedule. `payout_settings.ledger_started_at` is written the first time the app runs with `PAYOUT_LEDGER_ENABLED=true` (not at apply time); orders paid before that moment, including any paid while the switch was off, stay outside the ledger and must keep being settled by hand. This build can be deployed before 027 is applied: with the ledger switch off, vendors see the existing Payments page and no payout table is touched.
 4. Deploy the Worker with no payout flags. Check `/api/ready`, checkout, an order page, `/admin/payouts` (reads only).
 5. Set `PAYOUT_LEDGER_ENABLED=true` (Worker var). From now on paid orders get earnings records. Watch `/admin/payouts` → Reconciliation: trial balance 0, no issues.
 6. Counsel and founder approve the agreement text; set `PAYOUT_APPROVER_IDS`; an approver publishes version 1 in Admin → Payouts → Agreement (typed `PUBLISH VERSION 1` + legal review reference). Vendors then accept it and add bank details in Settings.

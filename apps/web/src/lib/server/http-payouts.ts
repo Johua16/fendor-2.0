@@ -2,6 +2,7 @@ import type { Database } from './database.ts';
 import { body } from './http-input.ts';
 import { fail } from './identity.ts';
 import { payouts } from './payouts.ts';
+import { payoutFlags } from './payout-ledger.ts';
 // Vendor earnings and payout routes. Return null for paths they do not own.
 // Reads work once migration 027 is applied; every money step also needs PAYOUTS_ENABLED and
 // PAYOUT_PROVIDER_ARRANGEMENT_APPROVED (see docs/payouts/runbook.md). Bank numbers are never returned.
@@ -34,6 +35,12 @@ export async function payoutsResponse(req: Request, path: string[], db: Database
   const vendor = path[0] === 'vendor' && path[1] === 'payouts', admin = path[0] === 'admin' && path[1] === 'payouts';
   if (!vendor && !admin) return null;
   const service = payouts(db, settings.outboxKey), p = path.slice(2), json = (v: unknown) => Response.json(v, { headers });
+  // Ledger switched off: the pages show their "not switched on" view and nothing touches the 027 tables,
+  // so this build is safe to deploy before migration 027 is applied.
+  if (!payoutFlags().ledger) {
+    if (req.method === 'GET' && p.length === 1 && (p[0] === 'summary' || p[0] === 'overview')) return json({ enabled: false });
+    fail(503, 'PAYOUT_LEDGER_OFF', 'Vendor earnings are not switched on yet.');
+  }
   const fields = async (allowed: string[]) => {
     const input = await body(req);
     if (Object.keys(input).some(k => !allowed.includes(k))) fail(400, 'UNKNOWN_FIELD', 'Unexpected request fields.');

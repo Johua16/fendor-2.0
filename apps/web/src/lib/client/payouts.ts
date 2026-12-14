@@ -33,7 +33,7 @@ export type VendorSummary = {
 export type Agreement = { agreement: { id: string; version: number; title: string; body: string; bodySha256: string; publishedAt: string; tiers: { minUnitKobo: number; maxUnitKobo: number | null; rateBps: number }[] } | null; accepted: { accepted_at: string; agreement_version: number } | null; previous?: { agreement_version: number; accepted_at: string } | null };
 export type PayoutAccount = { account: { status: 'pending_verification' | 'verified'; bankName: string; last4: string; accountName: string; version: number } | null; lastRejection: string | null };
 
-export const vendorPayoutSummary = () => request<VendorSummary>('/api/vendor/payouts/summary');
+export const vendorPayoutSummary = () => request<VendorSummary | { enabled: false }>('/api/vendor/payouts/summary');
 export const vendorAgreement = () => request<Agreement>('/api/vendor/payouts/agreement');
 export const acceptAgreement = (agreementId: string, bodySha256: string) => request<{ accepted: true; version: number }>('/api/vendor/payouts/agreement', { agreementId, bodySha256, accepted: true });
 export const payoutBanks = () => request<{ banks: { code: string; name: string }[] }>('/api/vendor/payouts/banks');

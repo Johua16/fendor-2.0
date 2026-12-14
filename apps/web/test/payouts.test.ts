@@ -8,6 +8,7 @@ import { fulfilment } from '../src/lib/server/fulfilment.ts';
 import { refunds } from '../src/lib/server/refunds.ts';
 import { remedies } from '../src/lib/server/remedies.ts';
 import { payouts, namesMatch, reconciliationReport } from '../src/lib/server/payouts.ts';
+import { payoutsResponse } from '../src/lib/server/http-payouts.ts';
 import { deriveState, eligibilityReasons, sweepEarnings, type EarningFacts } from '../src/lib/server/payout-ledger.ts';
 import { calculateCommission, validateTiers, FOUNDER_SCHEDULE_V1_TIERS, CommissionError } from '../src/lib/server/commission.ts';
 import { sandboxBank, parsePaystackPayoutEvent } from '../src/lib/server/payout-providers.ts';
@@ -363,9 +364,15 @@ test('fail closed: no earnings without the ledger flag, no payouts without the p
     const { id } = await w.paidOrder();
     assert.equal(await w.earning(id), undefined, 'ledger off: nothing recorded, payment still confirmed');
     assert.equal((await w.db.query('SELECT payment_verified FROM order_requests WHERE id=$1', [id])).rows[0].payment_verified, true);
+    // ledger off: the HTTP layer answers "not switched on" without touching the payout tables
+    assert.deepEqual(await (await payoutsResponse(new Request('http://x/api/vendor/payouts/summary'), ['vendor', 'payouts', 'summary'], w.db, w.vendor.secret, new Headers(), { outboxKey: KEY }))!.json(), { enabled: false });
+    await assert.rejects(w.svc.verifyDelivery(w.finance.secret, id, { method: 'customer_confirmed', evidenceUploadIds: [randomUUID()], evidenceChecked: true, note: 'Customer confirmed by phone.' }), { code: 'PAYOUT_LEDGER_OFF' });
     process.env.PAYOUT_LEDGER_ENABLED = 'true';
     await sweepEarnings(w.db);
-    assert.equal((await w.earning(id)).state, 'earnings_pending', 'the worker sweep catches up');
+    assert.equal(await w.earning(id), undefined, 'an order paid while the ledger was off stays outside it (it may already have been settled by hand)');
+    assert.ok((await w.db.query("SELECT 1 FROM payout_settings WHERE key='ledger_started_at'")).rows.length, 'the ledger start is set the first time the switch is on');
+    const later = await w.paidOrder();
+    assert.equal((await w.earning(later.id)).state, 'earnings_pending', 'orders paid after the switch is on are recorded');
     await assert.rejects(w.svc.createPayout(w.admin.secret, { vendorId: w.vendor.id, requestKey: randomUUID() }), { code: 'PAYOUTS_DISABLED' });
     process.env.PAYOUTS_ENABLED = 'true';
     await assert.rejects(w.svc.createPayout(w.admin.secret, { vendorId: w.vendor.id, requestKey: randomUUID() }), { code: 'PROVIDER_ARRANGEMENT_UNCONFIRMED' });
@@ -395,4 +402,28 @@ test('concurrent payout requests for the same earnings create exactly one payout
     await assert.rejects(w.svc.approvePayout(w.finance.secret, payout.id, { version: 0 }), { code: 'BANK_ACCOUNT_CHANGED' });
     assert.equal(sandboxBank.transfers.size, 0);
   } finally { restoreEnv(); await w.db.close(); }
+});
+
+test('bank account changes are limited to 5 a day, and an approved transfer that was not sent can be cancelled', async () => {
+  const w = await world();
+  try {
+    for (let i = 0; i < 5; i++) await w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '058', accountNumber: `012345678${i}`, accountName: 'Ada Gifts' });
+    await assert.rejects(w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '058', accountNumber: '0123456789', accountName: 'Ada Gifts' }), { code: 'TOO_MANY_ACCOUNTS' });
+    await assert.rejects(w.svc.submitPayoutAccount(undefined, { bankCode: '058', accountNumber: '0123456789', accountName: 'Ada Gifts' }), { status: 401 });
+  } finally { restoreEnv(); await w.db.close(); }
+  const v = await world();
+  try {
+    process.env.PAYOUT_SANDBOX = 'true';
+    const { id } = await v.paidOrder(); const proof = await v.deliver(id); await v.readyVendor();
+    await v.svc.verifyDelivery(v.finance.secret, id, { method: 'recipient_signature', evidenceUploadIds: [proof], evidenceChecked: true, note: 'Signature checked against the order.' });
+    const payout = await v.svc.createPayout(v.admin.secret, { vendorId: v.vendor.id, requestKey: randomUUID() });
+    sandboxBank.balanceKobo = 0; // approval succeeds, the balance check stops the send: payout stays approved, nothing sent
+    await assert.rejects(v.svc.approvePayout(v.finance.secret, payout.id, { version: 0 }), { code: 'INSUFFICIENT_SETTLEMENT_FUNDS' });
+    assert.equal(sandboxBank.transfers.size, 0);
+    const p = (await v.db.query<{ state: string; version: number }>('SELECT state,version FROM vendor_payouts WHERE id=$1', [payout.id])).rows[0];
+    assert.equal(p.state, 'approved');
+    await v.svc.cancelPayout(v.admin.secret, payout.id, { version: p.version, reason: 'Balance too low; will recreate.' });
+    assert.equal((await v.earning(id)).state, 'payout_eligible');
+    assert.equal((await reconciliationReport(v.db)).trialBalanceKobo, 0);
+  } finally { restoreEnv(); await v.db.close(); }
 });

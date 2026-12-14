@@ -9,9 +9,11 @@ BEGIN
   RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
 END $$;
 
--- Ledger start: orders paid before this moment were settled outside the ledger and are left as they are.
+-- Ledger start (key ledger_started_at): written the first time the app runs with
+-- PAYOUT_LEDGER_ENABLED=true, not when this migration is applied. Orders paid before that moment
+-- (including any paid while the ledger switch was off, which may already have been settled with the
+-- vendor by hand) stay outside the ledger and are never paid out by it.
 CREATE TABLE payout_settings(key text PRIMARY KEY, value text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
-INSERT INTO payout_settings(key,value) VALUES('ledger_started_at', to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'));
 
 -- Versioned commission rules. Tiers and basis never change once written; only status moves.
 CREATE TABLE commission_schedules(

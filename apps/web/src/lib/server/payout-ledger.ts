@@ -61,7 +61,12 @@ export function payableKobo(e: Pick<EarningRow, 'vendor_earnings_kobo' | 'adjust
   return Math.max(0, Number(e.vendor_earnings_kobo) + Number(e.adjustments_kobo));
 }
 
-export async function ledgerStartedAt(tx: Sql) {
+/** Record when the ledger was first switched on (once). Orders paid earlier stay outside it. */
+export async function ensureLedgerStarted(tx: Pick<Sql, 'query'>) {
+  await tx.query(`INSERT INTO payout_settings(key,value) VALUES('ledger_started_at',to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) ON CONFLICT(key) DO NOTHING`);
+}
+
+export async function ledgerStartedAt(tx: Pick<Sql, 'query'>) {
   const row = (await tx.query<{ value: string }>("SELECT value FROM payout_settings WHERE key='ledger_started_at'")).rows[0];
   return row ? new Date(row.value) : null;
 }
@@ -255,6 +260,7 @@ export async function payoutHook(tx: Sql, orderId: string, by: string | null = n
   if (!payoutFlags().ledger) return;
   await tx.query('SAVEPOINT payout_hook');
   try {
+    await ensureLedgerStarted(tx);
     const e = await recordEarning(tx, orderId, by);
     if (e) await syncEarning(tx, e.id, by, why);
     await tx.query('RELEASE SAVEPOINT payout_hook');
@@ -267,14 +273,19 @@ export async function payoutHook(tx: Sql, orderId: string, by: string | null = n
 /** Worker sweep: record missing earnings and refresh time-dependent or stale states. Small batches (Workers CPU). */
 export async function sweepEarnings(db: { transaction<T>(fn: (tx: Sql) => Promise<T>): Promise<T>; query: Sql['query'] }, limit = 20) {
   if (!payoutFlags().ledger) return { recorded: 0, synced: 0 };
-  const started = await ledgerStartedAt(db as unknown as Sql);
+  await ensureLedgerStarted(db);
+  const started = await ledgerStartedAt(db);
   if (!started) return { recorded: 0, synced: 0 };
+  // Random order so an order that can never be recorded (logged) cannot starve the rest of the batch.
   const missing = (await db.query<{ id: string }>(`SELECT o.id FROM order_requests o WHERE o.payment_verified AND NOT EXISTS(SELECT 1 FROM vendor_earnings e WHERE e.order_id=o.id)
-    AND EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.event_type = ANY($1) AND ev.created_at>=$2) ORDER BY o.id LIMIT $3`, [PAID_EVENTS, started, limit])).rows;
+    AND EXISTS(SELECT 1 FROM order_events ev WHERE ev.order_id=o.id AND ev.event_type = ANY($1) AND ev.created_at>=$2) ORDER BY random() LIMIT $3`, [PAID_EVENTS, started, Math.min(limit, 5)])).rows;
   let recorded = 0, synced = 0;
   for (const m of missing) if (await db.transaction(tx => recordEarning(tx, m.id))) recorded++;
+  // Request hooks keep earnings current; the sweep only re-checks time-dependent ones (release window)
+  // every 15 minutes and everything else every 6 hours, a few at a time (Hyperdrive free-plan query budget).
   const stale = (await db.query<{ id: string }>(`SELECT id FROM vendor_earnings WHERE state IN ('earnings_pending','payout_on_hold','refund_pending','disputed','payout_eligible','delivery_verified','payout_failed','payout_reversed')
-    ORDER BY updated_at LIMIT $1`, [limit])).rows;
+    AND (updated_at < now()-interval '6 hours' OR (hold_reasons ? 'release_window' AND updated_at < now()-interval '15 minutes'))
+    ORDER BY updated_at LIMIT $1`, [Math.min(limit, 5)])).rows;
   for (const s of stale) { await db.transaction(tx => syncEarning(tx, s.id, null, 'Scheduled check.', true)); synced++; }
   return { recorded, synced };
 }

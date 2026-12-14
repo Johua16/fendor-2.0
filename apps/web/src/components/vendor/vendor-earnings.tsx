@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Icon } from '../ui/icon';
 import base from './vendor-workspace.module.css';
 import styles from './vendor-earnings.module.css';
@@ -14,9 +14,11 @@ const day = (value: string | null) => value ? new Date(value).toLocaleDateString
 const PAYOUT_LABEL: Record<string, string> = { pending_approval: 'Being prepared', approved: 'Approved', processing: 'On its way', paid: 'Paid', failed: 'Failed', reversed: 'Returned by bank', cancelled: 'Cancelled' };
 
 /** Payments & Revenue: what the vendor has earned and when it will be paid, in plain words. */
-export function VendorEarnings() {
-  const [data, setData] = useState<VendorSummary | null>(null), [error, setError] = useState(''), [all, setAll] = useState(false);
-  useEffect(() => { vendorPayoutSummary().then(setData).catch(() => setError('Your earnings will appear here soon.')); }, []);
+export function VendorEarnings({ fallback }: { fallback: ReactNode }) {
+  const [data, setData] = useState<VendorSummary | null>(null), [off, setOff] = useState(false), [error, setError] = useState(''), [all, setAll] = useState(false);
+  useEffect(() => { vendorPayoutSummary().then(r => { if ('enabled' in r) setOff(true); else setData(r); }).catch(() => setError('Your earnings will appear here soon.')); }, []);
+  // Until Fendora switches the earnings ledger on, keep the existing Payments & Revenue view.
+  if (off) return <>{fallback}</>;
   const rows = data ? (all ? data.earnings : data.earnings.slice(0, 8)) : [];
   return <>
     <div className={base.heading}><div><small>FENDORA-MANAGED FINANCE</small><h1>Payments &amp; Revenue</h1><p>You are paid after each gift is delivered and the delivery is confirmed.</p></div>{data && data.earnings.length > 0 && <a className={base.secondary} href={statementUrl} download><Icon name="arrow-right" size={14} /> Download statement</a>}</div>
