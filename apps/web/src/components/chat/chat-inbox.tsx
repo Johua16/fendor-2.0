@@ -5,6 +5,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ChatError, ChatRole, ChatSummary, ChatThread, getChat, listChats, reportChat, sendChat, startChat } from '../../lib/client/chat';
 import { storeHref } from '../../lib/store-slug';
 import { CUSTOMER_QUICK_REPLIES, VENDOR_QUICK_REPLIES, chatMessageProblem } from '../../lib/chat-rules';
+import { announceChatUnread } from '../../lib/client/use-chat-unread';
 import { Icon } from '../ui/icon';
 import styles from './chat.module.css';
 
@@ -30,10 +31,17 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
   const [sending, setSending] = useState(false);
   const [reporting, setReporting] = useState(false);
   const [reason, setReason] = useState('');
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const pendingKey = useRef<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
-  const refreshList = useCallback(async () => { const result = await listChats(role); setList(result.conversations); return result.conversations; }, [role]);
+  const refreshList = useCallback(async () => {
+    const result = await listChats(role);
+    setList(result.conversations);
+    // Keeps menu badges and the "messages waiting" bar in step with what this inbox shows.
+    announceChatUnread({ role, unread: result.conversations.filter(c => c.unread).length });
+    return result.conversations;
+  }, [role]);
   const refreshThread = useCallback(async (id: string) => { setThread(await getChat(role, id)); }, [role]);
 
   // First load: the inbox, plus a new-message draft when a customer arrives from a store or product page.
@@ -51,7 +59,13 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
           const existing = conversations.find(c => c.store.slug === store.store.slug);
           setDraft({ storeSlug: store.store.slug, productId: product ? productId : undefined, storeName: store.store.name, productTitle: product?.product.title });
           if (existing) setSelected(existing.id);
-        } else if (!initialId && conversations[0] && window.matchMedia('(min-width: 861px)').matches) setSelected(conversations[0].id);
+        } else if (!initialId) {
+          // Vendors arriving with unread messages see those first, stacked oldest-waiting last like any inbox.
+          const waiting = conversations.filter(c => c.unread);
+          if (role === 'vendor' && waiting.length) setFilter('unread');
+          const first = role === 'vendor' && waiting.length ? waiting[0] : conversations[0];
+          if (first && window.matchMedia('(min-width: 861px)').matches) setSelected(first.id);
+        }
       } catch (reason) { if (!cancelled) setError(reason instanceof Error ? reason : new Error('Fendora could not load your messages.')); }
     })();
     return () => { cancelled = true; };
@@ -130,14 +144,21 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
   const numberProblem = chatMessageProblem(role, text)?.message ?? null;
   const other = (c: { store: { name: string }; customer: string }) => role === 'customer' ? c.store.name : c.customer;
   const showThread = Boolean(selected || composing);
+  const unreadCount = list.filter(c => c.unread).length;
+  // The conversation being read stays in the Unread view so it doesn't vanish the moment it's opened.
+  const shown = filter === 'unread' ? list.filter(c => c.unread || c.id === selected) : list;
   return <div className={styles.inbox} data-open={showThread ? '' : undefined}>
     <aside className={styles.list} aria-label="Conversations">
-      <header><h2>{role === 'customer' ? 'Your messages' : 'Customer messages'}</h2><small>{list.filter(c => c.unread).length} unread</small></header>
-      {list.length ? <ul>{list.map(c => <li key={c.id}><button type="button" className={c.id === selected ? styles.current : ''} onClick={() => { setDraft(d => d && d.storeSlug === c.store.slug ? d : null); setSelected(c.id); }}>
+      <header><h2>{role === 'customer' ? 'Your messages' : 'Customer messages'}</h2><small>{unreadCount} unread</small></header>
+      {list.length > 0 && <div className={styles.filters} role="group" aria-label="Show conversations">
+        <button type="button" aria-pressed={filter === 'unread'} onClick={() => setFilter('unread')}>Unread <b>{unreadCount}</b></button>
+        <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All <b>{list.length}</b></button>
+      </div>}
+      {list.length ? shown.length ? <ul>{shown.map(c => <li key={c.id}><button type="button" className={[c.id === selected ? styles.current : '', c.unread ? styles.unread : ''].filter(Boolean).join(' ')} onClick={() => { setDraft(d => d && d.storeSlug === c.store.slug ? d : null); setSelected(c.id); }}>
         <span className={styles.avatar} aria-hidden="true">{other(c).charAt(0).toUpperCase()}</span>
-        <span className={styles.summary}><b>{other(c)}{c.unread && <i aria-label="Unread" />}</b>{c.product && <small>{c.product.title}</small>}<em>{c.preview || 'No messages yet'}</em></span>
+        <span className={styles.summary}><b>{other(c)}{c.unread && <i aria-label="Unread" />}</b>{c.product && <small>{c.product.title}</small>}<em>{c.preview || 'No messages yet'}</em>{role === 'vendor' && c.awaitingReply && !c.unread && <mark className={styles.needsReply}>Needs a reply</mark>}</span>
         <time>{when(c.lastMessageAt)}</time>
-      </button></li>)}</ul> : <p className={styles.empty}>{role === 'customer' ? <>No conversations yet. Tap “Ask the vendor” on any product, or “Message store” on a store page, to ask a question.</> : <>No customer messages yet. Customers can message your store from your store and product pages.</>}</p>}
+      </button></li>)}</ul> : <p className={styles.empty}>You’re all caught up. No unread messages. <button type="button" className={styles.linkButton} onClick={() => setFilter('all')}>Show all conversations</button></p> : <p className={styles.empty}>{role === 'customer' ? <>No conversations yet. Tap “Ask the vendor” on any product, or “Message store” on a store page, to ask a question.</> : <>No customer messages yet. Customers can message your store from your store and product pages.</>}</p>}
     </aside>
     <section className={styles.thread} aria-live="polite">
       {notice && <button type="button" className={styles.notice} onClick={() => setNotice('')}>{notice}<span aria-hidden="true">×</span></button>}

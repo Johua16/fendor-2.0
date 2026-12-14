@@ -99,3 +99,14 @@
 .rule,.ruleWarning{display:flex;align-items:flex-start;line-height:1.4;gap:6px;margin:6px 20px 0;font-size:11.5px;color:var(--c-6f6460)}
 .ruleWarning{color:var(--c-a63b0c);font-weight:700}
 @media(max-width:860px){.quickReplies{padding-left:14px;padding-right:14px}.rule,.ruleWarning{margin-left:14px;margin-right:14px}}
+/* Unread / All switch and unread rows (vendor inbox, 2026-12-14). */
+.filters{display:flex;gap:6px;padding:0 16px 12px}
+.filters button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--c-eee5e1);background:var(--c-ffffff);color:var(--c-504540);border-radius:99px;padding:6px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.filters button b{font-size:11px;background:var(--c-fff0ea);color:var(--c-a63b0c);border-radius:99px;padding:1px 7px}
+.filters button[aria-pressed="true"]{background:var(--c-2f2623);border-color:var(--c-2f2623);color:var(--c-ffffff)}
+.filters button[aria-pressed="true"] b{background:var(--c-ed6e3e);color:var(--c-ffffff)}
+.list li button.unread{box-shadow:inset 3px 0 0 var(--c-ed6e3e)}
+.list li button.unread .summary b{font-weight:900}
+.list li button.unread .summary em{color:var(--c-2f2623);font-weight:600}
+.needsReply{align-self:flex-start;margin-top:3px;background:var(--c-fff1e9);color:var(--c-8b3b20);border-radius:99px;padding:2px 8px;font-size:10px;font-weight:800}
+.linkButton{border:0;background:none;padding:0;color:var(--c-b84824);font:inherit;font-weight:800;text-decoration:underline;cursor:pointer}

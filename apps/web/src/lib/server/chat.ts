@@ -138,10 +138,21 @@ export function chat(db: Database, key: string, origin: string) {
             id: row.id, status: row.status, store: label.store, customer: label.customer, product: label.product,
             preview: (row.preview ?? '').slice(0, 140), lastMessageAt: new Date(row.last_message_at).toISOString(),
             unread: row.last_author !== null && row.last_author !== by && (!row[readAt] || new Date(row[readAt]!).getTime() < new Date(row.last_message_at).getTime()),
+            awaitingReply: row.last_author !== null && row.last_author !== by,
           });
         }
         return { conversations };
       });
+    },
+    /** How many conversations are waiting for this member to read them: one cheap count for the menu badge. */
+    async unread(secret: string | undefined, role: ChatRole) {
+      const by = await actor(db, secret, role);
+      const mine = role === 'customer' ? 'customer_id' : 'vendor_id', readAt = role === 'customer' ? 'customer_read_at' : 'vendor_read_at';
+      // Same rule as list(): the newest message is from the other side and arrived after this member last opened the chat.
+      const row = (await db.query<{ n: number; latest: Date | null }>(`SELECT count(*)::int AS n,max(c.last_message_at) AS latest FROM chat_conversations c
+        WHERE c.${mine}=$1 AND (c.${readAt} IS NULL OR c.${readAt}<c.last_message_at)
+        AND (SELECT m.author_id FROM chat_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC,m.id DESC LIMIT 1)<>$1`, [by])).rows[0];
+      return { unread: row?.n ?? 0, latestAt: row?.latest ? new Date(row.latest).toISOString() : null };
     },
     async read(secret: string | undefined, role: ChatRole, id: string) {
       return db.transaction(async tx => {
