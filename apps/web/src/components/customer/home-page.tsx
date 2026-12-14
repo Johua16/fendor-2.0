@@ -156,7 +156,7 @@ export function HomePage() {
     {notice && <button className={styles.toast} onClick={() => setNotice('')} aria-live="polite">{notice}<span>×</span></button>}
 
     <main>
-      <HeroShowcase />
+      <HeroShowcase products={catalogue} />
 
       <section className={`${styles.shell} ${styles.section}`} id="categories">
         <div className={styles.sectionHead}><div><p className={styles.kicker}>SHOP YOUR WAY</p><h2>Browse popular categories</h2></div><Link href="/shop">View all <span>→</span></Link></div>

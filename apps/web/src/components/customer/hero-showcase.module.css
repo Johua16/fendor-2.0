@@ -76,6 +76,15 @@
 .badge { position: absolute; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 2px; padding: 13px 18px; border-radius:var(--radius-md); background: rgb(255 250 246 / 88%); color: #1d1411; backdrop-filter: blur(12px); transform: translateZ(50px); animation: rise .8s .7s cubic-bezier(.2, .8, .2, 1) both; }
 .badge small { font-size:10px; font-weight:700; letter-spacing: .14em; color: #8a5a46; }
 .badge strong { font-size: 15px; }
+/* Live catalogue photo over the stock one (2026-12-14). */
+.media .productPhoto { opacity: 0; transition: opacity .7s ease, object-position 1s ease; }
+.media .productPhoto[data-loaded] { opacity: 1; }
+.badge:has(.badgeLink) { max-width: min(78%, 300px); padding: 0; }
+.badgeLink { display: flex; flex-direction: column; gap: 2px; padding: 13px 18px; color: inherit; text-decoration: none; border-radius: inherit; }
+.badgeLink small { text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badgeLink strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
+.badgeLink span { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; font-weight: 700; color: #8a5a46; }
+.badgeLink:hover span, .badgeLink:focus-visible span { text-decoration: underline; }
 .arrow { position: absolute; z-index: 5; bottom: 30px; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgb(255 255 255 / 22%); background: rgb(255 255 255 / 8%); color: #fff; cursor: pointer; backdrop-filter: blur(12px); transition: background .2s ease, transform .2s ease, border-color .2s ease; }
 .arrow:hover { background: var(--accent); border-color: var(--accent); color: #1a0f0a; transform: scale(1.06); }
 .arrowPrev { right: 128px; }
@@ -129,6 +138,6 @@
 @media (prefers-reduced-motion: reduce) {
   .aurora span, .pulse, .cta::after, .chips li, .active .media { animation: none; }
   .word, .eyebrow, .body, .badge, .counter b { animation: none; }
-  .card, .deck, .media img { transition-duration: .01ms; }
+  .card, .deck, .media img, .media .productPhoto { transition-duration: .01ms; }
   .current .track i { animation: none; transform: scaleX(1); }
 }
