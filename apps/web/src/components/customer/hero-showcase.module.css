@@ -139,5 +139,6 @@
   .aurora span, .pulse, .cta::after, .chips li, .active .media { animation: none; }
   .word, .eyebrow, .body, .badge, .counter b { animation: none; }
   .card, .deck, .media img, .media .productPhoto { transition-duration: .01ms; }
-  .current .track i { animation: none; transform: scaleX(1); }
+  /* No visible fill, but step-end still ends on time so the slide advances. */
+  .current .track i { animation: fill var(--duration) step-end forwards; }
 }

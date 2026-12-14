@@ -51,7 +51,10 @@ const pad = (n: number) => String(n + 1).padStart(2, '0');
 
 export function HeroShowcase({ products = [] }: { products?: HeroProduct[] }) {
   const [active, setActive] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hidden || hovered || focused;
   const [reducedMotion, setReducedMotion] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<number | null>(null);
@@ -68,7 +71,7 @@ export function HeroShowcase({ products = [] }: { products?: HeroProduct[] }) {
     const update = () => setReducedMotion(query.matches);
     update();
     query.addEventListener('change', update);
-    const visibility = () => setPaused(document.hidden);
+    const visibility = () => setHidden(document.hidden);
     document.addEventListener('visibilitychange', visibility);
     return () => { query.removeEventListener('change', update); document.removeEventListener('visibilitychange', visibility); };
   }, []);
@@ -104,24 +107,26 @@ export function HeroShowcase({ products = [] }: { products?: HeroProduct[] }) {
   }
 
   const slide = slides[active];
-  const autoplay = !reducedMotion;
   const theme = { '--accent': slide.accent, '--glow': slide.glow, '--duration': `${DURATION_MS}ms` } as CSSProperties;
 
   return <section
-    className={`${styles.showcase} ${paused || !autoplay ? styles.isPaused : ''}`}
+    className={`${styles.showcase} ${paused ? styles.isPaused : ''}`}
     style={theme}
     aria-roledescription="carousel"
     aria-label="Fendora highlights"
-    onMouseEnter={() => setPaused(true)}
-    onMouseLeave={() => { setPaused(false); resetTilt(); }}
-    onFocus={() => setPaused(true)}
-    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setPaused(false); }}
+    // Pause only for a real mouse hover or keyboard focus.  Phones fire emulated
+    // mouse/focus events on tap with no matching leave/blur, which used to stop
+    // the carousel for good after the first touch (Joshua, 2026-12-14).
+    onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHovered(true); }}
+    onPointerLeave={(event) => { if (event.pointerType === 'mouse') { setHovered(false); resetTilt(); } }}
+    onFocus={(event) => { if (event.target instanceof Element && event.target.matches(':focus-visible')) setFocused(true); }}
+    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setFocused(false); }}
     onKeyDown={onKeyDown}
   >
     <div className={styles.aurora} aria-hidden="true"><span /><span /><span /></div>
     <div className={styles.grain} aria-hidden="true" />
 
-    <div className={styles.copy} aria-live={autoplay && !paused ? 'off' : 'polite'}>
+    <div className={styles.copy} aria-live={paused ? 'polite' : 'off'}>
       <p className={styles.eyebrow} key={`e${active}`}><span className={styles.pulse} />{slide.eyebrow}</p>
       <h1 key={`t${active}`} className={styles.title} aria-label={slide.title}>
         {slide.title.split(' ').map((word, index) => <span key={index} className={styles.word} style={{ '--i': index } as CSSProperties} aria-hidden="true">{word}&nbsp;</span>)}
