@@ -3,12 +3,14 @@ import type {Database} from './database.ts';
 import {uuid} from './catalogue.ts';
 import {text,fail} from './identity.ts';
 import {balances} from './refunds.ts';
+import {payoutHook} from './payout-ledger.ts';
 import {integer,lockOrder,orderEvent,audit} from './operations-common.ts';
 export function remedies(db:Database) {
  return {
   async change(secret:string|undefined,id:string,input:Record<string,unknown>,action:string) {
    const note=text(input.note,'review reason',10,1000);
    return db.transaction(async tx=>{const {row,by}=await lockOrder(tx,id,secret,action==='request-remedy'?'customer':'admin',input.version);
+    const result=await (async()=>{
     const remedy=(await tx.query<{id:string;status:string;kind:string}>('SELECT id,status,kind FROM order_remedies WHERE order_id=$1 FOR UPDATE',[id])).rows[0];
     if(action==='request-remedy') {
      if(!row.payment_verified||['refunded','cancelled'].includes(row.state))fail(409,'INVALID_STATE','Paid active/delivered order required.');
@@ -53,6 +55,10 @@ export function remedies(db:Database) {
      await tx.query('UPDATE order_requests SET financial_hold=false WHERE id=$1',[id]);return orderEvent(tx,row,by,row.state,'financial_reconciled',note);
     }
     fail(404,'NOT_FOUND','Operation unavailable.');
+    })();
+    // Remedies, refunds and reconciliations change what the vendor may be paid.
+    await payoutHook(tx,id,by,`Order remedy: ${action}.`);
+    return result;
    });
   }
  };

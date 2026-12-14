@@ -1,5 +1,6 @@
 // Logistics service: providers, terms, rate cards, shipments, quotes and custody.
 // Every entry point is unused unless LOGISTICS_ENABLED=true (see http-logistics.ts).
+import { payoutHook } from './payout-ledger.ts';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor, uuid } from './catalogue.ts';
@@ -591,7 +592,10 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const type = to === 'delivery_verified' ? (exceptionApproved && !recipientConfirmation ? 'delivery_exception_approved' : 'delivery_verified') : `moved_to_${to}`;
         const how = to === 'delivery_verified' && recipientConfirmation ? (input.recipientConfirmation === 'code' ? 'Recipient gave the delivery code.' : 'Recipient signature recorded.') : '';
         const photo = input.includesRecipientPhoto === true ? 'Includes a consented photo of the recipient.' : '';
-        return event(t, s, by, role, type, to, [reason, how, photo].filter(Boolean).join(' '), files, occurredAt);
+        const recorded = await event(t, s, by, role, type, to, [reason, how, photo].filter(Boolean).join(' '), files, occurredAt);
+        // Only an independently verified delivery (recipient code, signature or approved exception) can make vendor earnings payable.
+        if (['delivery_verified', 'delivery_failed', 'returned', 'cancelled', 'incident_under_investigation'].includes(to)) await payoutHook(t, s.order_id, by, `Shipment ${to.replaceAll('_', ' ')}.`);
+        return recorded;
       });
     },
 

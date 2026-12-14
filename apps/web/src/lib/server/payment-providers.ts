@@ -52,7 +52,7 @@ function providerAllowed(provider: PaymentProvider, publicOpen: boolean) {
   return productionCredential(provider) || (!publicOpen && sandboxPaymentsAllowed());
 }
 
-function paystackWebhookValid(rawBody: string, headers: Headers) {
+export function paystackWebhookValid(rawBody: string, headers: Headers) {
   const modern = headers.get('paystack-signature'), signingSecret = process.env.PAYSTACK_WEBHOOK_SECRET?.trim();
   if (modern && signingSecret) {
     const parts = modern.split(',').map(part => part.trim()), timestamp = parts.find(part => part.startsWith('t='))?.slice(2);

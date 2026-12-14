@@ -1,5 +1,6 @@
 import {assertPaymentGate,checkoutGateEnabled,confirmedDeliveryQuote,shipmentPaymentVerified} from './logistics-checkout.ts';
 import { balances } from './refunds.ts';
+import { payoutHook } from './payout-ledger.ts';
 import { randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor, uuid } from './catalogue.ts';
@@ -79,6 +80,7 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
      await tx.query("UPDATE order_requests SET payment_verified=true,state='confirmed',stock_held=false,reservation_expires_at=NULL,version=version+1 WHERE id=$1",[id]);
      await shipmentPaymentVerified(tx,id,now());
      await audit(tx,row,by,'confirmed','test_payment_simulated');
+     await payoutHook(tx,id,by,'Simulated test payment (never paid out).');
      return {orderId:id,state:'confirmed',version:row.version+1,orderConfirmed:true,reviewMode:true};
     }
     if(action==='record-payment') {
@@ -167,7 +169,7 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
     for(const receipt of ledger.rows) if(BigInt(receipt.received_kobo)>BigInt(receipt.refunded_kobo)) await tx.query("UPDATE payment_records SET status='verified',verified_by=$2,verified_at=$3 WHERE id=$1",[receipt.id,by,new Date(now())]);
     await tx.query("UPDATE order_requests SET payment_verified=true,state='confirmed',stock_held=false,reservation_expires_at=NULL,version=version+1 WHERE id=$1",[id]);
     await shipmentPaymentVerified(tx,id,now());
-    await audit(tx,row,by,'confirmed','payment_verified');return {orderId:id,state:'confirmed',version:version+1,orderConfirmed:true};
+    await audit(tx,row,by,'confirmed','payment_verified');await payoutHook(tx,id,by,'Payment verified by an administrator.');return {orderId:id,state:'confirmed',version:version+1,orderConfirmed:true};
    });
   }
  };
