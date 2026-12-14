@@ -9,7 +9,7 @@ import { chat, chatAdmin, maskContacts } from '../src/lib/server/chat.ts';
 import { handleIdentity } from '../src/lib/server/http-identity.ts';
 import { digest, token } from '../src/lib/server/security.ts';
 import { storeSlug } from '../src/lib/store-slug.ts';
-import { CUSTOMER_QUICK_REPLIES, VENDOR_QUICK_REPLIES, chatMessageProblem, vendorMessageProblem } from '../src/lib/chat-rules.ts';
+import { CUSTOMER_QUICK_REPLIES, VENDOR_QUICK_REPLIES, chatMessageProblem, hasFullPhoneNumber, vendorMessageProblem } from '../src/lib/chat-rules.ts';
 import type { Database } from '../src/lib/server/database.ts';
 
 const KEY = 'ab'.repeat(32), ORIGIN = 'http://localhost';
@@ -39,12 +39,19 @@ test('contact details are masked before a message is stored', () => {
   for (const keep of ['Can you deliver on 2026-12-24?', 'Is ₦25,000 the final price?', 'I need 2 cakes by 5pm', 'Order 3 of the 12 roses']) assert.deepEqual(maskContacts(keep), { body: keep, masked: false }, keep);
 });
 
-test('vendor messages are letters only; quick replies pass the rule', () => {
-  const blocked = ['Call 08031234567', 'It costs 25k', 'Price is ₦5,000', 'Only 2 left', 'Call me ０８０３', 'Box Ⅷ', 'I have ① left', 'Number ²',
-    'zero eight zero three one two', 'ZERO-EIGHT-ZERO-THREE', 'oh eight oh three', 'O VIII O III', 'double zero eight three', 'one two three four'];
+test('vendors can send prices and quantities but not phone numbers; quick replies pass the rule', () => {
+  const blocked = ['Call 08031234567', 'Call me ０８０３', 'call me on 0803 123', 'zero eight zero three one two', 'ZERO-EIGHT-ZERO-THREE', 'oh eight oh three',
+    'O VIII O III', 'double zero eight three', 'one two three four five', '₦08031234567', '0803 pieces', '8031234567', '₦803 123 4567', '803-123-4567 pieces',
+    '+234 803 123 4567', '０８０３１２３４５６７', 'Price is ₦5,000 call 07012345678'];
   for (const message of blocked) assert.ok(vendorMessageProblem(message), message);
   const allowed = ['Yes, we have it in red and blue.', 'I can deliver it tomorrow morning.', 'One or two of these would look lovely.', 'I DID MIX the colours for you',
-    'Sizes S, M and L are available.', 'Thank you so much! See you soon.', 'Oh yes, I love that one too.'];
+    'Sizes S, M and L are available.', 'Thank you so much! See you soon.', 'Oh yes, I love that one too.',
+    'It costs 25k', 'Price is ₦5,000', 'Only 2 left', '₦1,000', '3,000 naira', 'It is 4000 naira', 'N5000 each', '30 pieces', '40 pieces', '25 pcs', '100 pieces available',
+    'We have 30 pieces at ₦5,000 each', 'The 50cl bottle is ₦1,500 and we have 24 bottles', 'Delivery on 24/12/2026 at 10:30am, ₦3,000', 'Box of 12, ₦18,500',
+    'Yes! 2 left in stock', '1 cake serves 20 people', 'We can do 250 pieces for ₦250,000', 'Size 42'];
+  for (const message of allowed) assert.equal(vendorMessageProblem(message), null, message);
+  for (const message of ['Call 08031234567', '0803 123 4567', '₦0803-123-4567', '2348031234567', '803 123 4567 pcs']) assert.equal(hasFullPhoneNumber(message), true, message);
+  for (const message of ['₦250,000 for 100 pieces', 'Delivery on 2026-12-24 at 10:30', '₦5,000 ₦10,000 ₦15,000', '0803 123']) assert.equal(hasFullPhoneNumber(message), false, message);
   for (const message of allowed) assert.equal(vendorMessageProblem(message), null, message);
   for (const reply of VENDOR_QUICK_REPLIES) assert.equal(vendorMessageProblem(reply), null, reply);
   assert.ok(CUSTOMER_QUICK_REPLIES.length >= 4 && VENDOR_QUICK_REPLIES.length >= 4);
@@ -109,7 +116,7 @@ test('buyers and vendors chat privately; operators see only reported conversatio
 
     // Vendors cannot send numbers at all, nor phone numbers spelled out.
     const before = (await service.read(vendor.secret, 'vendor', started.id)).messages.length;
-    await assert.rejects(service.send(vendor.secret, 'vendor', started.id, { message: 'Call me on 0803 123 4567', requestId: randomUUID() }), { code: 'NUMBERS_NOT_ALLOWED' });
+    await assert.rejects(service.send(vendor.secret, 'vendor', started.id, { message: 'Call me on 0803 123', requestId: randomUUID() }), { code: 'CONTACT_NOT_ALLOWED' });
     await assert.rejects(service.send(vendor.secret, 'vendor', started.id, { message: 'call zero eight zero three one two', requestId: randomUUID() }), { code: 'CONTACT_NOT_ALLOWED' });
     assert.equal((await service.read(vendor.secret, 'vendor', started.id)).messages.length, before, 'refused vendor messages are not stored');
     await service.send(vendor.secret, 'vendor', started.id, { message: 'Yes it is! Reach me at funke@shop.ng or instagram.com/mamas', requestId: randomUUID() });
@@ -161,11 +168,19 @@ test('buyers and vendors chat privately; operators see only reported conversatio
     await assert.rejects(service.send(buyer.secret, 'customer', started.id, { message: 'o8o3 one two three', requestId: randomUUID() }), { code: 'CONTACT_NOT_ALLOWED' });
     const flagged = (await ops.reports(admin.secret)).reports.find(r => r.automatic)!;
     assert.equal(flagged.conversationId, started.id);
-    assert.equal(flagged.reason, 'The customer tried to share a phone number 3 times in a day.');
+    assert.equal(flagged.reason, 'The customer tried to share a phone number (3 times in a day).');
     assert.equal((await service.read(buyer.secret, 'customer', started.id)).reported, false, 'the customer is not told they were flagged');
     assert.ok((await ops.read(admin.secret, started.id)).messages.length > 0, 'admins can review a flagged conversation');
     assert.equal(JSON.stringify((await db.query('SELECT note FROM operation_audit').then(r => r.rows))).includes('0803'), false);
     assert.ok((await db.query("SELECT 1 FROM notifications WHERE title='Phone number sharing blocked in chat'")).rows.length > 0);
+
+    // A whole phone number (10+ digits) alerts admins on the first attempt, even from a store with prices around it.
+    const alertsBefore = (await db.query("SELECT 1 FROM notifications WHERE title='Phone number sharing blocked in chat'")).rows.length;
+    await assert.rejects(service.send(vendor.secret, 'vendor', started.id, { message: '30 pieces at ₦5,000, call 0803-123-4567', requestId: randomUUID() }), { code: 'CONTACT_NOT_ALLOWED' });
+    const alerts = (await db.query("SELECT message FROM notifications WHERE title='Phone number sharing blocked in chat'")).rows as { message: string }[];
+    assert.ok(alerts.length > alertsBefore, 'a full number alerts admins straight away');
+    assert.ok(alerts.some(a => a.message.startsWith('A store tried to share a full phone number in chat')));
+    await service.send(vendor.secret, 'vendor', started.id, { message: 'We have 30 pieces at ₦5,000 each, 2 left in red.', requestId: randomUUID() });
 
     // Suspended stores stop receiving messages.
     await db.query("UPDATE vendor_applications SET status='suspended' WHERE user_id=$1", [vendor.id]);
@@ -177,7 +192,7 @@ test('buyers and vendors chat privately; operators see only reported conversatio
     const post = (path: string, payload: unknown, secret: string) => handleIdentity(new Request(`${ORIGIN}/api/${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `fendor_session=${secret}` }, body: JSON.stringify(payload) }), path.split('/'), { db, settings });
     const get = (path: string, secret: string) => handleIdentity(new Request(`${ORIGIN}/api/${path}`, { headers: { cookie: `fendor_session=${secret}` } }), path.split('/'), { db, settings });
     assert.equal((await post(`vendor/chat/${started.id}/messages`, { message: 'Thanks!', requestId: randomUUID() }, vendor.secret)).status, 201);
-    assert.equal((await post(`vendor/chat/${started.id}/messages`, { message: 'Only 3 left', requestId: randomUUID() }, vendor.secret)).status, 400);
+    assert.equal((await post(`vendor/chat/${started.id}/messages`, { message: 'Only 3 left', requestId: randomUUID() }, vendor.secret)).status, 201);
     assert.equal((await post(`vendor/chat/${started.id}/messages`, { message: 'x', requestId: randomUUID(), customerId: buyer.id }, vendor.secret)).status, 400);
     assert.equal((await post('chat', { storeSlug: storeSlug('Other Shop', other.id), message: 'Hi there', requestId: randomUUID() }, buyer.secret)).status, 201);
     const list = await get('chat', buyer.secret);

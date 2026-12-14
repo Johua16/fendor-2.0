@@ -5,7 +5,7 @@ import { actor, uuid, publicGate } from './catalogue.ts';
 import { audit } from './operations-common.ts';
 import { notify, notifyAdmins } from './notifications.ts';
 import { storeSlug, storeSlugPrefix } from '../store-slug.ts';
-import { chatMessageProblem, looksLikePhoneNumber } from '../chat-rules.ts';
+import { chatMessageProblem, hasFullPhoneNumber } from '../chat-rules.ts';
 
 // Buyer and vendor chat (founder request 2026-12-02).
 // - Customers start a conversation from a store or product page; vendors can only reply.
@@ -14,9 +14,10 @@ import { chatMessageProblem, looksLikePhoneNumber } from '../chat-rules.ts';
 // - Phone numbers, emails, links and social handles are masked before a message is stored, so ordering
 //   and payment stay inside Fendora.
 // - No phone numbers in any form, from either side (founder requests 2026-12-14): digits, words, a mix, spaced
-//   letters, Roman numerals or Nigerian-language number words are refused and never stored. Vendors write
-//   letters only. Each attempt is recorded in the operations audit (without the text); on the third attempt in
-//   a day Fendora admins are alerted and the conversation is flagged for review.
+//   letters, Roman numerals or Nigerian-language number words are refused and never stored. Both sides may
+//   send prices and quantities. Each attempt is recorded in the operations audit (without the text); on the
+//   third attempt in a day, or at once for a whole number of 10+ digits, Fendora admins are alerted and the
+//   conversation is flagged for review.
 // - Fendora operators can open a conversation only once a member has reported it; each read is audited.
 
 export type ChatRole = 'customer' | 'vendor';
@@ -104,20 +105,23 @@ export function chat(db: Database, key: string, origin: string) {
   async function guard(secret: string | undefined, role: ChatRole, conversationId: string | null, body: string) {
     const problem = chatMessageProblem(role, body);
     if (!problem) return;
-    if (looksLikePhoneNumber(body, role === 'customer')) {
+    if (problem.code === 'CONTACT_NOT_ALLOWED') {
+      const fullNumber = hasFullPhoneNumber(body);
       await db.transaction(async tx => {
         const by = await actor(tx, secret, role);
         const row = conversationId ? await load(tx, conversationId, by, role) : null;
         await audit(tx, by, row?.id ?? by, 'chat_contact_blocked', `${role === 'customer' ? 'Customer' : 'Store'} tried to send a phone number${row ? '' : ' while starting a chat'}`);
         const attempts = (await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM operation_audit WHERE actor_id=$1 AND action='chat_contact_blocked' AND created_at>now()-interval '1 day'", [by])).rows[0].n;
-        if (attempts < FLAG_AFTER) return;
+        // A whole phone number (10+ digits) is flagged at once (founder, 2026-12-14); partial attempts on the third try.
+        if (attempts < FLAG_AFTER && !fullNumber) return;
         const day = new Date().toISOString().slice(0, 10);
+        const times = attempts === 1 ? 'once' : `${attempts} times`, what = fullNumber ? 'a full phone number' : 'a phone number';
         if (row && !(await tx.query("SELECT 1 FROM chat_reports WHERE conversation_id=$1 AND reporter_id=$2 AND status='open'", [row.id, by])).rows.length) {
           await tx.query('INSERT INTO chat_reports(id,conversation_id,reporter_id,reason) VALUES($1,$2,$3,$4)', [randomUUID(), row.id, by,
-            `${AUTO_FLAG} the ${role === 'customer' ? 'customer' : 'store'} tried to share a phone number ${attempts} times in a day.`]);
+            `${AUTO_FLAG} the ${role === 'customer' ? 'customer' : 'store'} tried to share ${what}${attempts > 1 ? ` (${times} in a day)` : ''}.`]);
         }
         await notifyAdmins(tx, `chat-contact:${by}:${day}`, 'Phone number sharing blocked in chat',
-          `A ${role === 'customer' ? 'customer' : 'store'} tried to share a phone number in chat ${attempts} times today. Review it in Fendora admin.`, key, origin, '/admin/messages');
+          `A ${role === 'customer' ? 'customer' : 'store'} tried to share ${what} in chat (${times} today). Review it in Fendora admin.`, key, origin, '/admin/messages');
       });
     }
     fail(400, problem.code, problem.message);
