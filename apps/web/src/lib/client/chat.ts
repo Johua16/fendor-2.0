@@ -4,7 +4,7 @@ export type ChatProduct = { id: string; title: string } | null;
 export type ChatSummary = { id: string; status: 'open' | 'closed'; store: ChatStore; customer: string; product: ChatProduct; preview: string; lastMessageAt: string; unread: boolean };
 export type ChatMessage = { id: string; mine?: boolean; from: 'customer' | 'vendor'; body: string; masked: boolean; createdAt: string };
 export type ChatThread = { id: string; status: 'open' | 'closed'; closedReason: string | null; store: ChatStore; customer: string; product: ChatProduct; reported?: boolean; messages: ChatMessage[] };
-export type ChatReport = { id: string; conversationId: string; reportedBy: ChatRole; reason: string; status: 'open' | 'dismissed' | 'actioned'; reviewNote: string | null; createdAt: string; reviewedAt: string | null; conversationStatus: 'open' | 'closed'; store: ChatStore; customer: string; product: ChatProduct };
+export type ChatReport = { id: string; conversationId: string; reportedBy: ChatRole; automatic?: boolean; reason: string; status: 'open' | 'dismissed' | 'actioned'; reviewNote: string | null; createdAt: string; reviewedAt: string | null; conversationStatus: 'open' | 'closed'; store: ChatStore; customer: string; product: ChatProduct };
 type ErrorEnvelope = { error?: { code?: string; message?: string } };
 
 export class ChatError extends Error {

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ChatError, ChatRole, ChatSummary, ChatThread, getChat, listChats, reportChat, sendChat, startChat } from '../../lib/client/chat';
 import { storeHref } from '../../lib/store-slug';
-import { CUSTOMER_QUICK_REPLIES, VENDOR_QUICK_REPLIES, vendorMessageProblem } from '../../lib/chat-rules';
+import { CUSTOMER_QUICK_REPLIES, VENDOR_QUICK_REPLIES, chatMessageProblem } from '../../lib/chat-rules';
 import { Icon } from '../ui/icon';
 import styles from './chat.module.css';
 
@@ -14,7 +14,7 @@ const when = (value: string) => {
   return date.toLocaleString('en-NG', today ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' });
 };
 const requestKey = () => window.crypto.randomUUID();
-const PRIVACY = 'Chats stay on Fendora. Phone numbers, emails and links are hidden automatically, and Fendora never asks you to pay outside checkout.';
+const PRIVACY = 'Chats stay on Fendora. Phone numbers can’t be sent, emails and links are hidden automatically, and Fendora never asks you to pay outside checkout.';
 
 type Draft = { storeSlug: string; productId?: string; storeName: string; productTitle?: string };
 
@@ -89,8 +89,8 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
 
   async function deliver(body: string, quick = false) {
     if (!body.trim() || sending) return;
-    const problem = role === 'vendor' ? vendorMessageProblem(body) : null;
-    if (problem) { setNotice(problem); return; }
+    const problem = chatMessageProblem(role, body);
+    if (problem) { setNotice(problem.message); return; }
     setSending(true); setNotice('');
     pendingKey.current ??= requestKey();
     try {
@@ -127,7 +127,7 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
 
   const composing = Boolean(draft && !selected);
   const quickReplies = role === 'customer' ? CUSTOMER_QUICK_REPLIES : VENDOR_QUICK_REPLIES;
-  const numberProblem = role === 'vendor' ? vendorMessageProblem(text) : null;
+  const numberProblem = chatMessageProblem(role, text)?.message ?? null;
   const other = (c: { store: { name: string }; customer: string }) => role === 'customer' ? c.store.name : c.customer;
   const showThread = Boolean(selected || composing);
   return <div className={styles.inbox} data-open={showThread ? '' : undefined}>
@@ -160,7 +160,7 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
       {(composing || thread) && (thread?.status === 'closed' && !composing ? <p className={styles.closed}>{thread.closedReason ?? 'This conversation is closed.'} Contact <Link href="/support">Fendora support</Link> if you need help.</p> :
         <div className={styles.compose}>
         <div className={styles.quickReplies} role="group" aria-label="Quick replies">{quickReplies.map(reply => <button type="button" key={reply} disabled={sending} onClick={() => void quickReply(reply)}>{reply}</button>)}</div>
-        {role === 'vendor' && <p className={numberProblem ? styles.ruleWarning : styles.rule} role={numberProblem ? 'alert' : undefined}><Icon name="shield-check" size={14} /> {numberProblem ?? 'Tap a quick reply, or type in letters only. Numbers can’t be sent, so phone numbers stay private.'}</p>}
+        <p className={numberProblem ? styles.ruleWarning : styles.rule} role={numberProblem ? 'alert' : undefined}><Icon name="shield-check" size={14} /> {numberProblem ?? (role === 'vendor' ? 'Tap a quick reply, or type in letters only. Numbers can’t be sent, so phone numbers stay private.' : 'Phone numbers can’t be shared here, in digits or in words.')}</p>
         <form className={styles.composer} onSubmit={send}>
           <label className={styles.srOnly} htmlFor="chat-message">Message</label>
           <textarea id="chat-message" required maxLength={2000} rows={2} value={text} onChange={e => { setText(e.target.value); pendingKey.current = null; }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} placeholder={role === 'customer' ? 'Type your own message, or tap a quick reply' : 'Write a reply in words…'} />

@@ -34,17 +34,17 @@ export function AdminChatReports() {
   }
 
   return <>
-    <div style={{ marginBottom: 20 }}><small style={{ fontWeight: 800, letterSpacing: '.06em' }}>BUYER AND VENDOR CHAT</small><h1 style={{ margin: '4px 0' }}>Reported conversations</h1><p style={{ margin: 0 }}>Chats are private. A conversation appears here only after the customer or vendor reports it, and every time you open one it is recorded in the audit log.</p></div>
+    <div style={{ marginBottom: 20 }}><small style={{ fontWeight: 800, letterSpacing: '.06em' }}>BUYER AND VENDOR CHAT</small><h1 style={{ margin: '4px 0' }}>Reported conversations</h1><p style={{ margin: 0 }}>Chats are private. A conversation appears here only after the customer or vendor reports it, or after someone tries to share a phone number three times in a day, and every time you open one it is recorded in the audit log.</p></div>
     {notice && <p role="status" className={styles.privacy}>{notice}</p>}
     {!reports ? <p>Loading reports…</p> : !reports.length ? <p className={styles.empty}>No conversations have been reported.</p> : <div className={styles.adminGrid}>
       <div className={styles.reports}>{reports.map(r => <button type="button" key={r.id} className={selected?.id === r.id ? styles.current : ''} onClick={() => setSelected(r)}>
         <em data-status={r.status}>{statusLabel[r.status]}</em>
         <b>{r.customer} ↔ {r.store.name}</b>
-        <p>Reported by the {r.reportedBy}: “{r.reason}”</p>
+        <p>{r.automatic ? <>Flagged by Fendora: {r.reason}</> : <>Reported by the {r.reportedBy}: “{r.reason}”</>}</p>
         <small>{when(r.createdAt)}{r.conversationStatus === 'closed' ? ' · conversation closed' : ''}</small>
       </button>)}</div>
       {selected && thread ? <section className={styles.review}>
-        <header><h2>{thread.customer} (customer) and {thread.store.name} (store)</h2>{thread.product && <p>About: {thread.product.title}</p>}<p>Reported by the {selected.reportedBy}: “{selected.reason}”</p>{selected.reviewNote && <p>Review note: {selected.reviewNote}</p>}</header>
+        <header><h2>{thread.customer} (customer) and {thread.store.name} (store)</h2>{thread.product && <p>About: {thread.product.title}</p>}<p>{selected.automatic ? <>Flagged by Fendora: {selected.reason}</> : <>Reported by the {selected.reportedBy}: “{selected.reason}”</>}</p>{selected.reviewNote && <p>Review note: {selected.reviewNote}</p>}</header>
         <div className={styles.messages}>{thread.messages.map(m => <article key={m.id} className={m.from === 'customer' ? styles.customerMsg : styles.vendorMsg}><b>{m.from === 'customer' ? thread.customer.toUpperCase() : thread.store.name.toUpperCase()}</b><p>{m.body}</p><footer><time>{when(m.createdAt)}</time>{m.masked && <span>Contact details hidden</span>}</footer></article>)}</div>
         <div className={styles.actions}>
           <textarea value={note} onChange={e => setNote(e.target.value)} maxLength={1000} placeholder="Review note (required to close a conversation)" aria-label="Review note" />

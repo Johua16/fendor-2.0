@@ -141,6 +141,7 @@ Updated: 11 October 2026
 - The founder found the product-page way to ask a question too hidden. Every product page now has an "Ask the vendor" button (under the title on desktop; on phones only below "Request to order", after the gift details) that opens a new message to that store about that product (sign-in first if needed). A vendor still cannot message their own store.
 - Chats show ready-made quick replies (like ride-hailing apps) for customers and vendors. Customers can still type anything; their contact details are masked as before.
 - Vendors can also type, but letters only: any number (digits in any script, Roman numeral characters) or a run of four number words is refused, so phone numbers cannot be passed on. Prices, quantities and delivery fees are already shown on Fendora, so vendor quick replies point there.
+- Later the same day the founder extended this: neither customers nor vendors may exchange phone numbers at all, including spelled out ("zero seven zero…"), mixed or in Nigerian languages. Such messages are refused instead of masked. Customers can still use prices, dates, times and quantities. Three attempts in a day alert Fendora admins and flag the conversation for review at `/admin/messages`.
 
 ## Vendor feedback fixes (founder, 2026-12-05)
 
