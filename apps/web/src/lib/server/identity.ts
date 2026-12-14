@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { token, digest, hashPassword, checkPassword, seal } from './security.ts';
 import { notify, notifyAdmins } from './notifications.ts';
+import { recordPolicyAcceptance, type AcceptanceMeta } from './policy-acceptance.ts';
+import { SIGNUP_CONSENT_TEXT, VENDOR_APPLICATION_CONSENT_TEXT, VENDOR_SIGNUP_CONSENT_TEXT } from '../legal/policy-versions.ts';
 export class ApiError extends Error {
   status: number; code: string; retryAfter?: number;
   constructor(status: number, code: string, message: string, retryAfter?:number) { super(message); this.status = status; this.code = code; this.retryAfter=retryAfter; }
@@ -77,15 +79,17 @@ export function identity(db: Database, config: Config) {
   function admin(u: User) { verified(u); if (!u.roles.includes('admin')) fail(403, 'FORBIDDEN', 'Administrator access required.'); }
   return {
     throttleWrites: () => limit('account-writes-global', 1000),
-    async signup(input: Record<string, unknown>) {
+    async signup(input: Record<string, unknown>, meta: AcceptanceMeta = {}) {
       const address = email(input.email), pass = password(input.password), name = text(input.fullName, 'full name', 2, 100);
       const intent = input.accountType === 'vendor' ? 'vendor' : input.accountType === 'customer' ? 'customer' : fail(400,'INVALID_INPUT','Choose customer or vendor.');
+      if (input.acceptedTerms !== true) fail(400, 'TERMS_REQUIRED', 'Tick the box to agree to Fendora’s Terms and Privacy Notice.');
       await emailLimits(address,'verify'); const encoded = await hashPassword(pass);
       await db.transaction(async tx => {
         const id = randomUUID();
         const result = await tx.query<{ id: string }>('INSERT INTO users(id,email,password_hash,full_name,onboarding_intent,email_verified_at) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(email) DO NOTHING RETURNING id', [id, address, encoded, name, intent, config.reviewMode ? instant() : null]);
         if (!result.rows.length) return;
         await tx.query("INSERT INTO user_roles(user_id,role) VALUES($1,'customer')", [id]);
+        await recordPolicyAcceptance(tx, id, intent === 'vendor' ? ['terms', 'privacy', 'vendor_terms'] : ['terms', 'privacy'], 'signup', intent === 'vendor' ? VENDOR_SIGNUP_CONSENT_TEXT : SIGNUP_CONSENT_TEXT, meta);
         if (!config.reviewMode) await queue(tx, id, address, 'verify');
       });
       return config.reviewMode
@@ -140,7 +144,8 @@ export function identity(db: Database, config: Config) {
         }
       }); return { message: purpose === 'verify' ? 'Email verified. Sign in to continue.' : 'Password updated. Sign in again.' };
     },
-    async apply(secret: string | undefined, input: Record<string, unknown>) {
+    async apply(secret: string | undefined, input: Record<string, unknown>, meta: AcceptanceMeta = {}) {
+      if (input.acceptedTerms !== true) fail(400, 'TERMS_REQUIRED', 'Tick the box to agree to the Terms and Vendor Agreement.');
       const businessName = text(input.businessName, 'business name', 2, 160), location = text(input.businessLocation, 'business location', 5, 500);
       const accountType=text(input.accountType,'account type',7,10); if(!['company','individual'].includes(accountType)) fail(400,'INVALID_INPUT','Choose a business type.');
       const country = text(input.country, 'country', 2, 2).toUpperCase();
@@ -156,6 +161,7 @@ export function identity(db: Database, config: Config) {
         const row = (await tx.query(`INSERT INTO vendor_applications(id,user_id,business_name,business_location,country,registration_number,account_type,status)
           VALUES($1,$2,$3,$4,$5,$6,$7,'submitted') ON CONFLICT(user_id) DO UPDATE SET business_name=$3,business_location=$4,country=$5,registration_number=$6,account_type=$7,status='submitted',reviewed_by=NULL,reviewed_at=NULL,review_note=NULL RETURNING id,status`, [id, u.id, businessName, location, country, registration,accountType])).rows[0];
         await tx.query("UPDATE users SET onboarding_intent='vendor' WHERE id=$1", [u.id]);
+        await recordPolicyAcceptance(tx, u.id, ['terms', 'vendor_terms'], 'vendor_application', VENDOR_APPLICATION_CONSENT_TEXT, meta);
         const eventId = randomUUID();
         await tx.query('INSERT INTO vendor_review_events(id,application_id,actor_id,from_status,to_status,note) VALUES($1,$2,$3,$4,$5,$6)', [eventId, id, u.id, old?.status ?? 'draft', 'submitted', 'Application submitted']);
         await notifyAdmins(tx, `vendor-application:${eventId}`, 'Vendor application awaiting review', `Vendor application ${id} has been submitted and needs a Fendora review.`, config.outboxKey, config.origin, '/admin/vendors');
@@ -193,6 +199,11 @@ export function identity(db: Database, config: Config) {
         const eventId = randomUUID();
         await tx.query('INSERT INTO vendor_review_events(id,application_id,actor_id,from_status,to_status,note) VALUES($1,$2,$3,$4,$5,$6)', [eventId, id, u.id, old.status, decision, note]);
         await notify(tx, old.user_id, `vendor-review:${eventId}`, 'Fendora vendor application update', `Your vendor application is ${decision.replaceAll('_', ' ')}. Open Vendor onboarding in Fendora for the decision and next steps.`, config.outboxKey, config.origin, true, '/vendor/onboarding');
+        if (decision === 'approved' && process.env.PAYOUT_LEDGER_ENABLED === 'true') {
+          // Reminder: a vendor who skipped the bank step while registering cannot be paid until they add one.
+          const hasBank = (await tx.query("SELECT 1 FROM vendor_payout_accounts WHERE vendor_id=$1 AND status IN ('pending_verification','verified')", [old.user_id])).rows.length;
+          if (!hasBank) await notify(tx, old.user_id, `payout-bank-reminder:${old.user_id}`, 'Add your bank account to get paid', 'Your store is approved. Add the bank account Fendora should pay you into in Settings → Getting paid. You are paid after each gift is delivered and the delivery is confirmed.', config.outboxKey, config.origin, true, '/vendor/settings#getting-paid');
+        }
         return { id, status: decision };
       });
     }

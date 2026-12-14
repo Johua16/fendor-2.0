@@ -3,12 +3,14 @@ import { CustomerHeader } from './customer-orders';
 import home from './home-page.module.css';
 import styles from './help-policy-page.module.css';
 
-type Section = { title: string; body: string; points?: string[] };
-type Policy = { eyebrow: string; title: string; intro: string; sections: Section[] };
+import type { PolicyText as Policy } from '../../lib/legal/policy-types';
+import { currentPolicies, PUBLISHED_POLICY_SET } from '../../lib/legal/policy-versions';
+import { DEC_2026_POLICIES } from '../../lib/legal/public-policies-dec-2026';
 export type PolicyKind = 'returns' | 'refunds' | 'privacy' | 'terms' | 'vendors';
 
-const effectiveDate = '7 November 2026';
-const policies: Record<PolicyKind, Policy> = {
+// The 7 November 2026 set. The 14 December 2026 drafts replace terms, privacy, refunds and the vendor
+// agreement only when PUBLISHED_POLICY_SET is switched to 'dec-2026' (founder approval required).
+const nov2026: Record<PolicyKind, Policy> = {
   terms: { eyebrow: 'MARKETPLACE TERMS', title: 'Fendora marketplace terms', intro: 'These terms govern customer accounts, product requests, checkout, payment, delivery and support on the Fendora marketplace.', sections: [
     { title: 'Who operates Fendora', body: 'Fendora is operated by Fendora Innovations Limited (RC 9980315), a Nigerian private company. References to “Fendora”, “we”, “us” or “our” mean Fendora Innovations Limited.' },
     { title: 'Marketplace role', body: 'Fendora operates a managed marketplace that connects customers with reviewed independent vendors and coordinates order communication, payment records, packaging and delivery. A vendor remains responsible for the accuracy, safety, legality and quality of its products. Fendora remains responsible for the services it directly provides.' },
@@ -65,6 +67,8 @@ const policies: Record<PolicyKind, Policy> = {
   ] },
 };
 
+const policies: Record<PolicyKind, Policy> = PUBLISHED_POLICY_SET === 'dec-2026' ? { ...nov2026, ...DEC_2026_POLICIES } : nov2026;
+
 export function HelpPage() {
   return <div className={home.page}><CustomerHeader /><main className={`${home.shell} ${styles.main}`}><section className={styles.hero}><p className={home.kicker}>HELP CENTRE</p><h1>What do you need help with?</h1><p>Understand the Fendora order process or open a private support case linked to your account.</p><div><Link href="/support">Contact Fendora support</Link><Link href="/orders">Track an order</Link></div></section><div className={styles.cards}>{[
     ['Before payment', 'Stock, packaging, delivery and the complete total are shown before payment.'], ['After payment', 'Your timeline shows preparation, dispatch, delivery attempts and completion.'], ['Order problem', 'Open a support case so Fendora can review the protected order record.'], ['Account access', 'Use password recovery from the sign-in page. Verification links are sent by email.'],
@@ -73,5 +77,5 @@ export function HelpPage() {
 
 export function PolicyPage({ kind }: { kind: PolicyKind }) {
   const policy = policies[kind];
-  return <div className={home.page}><CustomerHeader /><main className={`${home.shell} ${styles.policy}`}><nav><Link href="/help">← Help centre</Link></nav><header><p className={home.kicker}>{policy.eyebrow}</p><h1>{policy.title}</h1><p>{policy.intro}</p><small>Effective {effectiveDate} · Plain-language public beta version · Final legal review recommended before full commercial launch.</small></header>{policy.sections.map((section) => <section key={section.title}><h2>{section.title}</h2><p>{section.body}</p>{section.points && <ul>{section.points.map((point) => <li key={point}>{point}</li>)}</ul>}{kind === 'returns' && section.title === 'Read the complete policy' && <Link className={styles.inlineLink} href="/policies/refunds">Open the Refund and Cancellation Policy →</Link>}</section>)}<aside>Need help with a specific order? <Link href="/support">Contact Fendora support</Link>.</aside></main></div>;
+  return <div className={home.page}><CustomerHeader /><main className={`${home.shell} ${styles.policy}`}><nav><Link href="/help">← Help centre</Link></nav><header><p className={home.kicker}>{policy.eyebrow}</p><h1>{policy.title}</h1><p>{policy.intro}</p><small>Effective {currentPolicies().effective} · {currentPolicies().status}</small></header>{policy.sections.map((section) => <section key={section.title}><h2>{section.title}</h2>{section.body.split('\n\n').map((paragraph) => <p key={paragraph.slice(0, 40)}>{paragraph}</p>)}{section.points && <ul>{section.points.map((point) => <li key={point}>{point}</li>)}</ul>}{kind === 'returns' && section.title === 'Read the complete policy' && <Link className={styles.inlineLink} href="/policies/refunds">Open the Refund and Cancellation Policy →</Link>}</section>)}<aside>Need help with a specific order? <Link href="/support">Contact Fendora support</Link>.</aside></main></div>;
 }
