@@ -51,7 +51,13 @@ const pad = (n: number) => String(n + 1).padStart(2, '0');
 
 export function HeroShowcase({ products = [] }: { products?: HeroProduct[] }) {
   const [active, setActive] = useState(0);
-  const [paused, setPaused] = useState(false);
+  // Slides keep changing on phones, laptops and desktops (Joshua, 2026-12-14). They pause only
+  // while the keyboard is inside the hero or the tab is hidden. Mouse hover and touch taps no
+  // longer pause them: a resting cursor or a tap (phones fire mouseenter/focus with no matching
+  // leave) used to stop the slides until the visitor clicked elsewhere.
+  const [keyboardFocus, setKeyboardFocus] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const paused = keyboardFocus || hidden;
   const [reducedMotion, setReducedMotion] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<number | null>(null);
@@ -68,7 +74,7 @@ export function HeroShowcase({ products = [] }: { products?: HeroProduct[] }) {
     const update = () => setReducedMotion(query.matches);
     update();
     query.addEventListener('change', update);
-    const visibility = () => setPaused(document.hidden);
+    const visibility = () => setHidden(document.hidden);
     document.addEventListener('visibilitychange', visibility);
     return () => { query.removeEventListener('change', update); document.removeEventListener('visibilitychange', visibility); };
   }, []);
@@ -104,24 +110,29 @@ export function HeroShowcase({ products = [] }: { products?: HeroProduct[] }) {
   }
 
   const slide = slides[active];
-  const autoplay = !reducedMotion;
+  // Slides always change by themselves. With reduced motion there is no progress animation to
+  // end, so a plain timer moves them on, without the moving effects.
+  useEffect(() => {
+    if (!reducedMotion || paused) return;
+    const timer = window.setTimeout(next, DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [reducedMotion, paused, active, next]);
   const theme = { '--accent': slide.accent, '--glow': slide.glow, '--duration': `${DURATION_MS}ms` } as CSSProperties;
 
   return <section
-    className={`${styles.showcase} ${paused || !autoplay ? styles.isPaused : ''}`}
+    className={`${styles.showcase} ${paused ? styles.isPaused : ''}`}
     style={theme}
     aria-roledescription="carousel"
     aria-label="Fendora highlights"
-    onMouseEnter={() => setPaused(true)}
-    onMouseLeave={() => { setPaused(false); resetTilt(); }}
-    onFocus={() => setPaused(true)}
-    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setPaused(false); }}
+    onPointerLeave={resetTilt}
+    onFocus={(event) => { if (event.target.matches(':focus-visible')) setKeyboardFocus(true); }}
+    onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setKeyboardFocus(false); }}
     onKeyDown={onKeyDown}
   >
     <div className={styles.aurora} aria-hidden="true"><span /><span /><span /></div>
     <div className={styles.grain} aria-hidden="true" />
 
-    <div className={styles.copy} aria-live={autoplay && !paused ? 'off' : 'polite'}>
+    <div className={styles.copy} aria-live={paused ? 'polite' : 'off'}>
       <p className={styles.eyebrow} key={`e${active}`}><span className={styles.pulse} />{slide.eyebrow}</p>
       <h1 key={`t${active}`} className={styles.title} aria-label={slide.title}>
         {slide.title.split(' ').map((word, index) => <span key={index} className={styles.word} style={{ '--i': index } as CSSProperties} aria-hidden="true">{word}&nbsp;</span>)}
