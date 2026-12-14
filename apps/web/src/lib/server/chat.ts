@@ -5,6 +5,7 @@ import { actor, uuid, publicGate } from './catalogue.ts';
 import { audit } from './operations-common.ts';
 import { notify, notifyAdmins } from './notifications.ts';
 import { storeSlug, storeSlugPrefix } from '../store-slug.ts';
+import { vendorMessageProblem } from '../chat-rules.ts';
 
 // Buyer and vendor chat (founder request 2026-12-02).
 // - Customers start a conversation from a store or product page; vendors can only reply.
@@ -12,6 +13,8 @@ import { storeSlug, storeSlugPrefix } from '../store-slug.ts';
 //   buyers see the store's business name.
 // - Phone numbers, emails, links and social handles are masked before a message is stored, so ordering
 //   and payment stay inside Fendora.
+// - Vendors write letters only (founder request 2026-12-14): any digit, Roman numeral character or long run of
+//   spelled-out numbers is refused, so a store cannot pass on a phone number. Customers can still type freely.
 // - Fendora operators can open a conversation only once a member has reported it; each read is audited.
 
 export type ChatRole = 'customer' | 'vendor';
@@ -159,6 +162,8 @@ export function chat(db: Database, key: string, origin: string) {
     },
     async send(secret: string | undefined, role: ChatRole, id: string, input: Record<string, unknown>) {
       const requestId = uuid(input.requestId), content = message(input.message);
+      const problem = role === 'vendor' ? vendorMessageProblem(String(input.message)) : null;
+      if (problem) fail(400, 'NUMBERS_NOT_ALLOWED', problem);
       return db.transaction(async tx => {
         const by = await actor(tx, secret, role);
         const row = await load(tx, id, by, role, true);

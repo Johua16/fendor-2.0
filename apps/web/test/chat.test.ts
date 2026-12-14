@@ -9,6 +9,7 @@ import { chat, chatAdmin, maskContacts } from '../src/lib/server/chat.ts';
 import { handleIdentity } from '../src/lib/server/http-identity.ts';
 import { digest, token } from '../src/lib/server/security.ts';
 import { storeSlug } from '../src/lib/store-slug.ts';
+import { CUSTOMER_QUICK_REPLIES, VENDOR_QUICK_REPLIES, vendorMessageProblem } from '../src/lib/chat-rules.ts';
 import type { Database } from '../src/lib/server/database.ts';
 
 const KEY = 'ab'.repeat(32), ORIGIN = 'http://localhost';
@@ -36,6 +37,17 @@ test('contact details are masked before a message is stored', () => {
   ];
   for (const [input, expected] of cases) assert.deepEqual(maskContacts(input), { body: expected, masked: true }, input);
   for (const keep of ['Can you deliver on 2026-12-24?', 'Is ₦25,000 the final price?', 'I need 2 cakes by 5pm', 'Order 3 of the 12 roses']) assert.deepEqual(maskContacts(keep), { body: keep, masked: false }, keep);
+});
+
+test('vendor messages are letters only; quick replies pass the rule', () => {
+  const blocked = ['Call 08031234567', 'It costs 25k', 'Price is ₦5,000', 'Only 2 left', 'Call me ０８０３', 'Box Ⅷ', 'I have ① left', 'Number ²',
+    'zero eight zero three one two', 'ZERO-EIGHT-ZERO-THREE', 'oh eight oh three', 'O VIII O III', 'double zero eight three', 'one two three four'];
+  for (const message of blocked) assert.ok(vendorMessageProblem(message), message);
+  const allowed = ['Yes, we have it in red and blue.', 'I can deliver it tomorrow morning.', 'One or two of these would look lovely.', 'I DID MIX the colours for you',
+    'Sizes S, M and L are available.', 'Thank you so much! See you soon.', 'Oh yes, I love that one too.'];
+  for (const message of allowed) assert.equal(vendorMessageProblem(message), null, message);
+  for (const reply of VENDOR_QUICK_REPLIES) assert.equal(vendorMessageProblem(reply), null, reply);
+  assert.ok(CUSTOMER_QUICK_REPLIES.length >= 4 && VENDOR_QUICK_REPLIES.length >= 4);
 });
 
 test('buyers and vendors chat privately; operators see only reported conversations', async () => {
@@ -71,6 +83,11 @@ test('buyers and vendors chat privately; operators see only reported conversatio
     assert.equal(vendorView.messages[0].masked, true);
     assert.equal((await service.list(vendor.secret, 'vendor')).conversations[0].unread, false, 'opening marks it read');
 
+    // Vendors cannot send numbers, even spelled out; customers still can (and phone numbers are masked).
+    const before = (await service.read(vendor.secret, 'vendor', started.id)).messages.length;
+    await assert.rejects(service.send(vendor.secret, 'vendor', started.id, { message: 'Call me on 0803 123 4567', requestId: randomUUID() }), { code: 'NUMBERS_NOT_ALLOWED' });
+    await assert.rejects(service.send(vendor.secret, 'vendor', started.id, { message: 'call zero eight zero three one two', requestId: randomUUID() }), { code: 'NUMBERS_NOT_ALLOWED' });
+    assert.equal((await service.read(vendor.secret, 'vendor', started.id)).messages.length, before, 'refused vendor messages are not stored');
     await service.send(vendor.secret, 'vendor', started.id, { message: 'Yes it is! Reach me at funke@shop.ng or instagram.com/mamas', requestId: randomUUID() });
     const buyerView = await service.read(buyer.secret, 'customer', started.id);
     assert.equal(buyerView.store.name, 'Mama’s Cakes & Gifts');
@@ -121,6 +138,7 @@ test('buyers and vendors chat privately; operators see only reported conversatio
     const post = (path: string, payload: unknown, secret: string) => handleIdentity(new Request(`${ORIGIN}/api/${path}`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json', cookie: `fendor_session=${secret}` }, body: JSON.stringify(payload) }), path.split('/'), { db, settings });
     const get = (path: string, secret: string) => handleIdentity(new Request(`${ORIGIN}/api/${path}`, { headers: { cookie: `fendor_session=${secret}` } }), path.split('/'), { db, settings });
     assert.equal((await post(`vendor/chat/${started.id}/messages`, { message: 'Thanks!', requestId: randomUUID() }, vendor.secret)).status, 201);
+    assert.equal((await post(`vendor/chat/${started.id}/messages`, { message: 'Only 3 left', requestId: randomUUID() }, vendor.secret)).status, 400);
     assert.equal((await post(`vendor/chat/${started.id}/messages`, { message: 'x', requestId: randomUUID(), customerId: buyer.id }, vendor.secret)).status, 400);
     assert.equal((await post('chat', { storeSlug: storeSlug('Other Shop', other.id), message: 'Hi there', requestId: randomUUID() }, buyer.secret)).status, 201);
     const list = await get('chat', buyer.secret);
