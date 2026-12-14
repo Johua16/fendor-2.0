@@ -5,7 +5,7 @@ import { actor, uuid, publicGate } from './catalogue.ts';
 import { audit } from './operations-common.ts';
 import { notify, notifyAdmins } from './notifications.ts';
 import { storeSlug, storeSlugPrefix } from '../store-slug.ts';
-import { vendorMessageProblem } from '../chat-rules.ts';
+import { chatMessageProblem, looksLikePhoneNumber } from '../chat-rules.ts';
 
 // Buyer and vendor chat (founder request 2026-12-02).
 // - Customers start a conversation from a store or product page; vendors can only reply.
@@ -13,8 +13,10 @@ import { vendorMessageProblem } from '../chat-rules.ts';
 //   buyers see the store's business name.
 // - Phone numbers, emails, links and social handles are masked before a message is stored, so ordering
 //   and payment stay inside Fendora.
-// - Vendors write letters only (founder request 2026-12-14): any digit, Roman numeral character or long run of
-//   spelled-out numbers is refused, so a store cannot pass on a phone number. Customers can still type freely.
+// - No phone numbers in any form, from either side (founder requests 2026-12-14): digits, words, a mix, spaced
+//   letters, Roman numerals or Nigerian-language number words are refused and never stored. Vendors write
+//   letters only. Each attempt is recorded in the operations audit (without the text); on the third attempt in
+//   a day Fendora admins are alerted and the conversation is flagged for review.
 // - Fendora operators can open a conversation only once a member has reported it; each read is audited.
 
 export type ChatRole = 'customer' | 'vendor';
@@ -43,6 +45,8 @@ function message(value: unknown) {
   if (!raw.trim()) fail(400, 'INVALID_INPUT', 'Check message.');
   return maskContacts(raw);
 }
+const AUTO_FLAG = 'Fendora auto-flag:';
+const FLAG_AFTER = 3;
 const firstName = (full: string) => full.trim().split(/\s+/)[0]?.slice(0, 40) || 'Customer';
 
 type Conversation = { id: string; customer_id: string; vendor_id: string; product_id: string | null; status: 'open' | 'closed'; closed_reason: string;
@@ -96,6 +100,28 @@ async function insertMessage(tx: Sql, row: Conversation, by: string, role: ChatR
 }
 
 export function chat(db: Database, key: string, origin: string) {
+  /** Refuses a message that breaks the chat rules; phone-number attempts are recorded and flagged first. */
+  async function guard(secret: string | undefined, role: ChatRole, conversationId: string | null, body: string) {
+    const problem = chatMessageProblem(role, body);
+    if (!problem) return;
+    if (looksLikePhoneNumber(body, role === 'customer')) {
+      await db.transaction(async tx => {
+        const by = await actor(tx, secret, role);
+        const row = conversationId ? await load(tx, conversationId, by, role) : null;
+        await audit(tx, by, row?.id ?? by, 'chat_contact_blocked', `${role === 'customer' ? 'Customer' : 'Store'} tried to send a phone number${row ? '' : ' while starting a chat'}`);
+        const attempts = (await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM operation_audit WHERE actor_id=$1 AND action='chat_contact_blocked' AND created_at>now()-interval '1 day'", [by])).rows[0].n;
+        if (attempts < FLAG_AFTER) return;
+        const day = new Date().toISOString().slice(0, 10);
+        if (row && !(await tx.query("SELECT 1 FROM chat_reports WHERE conversation_id=$1 AND reporter_id=$2 AND status='open'", [row.id, by])).rows.length) {
+          await tx.query('INSERT INTO chat_reports(id,conversation_id,reporter_id,reason) VALUES($1,$2,$3,$4)', [randomUUID(), row.id, by,
+            `${AUTO_FLAG} the ${role === 'customer' ? 'customer' : 'store'} tried to share a phone number ${attempts} times in a day.`]);
+        }
+        await notifyAdmins(tx, `chat-contact:${by}:${day}`, 'Phone number sharing blocked in chat',
+          `A ${role === 'customer' ? 'customer' : 'store'} tried to share a phone number in chat ${attempts} times today. Review it in Fendora admin.`, key, origin, '/admin/messages');
+      });
+    }
+    fail(400, problem.code, problem.message);
+  }
   return {
     async list(secret: string | undefined, role: ChatRole) {
       return db.transaction(async tx => {
@@ -125,7 +151,7 @@ export function chat(db: Database, key: string, origin: string) {
         const label = await names(tx, row);
         const messages = (await tx.query<{ id: string; author_id: string; body: string; masked: boolean; created_at: Date }>(`SELECT * FROM (SELECT id,author_id,body,masked,created_at
           FROM chat_messages WHERE conversation_id=$1 ORDER BY created_at DESC,id DESC LIMIT 200) m ORDER BY created_at,id`, [row.id])).rows;
-        const reported = (await tx.query("SELECT 1 FROM chat_reports WHERE conversation_id=$1 AND reporter_id=$2 AND status='open'", [row.id, by])).rows.length > 0;
+        const reported = (await tx.query("SELECT 1 FROM chat_reports WHERE conversation_id=$1 AND reporter_id=$2 AND status='open' AND reason NOT LIKE $3", [row.id, by, `${AUTO_FLAG}%`])).rows.length > 0;
         return {
           id: row.id, status: row.status, closedReason: row.closed_reason || null, store: label.store, customer: label.customer, product: label.product, reported,
           messages: messages.map(m => ({ id: m.id, mine: m.author_id === by, from: m.author_id === row.customer_id ? 'customer' : 'vendor', body: m.body, masked: m.masked, createdAt: new Date(m.created_at).toISOString() })),
@@ -134,6 +160,7 @@ export function chat(db: Database, key: string, origin: string) {
     },
     async start(secret: string | undefined, input: Record<string, unknown>) {
       const requestId = uuid(input.requestId), content = message(input.message);
+      await guard(secret, 'customer', null, String(input.message));
       const productId = input.productId === undefined || input.productId === null ? null : uuid(input.productId);
       const slug = input.storeSlug === undefined || input.storeSlug === null ? null : text(input.storeSlug, 'store', 3, 80);
       if (!productId && !slug) fail(400, 'INVALID_INPUT', 'Choose a store or product to message.');
@@ -162,8 +189,7 @@ export function chat(db: Database, key: string, origin: string) {
     },
     async send(secret: string | undefined, role: ChatRole, id: string, input: Record<string, unknown>) {
       const requestId = uuid(input.requestId), content = message(input.message);
-      const problem = role === 'vendor' ? vendorMessageProblem(String(input.message)) : null;
-      if (problem) fail(400, 'NUMBERS_NOT_ALLOWED', problem);
+      await guard(secret, role, id, String(input.message));
       return db.transaction(async tx => {
         const by = await actor(tx, secret, role);
         const row = await load(tx, id, by, role, true);
@@ -201,7 +227,8 @@ export function chatAdmin(db: Database) {
         const reports = [];
         for (const r of rows) {
           const label = await names(tx, r);
-          reports.push({ id: r.id, conversationId: r.conversation_id, reportedBy: r.reporter_id === r.customer_id ? 'customer' : 'vendor', reason: r.reason, status: r.status,
+          const automatic = r.reason.startsWith(AUTO_FLAG);
+          reports.push({ id: r.id, conversationId: r.conversation_id, reportedBy: r.reporter_id === r.customer_id ? 'customer' : 'vendor', automatic, reason: automatic ? r.reason.slice(AUTO_FLAG.length).trim().replace(/^./, c => c.toUpperCase()) : r.reason, status: r.status,
             reviewNote: r.review_note || null, createdAt: new Date(r.created_at).toISOString(), reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
             conversationStatus: r.conversation_status, store: label.store, customer: label.customer, product: label.product });
         }
