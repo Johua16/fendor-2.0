@@ -94,11 +94,18 @@ test('buyers and vendors chat privately; operators see only reported conversatio
     assert.equal(inbox.conversations.length, 1);
     assert.equal(inbox.conversations[0].customer, 'Adaeze');
     assert.equal(inbox.conversations[0].unread, true);
+    assert.equal(inbox.conversations[0].awaitingReply, true);
+    // The menu badge count matches the inbox: one conversation waiting; the buyer's own message isn't unread for them.
+    assert.equal((await service.unread(vendor.secret, 'vendor')).unread, 1);
+    assert.equal((await service.unread(buyer.secret, 'customer')).unread, 0);
+    assert.equal((await service.unread(other.secret, 'vendor')).unread, 0, 'other stores see nothing');
     assert.deepEqual(inbox.conversations[0].product, { id: listing.id, title: 'Celebration hamper' });
     const vendorView = await service.read(vendor.secret, 'vendor', started.id);
     assert.equal(vendorView.messages[0].body, 'Hello! Is the hamper available for 24 Dec? Email me on [email hidden]');
     assert.equal(vendorView.messages[0].masked, true);
     assert.equal((await service.list(vendor.secret, 'vendor')).conversations[0].unread, false, 'opening marks it read');
+    assert.equal((await service.unread(vendor.secret, 'vendor')).unread, 0, 'opening clears the badge');
+    assert.equal((await service.list(vendor.secret, 'vendor')).conversations[0].awaitingReply, true, 'read but not yet answered');
 
     // Vendors cannot send numbers at all, nor phone numbers spelled out.
     const before = (await service.read(vendor.secret, 'vendor', started.id)).messages.length;
@@ -106,6 +113,8 @@ test('buyers and vendors chat privately; operators see only reported conversatio
     await assert.rejects(service.send(vendor.secret, 'vendor', started.id, { message: 'call zero eight zero three one two', requestId: randomUUID() }), { code: 'CONTACT_NOT_ALLOWED' });
     assert.equal((await service.read(vendor.secret, 'vendor', started.id)).messages.length, before, 'refused vendor messages are not stored');
     await service.send(vendor.secret, 'vendor', started.id, { message: 'Yes it is! Reach me at funke@shop.ng or instagram.com/mamas', requestId: randomUUID() });
+    assert.equal((await service.unread(buyer.secret, 'customer')).unread, 1, 'the store\'s reply is unread for the buyer');
+    assert.equal((await service.list(vendor.secret, 'vendor')).conversations[0].awaitingReply, false, 'answered');
     const buyerView = await service.read(buyer.secret, 'customer', started.id);
     assert.equal(buyerView.store.name, 'Mama’s Cakes & Gifts');
     assert.equal(buyerView.messages.at(-1)!.body, 'Yes it is! Reach me at [email hidden] or [link hidden]');
@@ -176,5 +185,10 @@ test('buyers and vendors chat privately; operators see only reported conversatio
     assert.equal((await list.json()).conversations.length, 2);
     assert.equal((await get('admin/chat/reports', admin.secret)).status, 200);
     assert.equal((await get('vendor/chat', buyer.secret)).status, 403);
+    const badge = await get('vendor/chat/unread', vendor.secret);
+    assert.equal(badge.status, 200);
+    assert.equal(typeof (await badge.json() as { unread: number }).unread, 'number');
+    assert.equal((await get('vendor/chat/unread', buyer.secret)).status, 403);
+    assert.equal((await get('chat/unread', '')).status, 401);
   } finally { await db.close(); }
 });

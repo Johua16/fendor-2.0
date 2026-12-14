@@ -4,8 +4,8 @@ import { fail } from './identity.ts';
 import { chat, chatAdmin } from './chat.ts';
 
 // Routes (all under /api):
-//   customer  GET chat · GET chat/:id · POST chat (start) · POST chat/:id/messages · POST chat/:id/report
-//   vendor    GET vendor/chat · GET vendor/chat/:id · POST vendor/chat/:id/messages · POST vendor/chat/:id/report
+//   customer  GET chat · GET chat/unread · GET chat/:id · POST chat (start) · POST chat/:id/messages · POST chat/:id/report
+//   vendor    GET vendor/chat · GET vendor/chat/unread · GET vendor/chat/:id · POST vendor/chat/:id/messages · POST vendor/chat/:id/report
 //   admin     GET admin/chat/reports · GET admin/chat/:id · POST admin/chat/reports/:id
 function only(input: Record<string, unknown>, allowed: string[]) {
   if (Object.keys(input).some(k => !allowed.includes(k))) fail(400, 'UNKNOWN_FIELD', 'Unexpected request fields.');
@@ -25,6 +25,7 @@ export async function chatResponse(req: Request, path: string[], db: Database, s
   const service = chat(db, settings.outboxKey, settings.origin), rest = path.slice(role === 'customer' ? 1 : 2);
   if (req.method === 'GET') {
     if (rest.length === 0) return json(await service.list(secret, role));
+    if (rest.length === 1 && rest[0] === 'unread') return json(await service.unread(secret, role));
     if (rest.length === 1) return json(await service.read(secret, role, rest[0]));
   } else if (req.method === 'POST') {
     if (role === 'customer' && rest.length === 0) return json(await service.start(secret, only(await body(req), ['storeSlug', 'productId', 'message', 'requestId'])), 201);

@@ -2,6 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fixture} from './order-fixture.ts';
 import {handleIdentity} from '../src/lib/server/http-identity.ts';
+import {randomUUID} from 'node:crypto';
+import {chat} from '../src/lib/server/chat.ts';
 const origin='http://localhost:3000',settings={origin,outboxKey:'ab'.repeat(32),secure:false};
 test('live version moves for vendor, customer and admin when an order changes, and not for outsiders',async()=>{
  const f=await fixture();try{
@@ -17,5 +19,13 @@ test('live version moves for vendor, customer and admin when an order changes, a
   await f.api.change(f.vendor.secret,request.id,{version:request.version},'reserve');
   assert.notEqual((await live(f.customer.secret)).version,customerBefore,'customer sees the vendor confirm stock');
   assert.notEqual((await live(f.vendor.secret)).version,vendorBefore);
+  // A new chat message moves the other side's version (so their unread badge updates) but not the sender's.
+  const service=chat(f.db,settings.outboxKey,origin),vendorChat=(await live(f.vendor.secret)).version,customerChat=(await live(f.customer.secret)).version;
+  const convo=await service.start(f.customer.secret,{productId:f.productId,message:'Hello, is this in stock?',requestId:randomUUID()});
+  assert.notEqual((await live(f.vendor.secret)).version,vendorChat,'vendor hears about the new message');
+  assert.equal((await live(f.customer.secret)).version,customerChat,'sending your own message does not count as news');
+  assert.equal((await live(f.outsider.secret)).version,before.outsider.version);
+  await service.send(f.vendor.secret,'vendor',convo.id,{message:'Yes it is',requestId:randomUUID()});
+  assert.notEqual((await live(f.customer.secret)).version,customerChat,'customer hears about the reply');
  }finally{await f.db.close();}
 });

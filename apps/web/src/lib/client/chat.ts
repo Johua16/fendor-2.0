@@ -1,7 +1,7 @@
 export type ChatRole = 'customer' | 'vendor';
 export type ChatStore = { name: string; slug: string };
 export type ChatProduct = { id: string; title: string } | null;
-export type ChatSummary = { id: string; status: 'open' | 'closed'; store: ChatStore; customer: string; product: ChatProduct; preview: string; lastMessageAt: string; unread: boolean };
+export type ChatSummary = { id: string; status: 'open' | 'closed'; store: ChatStore; customer: string; product: ChatProduct; preview: string; lastMessageAt: string; unread: boolean; awaitingReply?: boolean };
 export type ChatMessage = { id: string; mine?: boolean; from: 'customer' | 'vendor'; body: string; masked: boolean; createdAt: string };
 export type ChatThread = { id: string; status: 'open' | 'closed'; closedReason: string | null; store: ChatStore; customer: string; product: ChatProduct; reported?: boolean; messages: ChatMessage[] };
 export type ChatReport = { id: string; conversationId: string; reportedBy: ChatRole; automatic?: boolean; reason: string; status: 'open' | 'dismissed' | 'actioned'; reviewNote: string | null; createdAt: string; reviewedAt: string | null; conversationStatus: 'open' | 'closed'; store: ChatStore; customer: string; product: ChatProduct };
@@ -29,3 +29,4 @@ export const reportChat = (role: ChatRole, id: string, reason: string) => reques
 export const listChatReports = (signal?: AbortSignal) => request<{ reports: ChatReport[] }>('/api/admin/chat/reports', undefined, signal);
 export const getReportedChat = (id: string, signal?: AbortSignal) => request<ChatThread>(`/api/admin/chat/${encodeURIComponent(id)}`, undefined, signal);
 export const reviewChatReport = (id: string, decision: 'dismiss' | 'close' | 'reopen', note: string) => request<{ id: string; decision: string; conversationStatus: string }>(`/api/admin/chat/reports/${encodeURIComponent(id)}`, { decision, note });
+export const unreadChats = (role: ChatRole, signal?: AbortSignal) => request<{ unread: number; latestAt: string | null }>(`${base(role)}/unread`, undefined, signal);
