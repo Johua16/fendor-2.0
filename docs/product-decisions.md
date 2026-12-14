@@ -138,7 +138,7 @@ Updated: 11 October 2026
 
 ## Ask the vendor and quick replies — 14 December 2026
 
-- The founder found the product-page way to ask a question too hidden. Every product page now has an "Ask the vendor" button beside "Add to cart" that opens a new message to that store about that product (sign-in first if needed). A vendor still cannot message their own store.
+- The founder found the product-page way to ask a question too hidden. Every product page now has an "Ask the vendor" button (under the title on desktop; on phones only below "Request to order", after the gift details) that opens a new message to that store about that product (sign-in first if needed). A vendor still cannot message their own store.
 - Chats show ready-made quick replies (like ride-hailing apps) for customers and vendors. Customers can still type anything; their contact details are masked as before.
 - Vendors can also type, but letters only: any number (digits in any script, Roman numeral characters) or a run of four number words is refused, so phone numbers cannot be passed on. Prices, quantities and delivery fees are already shown on Fendora, so vendor quick replies point there.
 
