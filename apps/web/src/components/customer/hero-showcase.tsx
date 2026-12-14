@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { CSSProperties, KeyboardEvent, PointerEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from '../ui/icon';
 import styles from './hero-showcase.module.css';
+import { pickHeroProducts, type HeroProduct } from '../../lib/hero-products';
+
 
 type Slide = {
   label: string;
@@ -47,13 +49,15 @@ const slides: Slide[] = [
 const DURATION_MS = 7000;
 const pad = (n: number) => String(n + 1).padStart(2, '0');
 
-export function HeroShowcase() {
+export function HeroShowcase({ products = [] }: { products?: HeroProduct[] }) {
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<number | null>(null);
   const count = slides.length;
+  const featured = pickHeroProducts(products, count);
+  const [shown, setShown] = useState<Record<string, boolean>>({});
 
   const go = useCallback((index: number) => setActive(((index % count) + count) % count), [count]);
   const next = useCallback(() => setActive((current) => (current + 1) % count), [count]);
@@ -141,6 +145,7 @@ export function HeroShowcase() {
         {slides.map((item, index) => {
           const offset = (index - active + count) % count;
           const position = offset === 0 ? 'active' : offset === 1 ? 'next' : 'previous';
+          const product = featured[index];
           return <figure
             key={item.label}
             className={`${styles.card} ${styles[position]}`}
@@ -151,13 +156,26 @@ export function HeroShowcase() {
             onClick={() => offset !== 0 && go(index)}
           >
             <div className={styles.media}>
-              <Image src={item.image} fill sizes="(max-width: 720px) 90vw, 40vw" alt={offset === 0 ? item.alt : ''} priority={index === 0} style={{ objectPosition: item.position }} draggable={false} />
+              {/* The stock photo paints first; the product photo fades in over it once loaded. */}
+              <Image src={item.image} fill sizes="(max-width: 720px) 90vw, 40vw" alt={offset === 0 && !product ? item.alt : ''} priority={index === 0} style={{ objectPosition: item.position }} draggable={false} />
+              {product?.imagePath && <Image
+                src={product.imagePath}
+                fill
+                sizes="(max-width: 720px) 90vw, 40vw"
+                alt={offset === 0 ? `${product.name} from ${product.vendor}` : ''}
+                className={styles.productPhoto}
+                data-loaded={shown[product.imagePath] ? '' : undefined}
+                onLoad={() => setShown((current) => ({ ...current, [product.imagePath as string]: true }))}
+                draggable={false}
+              />}
             </div>
             <div className={styles.tint} />
             <div className={styles.glare} />
             {offset === 0 && <>
               <ul className={styles.chips}>{item.chips.map(([icon, text], chip) => <li key={text} style={{ '--i': chip } as CSSProperties}><span><Icon name={icon} size={15} /></span>{text}</li>)}</ul>
-              <figcaption className={styles.badge}><small>THIS WEEK’S EDIT</small><strong>{item.badge}</strong></figcaption>
+              {product?.id
+                ? <figcaption className={styles.badge}><Link href={`/product/${product.id}`} className={styles.badgeLink}><small>{product.vendor}</small><strong>{product.name}</strong><span>View gift <Icon name="arrow-right" size={14} /></span></Link></figcaption>
+                : <figcaption className={styles.badge}><small>THIS WEEK’S EDIT</small><strong>{item.badge}</strong></figcaption>}
             </>}
           </figure>;
         })}
