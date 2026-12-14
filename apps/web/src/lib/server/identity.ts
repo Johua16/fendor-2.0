@@ -193,6 +193,11 @@ export function identity(db: Database, config: Config) {
         const eventId = randomUUID();
         await tx.query('INSERT INTO vendor_review_events(id,application_id,actor_id,from_status,to_status,note) VALUES($1,$2,$3,$4,$5,$6)', [eventId, id, u.id, old.status, decision, note]);
         await notify(tx, old.user_id, `vendor-review:${eventId}`, 'Fendora vendor application update', `Your vendor application is ${decision.replaceAll('_', ' ')}. Open Vendor onboarding in Fendora for the decision and next steps.`, config.outboxKey, config.origin, true, '/vendor/onboarding');
+        if (decision === 'approved' && process.env.PAYOUT_LEDGER_ENABLED === 'true') {
+          // Reminder: a vendor who skipped the bank step while registering cannot be paid until they add one.
+          const hasBank = (await tx.query("SELECT 1 FROM vendor_payout_accounts WHERE vendor_id=$1 AND status IN ('pending_verification','verified')", [old.user_id])).rows.length;
+          if (!hasBank) await notify(tx, old.user_id, `payout-bank-reminder:${old.user_id}`, 'Add your bank account to get paid', 'Your store is approved. Add the bank account Fendora should pay you into in Settings → Getting paid. You are paid after each gift is delivered and the delivery is confirmed.', config.outboxKey, config.origin, true, '/vendor/settings#getting-paid');
+        }
         return { id, status: decision };
       });
     }

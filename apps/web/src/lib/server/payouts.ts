@@ -6,7 +6,8 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor, uuid } from './catalogue.ts';
 import { fail, text } from './identity.ts';
-import { seal, unseal } from './security.ts';
+import { seal, unseal, digest } from './security.ts';
+import { notify, notifyAdmins } from './notifications.ts';
 import { calculateCommission, type CommissionTier } from './commission.ts';
 import {
   eligibilityReasons, payableKobo, payoutFlags, postJournal, recordEarning, syncEarning,
@@ -86,8 +87,20 @@ function requireApprover(by: string) {
   return f;
 }
 
-export function payouts(db: Database, key: string) {
+export function payouts(db: Database, key: string, origin = '') {
   const tx = <T>(fn: (t: Sql) => Promise<T>) => db.transaction(fn);
+
+  /** An approved vendor, or someone whose vendor application is still being completed or reviewed,
+   * so a bank account can be added while registering. Rejected and suspended applicants cannot. */
+  async function vendorOrApplicant(t: Sql, secret: string | undefined) {
+    if (!secret || !/^[A-Za-z0-9_-]{43}$/.test(secret)) fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+    const row = (await t.query<{ id: string; verified: boolean; status: string | null }>(`SELECT u.id,u.email_verified_at IS NOT NULL AS verified,va.status
+      FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN vendor_applications va ON va.user_id=u.id WHERE s.token_hash=$1 AND s.expires_at>now()`, [digest(secret)])).rows[0];
+    if (!row) fail(401, 'UNAUTHENTICATED', 'Sign in to continue.');
+    if (!row.verified) fail(403, 'EMAIL_UNVERIFIED', 'Verify your email first.');
+    if (!row.status || !['draft', 'submitted', 'under_review', 'changes_requested', 'approved'].includes(row.status)) fail(403, 'VENDOR_NOT_APPROVED', 'Submit your vendor application first.');
+    return row.id;
+  }
 
   async function currentAgreement(t: Sql) {
     return (await t.query<{ id: string; version: number; title: string; body: string; body_sha256: string; commission_schedule_id: string; schedule_version: number; tiers: CommissionTier[]; published_at: Date; notice_days: number }>(
@@ -219,7 +232,7 @@ export function payouts(db: Database, key: string) {
     banks() { return BANKS; },
     async payoutAccount(secret: string | undefined) {
       return tx(async t => {
-        const by = await actor(t, secret, 'vendor');
+        const by = await vendorOrApplicant(t, secret);
         const a = (await t.query<Account>("SELECT * FROM vendor_payout_accounts WHERE vendor_id=$1 AND status IN ('pending_verification','verified') ORDER BY created_at DESC LIMIT 1", [by])).rows[0];
         const rejected = a ? null : (await t.query<{ review_note: string | null }>("SELECT review_note FROM vendor_payout_accounts WHERE vendor_id=$1 AND status='rejected' ORDER BY created_at DESC LIMIT 1", [by])).rows[0] ?? null;
         return { account: a ? { status: a.status, bankName: a.bank_name, last4: a.account_last4, accountName: a.resolved_account_name ?? a.account_name_given, version: a.version } : null, lastRejection: rejected?.review_note ?? null };
@@ -232,13 +245,13 @@ export function payouts(db: Database, key: string) {
       if (!bank) fail(400, 'INVALID_INPUT', 'Choose your bank from the list.');
       // Sign-in first, and at most 5 accounts a day: the bank name check must not become a name-lookup tool.
       await tx(async t => {
-        const by = await actor(t, secret, 'vendor');
+        const by = await vendorOrApplicant(t, secret);
         const recent = Number((await t.query<{ n: string }>("SELECT count(*)::text AS n FROM vendor_payout_accounts WHERE vendor_id=$1 AND created_at>now()-interval '1 day'", [by])).rows[0].n);
         if (recent >= 5) fail(429, 'TOO_MANY_ACCOUNTS', 'You have changed your bank account too many times today. Try again tomorrow or contact Fendora support.');
       });
       const resolved = await resolveAccount(bankCode, accountNumber);
       return tx(async t => {
-        const by = await actor(t, secret, 'vendor');
+        const by = await vendorOrApplicant(t, secret);
         const owner = (await t.query<{ full_name: string; business_name: string }>('SELECT u.full_name,va.business_name FROM users u JOIN vendor_applications va ON va.user_id=u.id WHERE u.id=$1', [by])).rows[0];
         const print = fingerprint(key, bankCode, accountNumber);
         const current = (await t.query<Account>("SELECT * FROM vendor_payout_accounts WHERE vendor_id=$1 AND status IN ('pending_verification','verified') FOR UPDATE", [by])).rows[0];
@@ -249,6 +262,12 @@ export function payouts(db: Database, key: string) {
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [id, by, bankCode, bank.name, accountNumber.slice(-4), seal({ accountNumber }, key), print, accountName, resolved?.accountName ?? null, resolved ? new Date() : null, matches]);
         await t.query("INSERT INTO operation_audit(id,actor_id,subject_id,action,note) VALUES($1,$2,$3,'payout_account_submitted',$4)", [randomUUID(), by, id, `${bank.name} ••••${accountNumber.slice(-4)}${current ? ' (replaces previous account; payouts paused until verified)' : ''}`]);
+        // Tell every admin: nobody can be paid until someone verifies the account.
+        const who = owner?.business_name || owner?.full_name || 'A vendor';
+        const check = resolved ? (matches ? 'The bank’s account name matches the vendor.' : `The bank says the account belongs to ${resolved.accountName}, which does not match the vendor. Check carefully.`) : 'The bank name check was not available, so confirm the account holder by hand.';
+        await notifyAdmins(t, `payout-account:${id}`, current ? 'Vendor changed their payout bank account' : 'Vendor added a payout bank account',
+          `${who} ${current ? 'changed their payout account to' : 'added'} ${bank.name} ••••${accountNumber.slice(-4)} (${accountName}). ${check} Open Payouts → Bank accounts to verify or reject it.`,
+          key, origin, '/admin/payouts?tab=accounts');
         const earnings = (await t.query<{ id: string }>("SELECT id FROM vendor_earnings WHERE vendor_id=$1 AND state IN ('payout_eligible','payout_on_hold') ORDER BY id", [by])).rows;
         for (const e of earnings) await syncEarning(t, e.id, by, 'Payout bank account changed.');
         return { status: 'pending_verification', bankName: bank.name, last4: accountNumber.slice(-4), resolvedName: resolved?.accountName ?? null, nameMatches: matches };
@@ -511,6 +530,9 @@ export function payouts(db: Database, key: string) {
         }
         await t.query('UPDATE vendor_payout_accounts SET status=$2,ownership_check=$3,identity_checked=$4,reviewed_by=$5,reviewed_at=now(),review_note=$6,version=version+1 WHERE id=$1', [a.id, decision, ownership, decision === 'verified', by, note]);
         await t.query("INSERT INTO operation_audit(id,actor_id,subject_id,action,note) VALUES($1,$2,$3,$4,$5)", [randomUUID(), by, a.id, `payout_account_${decision}`, note]);
+        await notify(t, a.vendor_id, `payout-account-review:${a.id}`, decision === 'verified' ? 'Your bank account is verified' : 'Your bank account could not be verified',
+          decision === 'verified' ? `Fendora verified ${a.bank_name} ••••${a.account_last4} for your payouts.` : `Fendora could not verify ${a.bank_name} ••••${a.account_last4}: ${note} Please add another account in Settings → Getting paid.`,
+          key, origin, true, '/vendor/settings#getting-paid');
         const earnings = (await t.query<{ id: string }>("SELECT id FROM vendor_earnings WHERE vendor_id=$1 AND state IN ('payout_on_hold','payout_eligible') ORDER BY id", [a.vendor_id])).rows;
         for (const e of earnings) await syncEarning(t, e.id, by, `Payout account ${decision}.`);
         return { id: a.id, status: decision };

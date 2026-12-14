@@ -9,6 +9,7 @@ import {
   resendVerification, submitVendorApplication, vendorApplication, VendorApplication,
 } from '../../lib/client/auth';
 import { DocumentUpload, uploadBusinessDocument } from '../../lib/client/onboarding';
+import { payoutBanks, savePayoutAccount } from '../../lib/client/payouts';
 import { Icon } from '../ui/icon';
 import styles from './vendor-onboarding.module.css';
 
@@ -53,6 +54,12 @@ export function VendorOnboarding() {
   const [documentName, setDocumentName] = useState('');
   const [verificationBusy, setVerificationBusy] = useState(false);
   const [verificationMessage, setVerificationMessage] = useState('');
+  // Optional payout bank account. Shown only when Fendora's earnings ledger is switched on.
+  const [banks, setBanks] = useState<{ code: string; name: string }[]>([]);
+  const [bankCode, setBankCode] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [bankNotice, setBankNotice] = useState('');
 
   useEffect(() => {
     Promise.all([currentUser(), vendorApplication()])
@@ -77,6 +84,7 @@ export function VendorOnboarding() {
         } else setError(caught instanceof Error ? caught.message : 'Could not load onboarding.');
       })
       .finally(() => setLoading(false));
+    payoutBanks().then((result) => setBanks(result.banks)).catch(() => setBanks([]));
   }, []);
 
   const cities = useMemo(() => places[state] ?? [], [state]);
@@ -141,6 +149,9 @@ export function VendorOnboarding() {
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const bankParts = [bankCode, accountNumber, accountName].filter(Boolean).length;
+    if (bankParts > 0 && bankParts < 3) { setError('Complete all three bank details, or leave them all empty and add them later.'); return; }
+    if (accountNumber && !/^\d{10}$/.test(accountNumber)) { setError('Enter your 10-digit account number.'); return; }
     setBusy(true);
     setError('');
     try {
@@ -149,6 +160,15 @@ export function VendorOnboarding() {
         businessLocation: [address, city, state].filter(Boolean).join(', '),
         country, registrationNumber: rc,
       });
+      if (bankParts === 3) {
+        // The application is already saved; a bank problem must not undo it.
+        try {
+          const saved = await savePayoutAccount({ bankCode, accountNumber, accountName });
+          setBankNotice(`Bank account ${saved.bankName} ••••${saved.last4} saved. Fendora will verify it before your first payout.`);
+        } catch (caught) {
+          setBankNotice(`Your application was submitted, but your bank account was not saved${caught instanceof Error ? `: ${caught.message}` : '.'} Add it later in Settings → Getting paid.`);
+        }
+      }
       const result = await vendorApplication();
       setApplication(result.application);
     } catch (caught) {
@@ -157,7 +177,7 @@ export function VendorOnboarding() {
   }
 
   if (loading) return <main className={styles.page}><div className={styles.loading} role="status"><i /><p>Preparing your Fendora application…</p></div></main>;
-  if (application && !['draft', 'changes_requested'].includes(application.status)) return <Status application={application} refresh={setApplication} />;
+  if (application && !['draft', 'changes_requested'].includes(application.status)) return <Status application={application} refresh={setApplication} bankNotice={bankNotice} />;
   const [title, intro] = headings[step - 1];
   return <main className={styles.page}>
     <Image className={styles.ribbonTop} src="/images/onboarding/74583795-5c3f-4f99-bd29-e22e03973ebe" width={720} height={965} alt="" />
@@ -207,6 +227,13 @@ export function VendorOnboarding() {
         <label>Business document image<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || !user?.verified} onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); }} /><small>JPEG, PNG or WebP, up to 5 MB. Fendora reviews uploaded documents separately. An upload does not mean approval.</small></label>
         {!user?.verified && <p className={styles.privacy}>Verify your email before uploading a business document. <Link href="/verify-email">Request a new link</Link></p>}
         {document && <div className={styles.note} role="status"><b>{documentName} uploaded</b><span>Document status: pending review. Reference {document.id}.</span></div>}
+        {banks.length > 0 && <fieldset className={styles.bank}>
+          <legend>Bank account for payouts <span>(optional)</span></legend>
+          <p className={styles.privacy}>Add the account Fendora should pay you into. You can skip this and add it later in Settings, but you cannot be paid until it is added and verified. It must be in your name or your business’s name. Fendora never asks for your PIN, password or OTP.</p>
+          <label>Bank<select value={bankCode} onChange={(event) => setBankCode(event.target.value)}><option value="">Choose your bank</option>{banks.map((bank) => <option key={bank.code} value={bank.code}>{bank.name}</option>)}</select></label>
+          <label>Account number<input inputMode="numeric" autoComplete="off" pattern="\d{10}" maxLength={10} placeholder="10 digits" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value.replace(/\D/g, ''))} /></label>
+          <label>Account name<input minLength={3} maxLength={120} placeholder="As shown by your bank" value={accountName} onChange={(event) => setAccountName(event.target.value)} /></label>
+        </fieldset>}
         <p className={styles.privacy}>Your application will be submitted for review. The document upload is a separate review item and is not automatically attached to your application.</p>
         <label className={styles.terms}><input required type="checkbox" checked={terms} onChange={(event) => setTerms(event.target.checked)} /><span>I agree to the <Link href="/policies/terms">vendor terms</Link> and understand that Fendora will review this application.</span></label>
         <Nav back={() => setStep(4)} busy={busy} final />
@@ -226,7 +253,7 @@ const statusContent: Record<string, { title: string; detail: string; action: str
   rejected: { title: 'Application rejected', detail: 'This application cannot be resubmitted through the current service. Review the reason below and contact Fendora support if you need help.', action: 'Contact Fendora support', href: '/support' },
   suspended: { title: 'Vendor access suspended', detail: 'Your vendor workspace is unavailable while this suspension is active. Review the reason below and contact Fendora support.', action: 'Contact Fendora support', href: '/support' },
 };
-function Status({ application, refresh }: { application: VendorApplication; refresh: (application: VendorApplication) => void }) {
+function Status({ application, refresh, bankNotice = '' }: { application: VendorApplication; refresh: (application: VendorApplication) => void; bankNotice?: string }) {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState('');
   async function checkStatus() {
@@ -243,6 +270,7 @@ function Status({ application, refresh }: { application: VendorApplication; refr
   return <main className={styles.page}><header><Link href="/"><Image src="/icons/home/logo.svg" width={39} height={39} alt="" /><b>Fendora</b></Link></header>
     <section className={`${styles.card} ${styles.status}`}><span aria-hidden="true"><Icon name={application.status === 'approved' ? 'check-circle' : application.status === 'rejected' || application.status === 'suspended' ? 'alert-triangle' : 'clock'} size={34}/></span>
       <p className={styles.kicker}>APPLICATION {application.status.replaceAll('_', ' ').toUpperCase()}</p><h1>{content.title}</h1><p>{content.detail}</p>
+      {bankNotice && <div className={styles.note} role="status"><b>Payout bank account</b><span>{bankNotice}</span></div>}
       {application.review_note && <div className={styles.note}><b>Fendora review note</b><span>{application.review_note}</span></div>}
       {application.status !== 'approved' && <p>Your account is a vendor application. Selling access begins after Fendora approves your business.</p>}
       {error && <div className={styles.error} role="alert">{error}</div>}

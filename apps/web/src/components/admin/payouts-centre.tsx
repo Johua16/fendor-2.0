@@ -22,6 +22,8 @@ export function PayoutsCentre() {
     catch (e) { setError(message(e, 'Could not load payouts.')); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // Notifications link straight to a tab, e.g. /admin/payouts?tab=accounts for a new bank account.
+  useEffect(() => { const wanted = new URLSearchParams(window.location.search).get('tab'); if (TABS.some(([t]) => t === wanted)) setTab(wanted as Tab); }, []);
   return <main className={styles.page}>
     <Link href="/admin" className={styles.back}><span aria-hidden="true">←</span> Back to admin dashboard</Link>
     <header className={styles.head}><div><small>FENDORA FINANCE</small><h1>Vendor payouts</h1><p>Vendors are paid only after delivery is verified. Every payout needs a second person to approve it, and nothing is sent while payouts are switched off.</p></div></header>

@@ -14,6 +14,7 @@ import { calculateCommission, validateTiers, FOUNDER_SCHEDULE_V1_TIERS, Commissi
 import { sandboxBank, parsePaystackPayoutEvent } from '../src/lib/server/payout-providers.ts';
 import { digest, token } from '../src/lib/server/security.ts';
 import { AGREEMENT_DRAFT_BODY } from '../src/lib/legal/vendor-agreement-draft.ts';
+import { identity } from '../src/lib/server/identity.ts';
 
 const KEY = 'ab'.repeat(32);
 const schedule = { tiers: FOUNDER_SCHEDULE_V1_TIERS };
@@ -426,4 +427,51 @@ test('bank account changes are limited to 5 a day, and an approved transfer that
     assert.equal((await v.earning(id)).state, 'payout_eligible');
     assert.equal((await reconciliationReport(v.db)).trialBalanceKobo, 0);
   } finally { restoreEnv(); await v.db.close(); }
+});
+
+test('a new or changed payout bank account alerts every admin, applicants can add one while registering, and the vendor hears the review result', async () => {
+  const w = await world();
+  try {
+    const svc = payouts(w.db, KEY, 'https://fendora.test');
+    const adminNotes = async () => (await w.db.query<{ title: string; message: string }>("SELECT n.title,n.message FROM notifications n JOIN user_roles r ON r.user_id=n.user_id AND r.role='admin' WHERE n.dedupe_key LIKE 'payout-account:%' ORDER BY n.created_at")).rows;
+    await svc.submitPayoutAccount(w.vendor.secret, { bankCode: '058', accountNumber: '0123456789', accountName: 'Ada Gifts' });
+    let notes = await adminNotes();
+    assert.equal(notes.length, 2, 'both admins are told'); // fixture admin + finance officer
+    assert.equal(notes[0].title, 'Vendor added a payout bank account');
+    assert.match(notes[0].message, /Ada Gifts added .*••••6789/);
+    assert.doesNotMatch(notes[0].message, /0123456789/, 'the full account number never goes into a notification');
+    const outbox = (await w.db.query<{ n: string }>("SELECT count(*)::text AS n FROM email_outbox")).rows[0].n;
+    assert.ok(Number(outbox) >= 2, 'admins are emailed too');
+    await svc.submitPayoutAccount(w.vendor.secret, { bankCode: '058', accountNumber: '0123456780', accountName: 'Ada Gifts' });
+    notes = await adminNotes();
+    assert.equal(notes.at(-1)!.title, 'Vendor changed their payout bank account');
+
+    const acct = (await svc.accounts(w.admin.secret)).accounts[0];
+    await svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'rejected', note: 'Name does not match the CAC document.' });
+    const vendorNote = (await w.db.query<{ title: string; message: string }>("SELECT title,message FROM notifications WHERE user_id=$1 AND dedupe_key LIKE 'payout-account-review:%'", [w.vendor.id])).rows[0];
+    assert.equal(vendorNote.title, 'Your bank account could not be verified');
+    assert.match(vendorNote.message, /Name does not match/);
+
+    // An applicant whose application is still under review can add an account; a rejected one cannot.
+    await w.db.query("UPDATE vendor_applications SET status='submitted' WHERE user_id=$1", [w.vendor.id]);
+    await w.db.query("DELETE FROM user_roles WHERE user_id=$1 AND role='vendor'", [w.vendor.id]);
+    const saved = await svc.submitPayoutAccount(w.vendor.secret, { bankCode: '058', accountNumber: '0123456781', accountName: 'Ada Gifts' });
+    assert.equal(saved.status, 'pending_verification');
+    assert.equal((await svc.payoutAccount(w.vendor.secret)).account?.last4, '6781');
+    await assert.rejects(svc.vendorSummary(w.vendor.secret), { status: 403 }, 'earnings stay approved-vendor only');
+    await w.db.query("UPDATE vendor_applications SET status='rejected' WHERE user_id=$1", [w.vendor.id]);
+    await assert.rejects(svc.submitPayoutAccount(w.vendor.secret, { bankCode: '058', accountNumber: '0123456782', accountName: 'Ada Gifts' }), { code: 'VENDOR_NOT_APPROVED' });
+    await assert.rejects(svc.submitPayoutAccount(w.customer.secret, { bankCode: '058', accountNumber: '0123456783', accountName: 'Ada Gifts' }), { code: 'VENDOR_NOT_APPROVED' });
+  } finally { restoreEnv(); await w.db.close(); }
+});
+
+test('approving a vendor with no bank account reminds them to add one', async () => {
+  const w = await world();
+  try {
+    const appId = (await w.db.query<{ id: string }>("UPDATE vendor_applications SET status='submitted' WHERE user_id=$1 RETURNING id", [w.vendor.id])).rows[0].id;
+    await identity(w.db, { origin: 'https://fendora.test', outboxKey: KEY } as Parameters<typeof identity>[1]).review(w.admin.secret, appId, { decision: 'approved', note: 'Documents checked.' });
+    const reminder = (await w.db.query<{ title: string }>("SELECT title FROM notifications WHERE user_id=$1 AND dedupe_key LIKE 'payout-bank-reminder:%'", [w.vendor.id])).rows;
+    assert.equal(reminder.length, 1);
+    assert.equal(reminder[0].title, 'Add your bank account to get paid');
+  } finally { restoreEnv(); await w.db.close(); }
 });
