@@ -8,6 +8,7 @@ import { actor, uuid } from './catalogue.ts';
 import { fail, text } from './identity.ts';
 import { seal, unseal, digest } from './security.ts';
 import { notify, notifyAdmins } from './notifications.ts';
+import { currentPolicies } from '../legal/policy-versions.ts';
 import { calculateCommission, type CommissionTier } from './commission.ts';
 import {
   eligibilityReasons, payableKobo, payoutFlags, postJournal, recordEarning, syncEarning,
@@ -17,7 +18,7 @@ import {
   availableBalanceKobo, createRecipient, initiateTransfer, payoutMethod, PayoutProviderError, resolveAccount, verifyTransfer,
   type PayoutMethod, type PayoutWebhook, type TransferOutcome,
 } from './payout-providers.ts';
-import { AGREEMENT_DRAFT_BODY, AGREEMENT_DRAFT_TITLE, AGREEMENT_DRAFT_VERSION } from '../legal/vendor-agreement-draft.ts';
+import { AGREEMENT_DRAFT_BODY, AGREEMENT_DRAFT_OPEN_DECISIONS, AGREEMENT_DRAFT_TITLE, AGREEMENT_DRAFT_VERSION, agreementAcceptanceText } from '../legal/vendor-agreement-draft.ts';
 
 /** Paystack bank codes for common Nigerian banks (fallback list; the live list comes from Paystack when configured). */
 export const BANKS: { code: string; name: string }[] = [
@@ -87,7 +88,8 @@ function requireApprover(by: string) {
   return f;
 }
 
-export function payouts(db: Database, key: string, origin = '') {
+export function payouts(db: Database, key: string, origin = '', options: { openDecisions?: string[] } = {}) {
+  const openDecisions = options.openDecisions ?? AGREEMENT_DRAFT_OPEN_DECISIONS;
   const tx = <T>(fn: (t: Sql) => Promise<T>) => db.transaction(fn);
 
   /** An approved vendor, or someone whose vendor application is still being completed or reviewed,
@@ -221,12 +223,39 @@ export function payouts(db: Database, key: string, origin = '') {
         const a = await currentAgreement(t);
         if (!a || a.id !== agreementId || a.body_sha256 !== hash) fail(409, 'AGREEMENT_CHANGED', 'The agreement was updated. Read the current version and accept again.');
         const who = (await t.query<{ full_name: string; business_name: string }>('SELECT u.full_name,va.business_name FROM users u JOIN vendor_applications va ON va.user_id=u.id WHERE u.id=$1', [by])).rows[0];
-        await t.query(`INSERT INTO vendor_agreement_acceptances(id,vendor_id,agreement_id,agreement_version,body_sha256,commission_schedule_version,accepted_name,business_name,ip_address,user_agent)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(vendor_id,agreement_id) DO NOTHING`,
-        [randomUUID(), by, a.id, a.version, a.body_sha256, a.schedule_version, who?.full_name ?? '', who?.business_name ?? '', meta.ip?.slice(0, 64) ?? null, meta.userAgent?.slice(0, 300) ?? null]);
+        const previous = (await t.query<{ id: string }>('SELECT id FROM vendor_agreement_acceptances WHERE vendor_id=$1 AND agreement_id<>$2 ORDER BY accepted_at DESC LIMIT 1', [by, a.id])).rows[0] ?? null;
+        const values = [randomUUID(), by, a.id, a.version, a.body_sha256, a.schedule_version, who?.full_name ?? '', who?.business_name ?? '', meta.ip?.slice(0, 64) ?? null, meta.userAgent?.slice(0, 300) ?? null];
+        // Migration 028 adds the exact wording shown, the privacy version and the link to the acceptance this replaces.
+        await t.query('SAVEPOINT agreement_acceptance');
+        try {
+          await t.query(`INSERT INTO vendor_agreement_acceptances(id,vendor_id,agreement_id,agreement_version,body_sha256,commission_schedule_version,accepted_name,business_name,ip_address,user_agent,acceptance_text,privacy_notice_version,action_type,supersedes_acceptance_id)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(vendor_id,agreement_id) DO NOTHING`,
+          [...values, agreementAcceptanceText(a.version), currentPolicies().privacy, previous ? 'renewed_acceptance' : 'explicit_checkbox_submit', previous?.id ?? null]);
+          await t.query('RELEASE SAVEPOINT agreement_acceptance');
+        } catch (error) {
+          await t.query('ROLLBACK TO SAVEPOINT agreement_acceptance');
+          if ((error as { code?: string }).code !== '42703') throw error;
+          await t.query(`INSERT INTO vendor_agreement_acceptances(id,vendor_id,agreement_id,agreement_version,body_sha256,commission_schedule_version,accepted_name,business_name,ip_address,user_agent)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(vendor_id,agreement_id) DO NOTHING`, values);
+        }
         const earnings = (await t.query<{ id: string }>("SELECT id FROM vendor_earnings WHERE vendor_id=$1 AND state IN ('payout_on_hold','earnings_pending') ORDER BY id", [by])).rows;
         for (const e of earnings) await syncEarning(t, e.id, by, 'Vendor accepted the agreement.');
         return { accepted: true, version: a.version };
+      });
+    },
+    /** The vendor's own copy: the version they accepted (or the current one) with an acceptance receipt. */
+    async agreementCopy(secret: string | undefined) {
+      return tx(async t => {
+        const by = await actor(t, secret, 'vendor');
+        const row = (await t.query<{ version: number; title: string; body: string; body_sha256: string; accepted_at: Date | null; accepted_name: string | null; business_name: string | null }>(
+          `SELECT v.version,v.title,v.body,v.body_sha256,x.accepted_at,x.accepted_name,x.business_name FROM vendor_agreement_versions v
+           LEFT JOIN vendor_agreement_acceptances x ON x.agreement_id=v.id AND x.vendor_id=$1
+           WHERE v.status='published' OR x.id IS NOT NULL ORDER BY (x.id IS NOT NULL) DESC, v.version DESC LIMIT 1`, [by])).rows[0];
+        if (!row) fail(404, 'NOT_FOUND', 'No vendor agreement has been published yet.');
+        const receipt = row.accepted_at
+          ? `ACCEPTANCE RECEIPT\nYou accepted ${row.title} version ${row.version} on ${new Date(row.accepted_at).toISOString()} (UTC) as ${row.accepted_name} for ${row.business_name}.\nText fingerprint (SHA-256): ${row.body_sha256}`
+          : `NOT YET ACCEPTED\nThis is ${row.title} version ${row.version}. Text fingerprint (SHA-256): ${row.body_sha256}`;
+        return { version: row.version, text: `${receipt}\n\n${row.body}\n` };
       });
     },
     banks() { return BANKS; },
@@ -526,6 +555,7 @@ export function payouts(db: Database, key: string, origin = '') {
           const shared = (await t.query("SELECT 1 FROM vendor_payout_accounts WHERE account_fingerprint=$1 AND vendor_id<>$2 AND status IN ('pending_verification','verified')", [a.account_fingerprint, a.vendor_id])).rows.length;
           if (shared) fail(409, 'ACCOUNT_IN_USE', 'Another vendor uses this bank account. It cannot be verified.');
           if (!a.resolved_account_name) fail(409, 'NAME_NOT_RESOLVED', 'The bank has not confirmed the account holder’s name. Resolve it before verifying.');
+          if (!a.name_matches && input.documentedException === true && note.trim().length < 40) fail(400, 'EXCEPTION_EVIDENCE_REQUIRED', 'The bank name does not match the vendor. Describe the evidence that this account belongs to the vendor (at least 40 characters), for example the CAC document or bank letter you checked.');
           ownership = a.name_matches ? 'name_match' : input.documentedException === true ? 'documented_exception' : fail(409, 'NAME_MISMATCH', 'The bank name does not match the vendor. Reject it, or record a documented exception with evidence.');
         }
         await t.query('UPDATE vendor_payout_accounts SET status=$2,ownership_check=$3,identity_checked=$4,reviewed_by=$5,reviewed_at=now(),review_note=$6,version=version+1 WHERE id=$1', [a.id, decision, ownership, decision === 'verified', by, note]);
@@ -668,6 +698,7 @@ export function payouts(db: Database, key: string, origin = '') {
       const reference = text(input.legalReviewReference, 'legal review reference', 5, 300);
       if (input.confirm !== `PUBLISH VERSION ${AGREEMENT_DRAFT_VERSION}`) fail(400, 'CONFIRMATION_REQUIRED', `Type PUBLISH VERSION ${AGREEMENT_DRAFT_VERSION} to publish.`);
       const noticeDays = int(input.noticeDays ?? 0, 'notice days', 0, 90);
+      if (openDecisions.length) fail(409, 'AGREEMENT_DECISIONS_OPEN', `The agreement draft still has open decisions: ${openDecisions.join(' ')}`);
       return tx(async t => {
         const by = await actor(t, secret, 'admin');
         requireApprover(by);
@@ -686,7 +717,7 @@ export function payouts(db: Database, key: string, origin = '') {
     async draftAgreement(secret: string | undefined) {
       return tx(async t => {
         await actor(t, secret, 'admin');
-        return { version: AGREEMENT_DRAFT_VERSION, title: AGREEMENT_DRAFT_TITLE, body: AGREEMENT_DRAFT_BODY, bodySha256: createHash('sha256').update(AGREEMENT_DRAFT_BODY).digest('hex'), published: !!(await t.query('SELECT 1 FROM vendor_agreement_versions WHERE version=$1', [AGREEMENT_DRAFT_VERSION])).rows.length };
+        return { version: AGREEMENT_DRAFT_VERSION, title: AGREEMENT_DRAFT_TITLE, body: AGREEMENT_DRAFT_BODY, openDecisions, bodySha256: createHash('sha256').update(AGREEMENT_DRAFT_BODY).digest('hex'), published: !!(await t.query('SELECT 1 FROM vendor_agreement_versions WHERE version=$1', [AGREEMENT_DRAFT_VERSION])).rows.length };
       });
     },
 

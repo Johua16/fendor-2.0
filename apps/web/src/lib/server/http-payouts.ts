@@ -6,7 +6,7 @@ import { payoutFlags } from './payout-ledger.ts';
 // Vendor earnings and payout routes. Return null for paths they do not own.
 // Reads work once migration 027 is applied; every money step also needs PAYOUTS_ENABLED and
 // PAYOUT_PROVIDER_ARRANGEMENT_APPROVED (see docs/payouts/runbook.md). Bank numbers are never returned.
-//  Vendor GET  /api/vendor/payouts/summary | statement.csv | agreement | banks | account
+//  Vendor GET  /api/vendor/payouts/summary | statement.csv | agreement | agreement.txt | banks | account
 //         POST /api/vendor/payouts/agreement          {agreementId,bodySha256,accepted}
 //         POST /api/vendor/payouts/account            {bankCode,accountNumber,accountName}
 //  Admin  GET  /api/admin/payouts/overview | earnings?state=&vendorId= | earnings/:id | payouts?state= | accounts?status= | reconciliation | export.csv | agreement-draft
@@ -51,6 +51,7 @@ export async function payoutsResponse(req: Request, path: string[], db: Database
     if (req.method === 'GET' && p.length === 1) {
       if (p[0] === 'summary') return json(await service.vendorSummary(secret));
       if (p[0] === 'statement.csv') return csv(await service.vendorStatementCsv(secret), 'fendora-earnings-statement.csv');
+      if (p[0] === 'agreement.txt') { const copy = await service.agreementCopy(secret); return new Response(copy.text, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="fendora-vendor-agreement-v${copy.version}.txt"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } }); }
       if (p[0] === 'agreement') return json(await service.vendorAgreement(secret));
       if (p[0] === 'banks') return json({ banks: service.banks() });
       if (p[0] === 'account') return json(await service.payoutAccount(secret));

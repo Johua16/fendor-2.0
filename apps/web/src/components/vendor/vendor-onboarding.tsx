@@ -235,7 +235,7 @@ export function VendorOnboarding() {
           <label>Account name<input minLength={3} maxLength={120} placeholder="As shown by your bank" value={accountName} onChange={(event) => setAccountName(event.target.value)} /></label>
         </fieldset>}
         <p className={styles.privacy}>Your application will be submitted for review. The document upload is a separate review item and is not automatically attached to your application.</p>
-        <label className={styles.terms}><input required type="checkbox" checked={terms} onChange={(event) => setTerms(event.target.checked)} /><span>I agree to the <Link href="/policies/terms">vendor terms</Link> and understand that Fendora will review this application.</span></label>
+        <label className={styles.terms}><input required type="checkbox" checked={terms} onChange={(event) => setTerms(event.target.checked)} /><span>I confirm I am authorised to act for this business, I agree to Fendora’s <Link href="/policies/terms">Terms</Link> and <Link href="/policies/vendor-agreement">Vendor Agreement</Link>, and I understand that Fendora will review this application.</span></label>
         <Nav back={() => setStep(4)} busy={busy} final />
       </form>}
     </section>

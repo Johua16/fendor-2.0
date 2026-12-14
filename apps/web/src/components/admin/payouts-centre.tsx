@@ -190,7 +190,8 @@ function Accounts({ onChange }: { onChange: () => void }) {
         <dt>Identity document</dt><dd>{a.identityDocumentApproved ? 'Approved' : 'Not approved yet'}</dd>{a.sharedWithAnotherVendor && <><dt>Warning</dt><dd>Another vendor uses this bank account</dd></>}</dl>
       <form className={styles.action} style={{ padding: 14 }} onSubmit={ev => { ev.preventDefault(); const submitter = (ev.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null; void review(a, new FormData(ev.currentTarget), submitter?.value === 'rejected' ? 'rejected' : 'verified'); }}>
         <label className={styles.check}><input type="checkbox" name="identity" /> I checked the identity documents match the account holder</label>
-        {a.nameMatches === false && <label className={styles.check}><input type="checkbox" name="exception" /> Documented exception: evidence shows this account belongs to the vendor</label>}
+        {a.nameMatches === false && <div className={styles.error} role="alert"><b>The bank’s account name does not match this vendor.</b> The bank says “{a.resolvedName}”; the vendor is {a.vendor ?? a.owner}. Reject it unless you hold written evidence (CAC document, bank letter) that this account belongs to the vendor.</div>}
+        {a.nameMatches === false && <label className={styles.check}><input type="checkbox" name="exception" /> Documented exception: I hold evidence that this account belongs to the vendor, described in the note below</label>}
         <label>Review note<textarea name="note" required minLength={5} /></label>
         <div><button className={styles.primary} value="verified" disabled={busy}>Verify account</button><button className={styles.secondary} value="rejected" disabled={busy}>Reject</button></div>
       </form></section>) : <p className={styles.empty}>No bank accounts are waiting for review.</p>}
@@ -215,7 +216,7 @@ function ReconciliationView() {
 
 // ---------------- agreement ----------------
 function Agreement({ onChange }: { onChange: () => void }) {
-  const [draft, setDraft] = useState<{ version: number; title: string; body: string; bodySha256: string; published: boolean } | null>(null), [notice, setNotice] = useState('');
+  const [draft, setDraft] = useState<{ version: number; title: string; body: string; bodySha256: string; published: boolean; openDecisions?: string[] } | null>(null), [notice, setNotice] = useState('');
   const load = useCallback(async () => { try { setDraft(await adminPayouts('agreement-draft')); } catch (e) { setNotice(message(e, 'Could not load the draft.')); } }, []);
   useEffect(() => { void load(); }, [load]);
   if (!draft) return <p>{notice || 'Loading…'}</p>;
@@ -224,7 +225,8 @@ function Agreement({ onChange }: { onChange: () => void }) {
     {notice && <div className={styles.notice}>{notice}</div>}
     <details><summary>Read the full text</summary><pre style={{ whiteSpace: 'pre-wrap', font: 'inherit', fontSize: 13 }}>{draft.body}</pre></details>
     <p className={styles.hint}>Text fingerprint (SHA-256): {draft.bodySha256}</p>
-    {!draft.published && <form className={styles.inline} onSubmit={async ev => { ev.preventDefault(); const f = new FormData(ev.currentTarget); try { await adminPayouts('agreement/publish', { confirm: f.get('confirm'), legalReviewReference: f.get('ref'), noticeDays: Number(f.get('days') || 0) }); setNotice('Published. Vendors can now accept it.'); await load(); onChange(); } catch (e) { setNotice(message(e, 'Could not publish.')); } }}>
+    {!draft.published && !!draft.openDecisions?.length && <div className={styles.callout}><b>Not ready to publish: these decisions are still open</b><ol>{draft.openDecisions.map(d => <li key={d}>{d}</li>)}</ol></div>}
+    {!draft.published && !draft.openDecisions?.length && <form className={styles.inline} onSubmit={async ev => { ev.preventDefault(); const f = new FormData(ev.currentTarget); try { await adminPayouts('agreement/publish', { confirm: f.get('confirm'), legalReviewReference: f.get('ref'), noticeDays: Number(f.get('days') || 0) }); setNotice('Published. Vendors can now accept it.'); await load(); onChange(); } catch (e) { setNotice(message(e, 'Could not publish.')); } }}>
       <label>Legal review reference<input name="ref" required minLength={5} placeholder="Counsel sign-off reference" /></label>
       <label>Notice days<input name="days" type="number" min={0} max={90} defaultValue={0} /></label>
       <label>Type PUBLISH VERSION {draft.version}<input name="confirm" required /></label>

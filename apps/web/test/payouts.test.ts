@@ -148,7 +148,7 @@ async function world(opts: { priceKobo?: number; flags?: boolean } = {}) {
   }
   delete process.env.PAYOUT_FOUR_EYES; delete process.env.LOGISTICS_ENABLED;
   sandboxBank.reset();
-  const pay = checkout(f.db), ship = fulfilment(f.db, KEY), svc = payouts(f.db, KEY), refund = refunds(f.db), remedy = remedies(f.db);
+  const pay = checkout(f.db), ship = fulfilment(f.db, KEY), svc = payouts(f.db, KEY, '', { openDecisions: [] }), refund = refunds(f.db), remedy = remedies(f.db);
   const v = async (id: string) => (await f.db.query<{ version: number }>('SELECT version FROM order_requests WHERE id=$1', [id])).rows[0].version;
   async function paidOrder() {
     const order = await f.api.create(f.customer.secret, f.input()); const id = order.id; await f.seedDelivery(id);
@@ -432,7 +432,7 @@ test('bank account changes are limited to 5 a day, and an approved transfer that
 test('a new or changed payout bank account alerts every admin, applicants can add one while registering, and the vendor hears the review result', async () => {
   const w = await world();
   try {
-    const svc = payouts(w.db, KEY, 'https://fendora.test');
+    const svc = payouts(w.db, KEY, 'https://fendora.test', { openDecisions: [] });
     const adminNotes = async () => (await w.db.query<{ title: string; message: string }>("SELECT n.title,n.message FROM notifications n JOIN user_roles r ON r.user_id=n.user_id AND r.role='admin' WHERE n.dedupe_key LIKE 'payout-account:%' ORDER BY n.created_at")).rows;
     await svc.submitPayoutAccount(w.vendor.secret, { bankCode: '058', accountNumber: '0123456789', accountName: 'Ada Gifts' });
     let notes = await adminNotes();
@@ -473,5 +473,44 @@ test('approving a vendor with no bank account reminds them to add one', async ()
     const reminder = (await w.db.query<{ title: string }>("SELECT title FROM notifications WHERE user_id=$1 AND dedupe_key LIKE 'payout-bank-reminder:%'", [w.vendor.id])).rows;
     assert.equal(reminder.length, 1);
     assert.equal(reminder[0].title, 'Add your bank account to get paid');
+  } finally { restoreEnv(); await w.db.close(); }
+});
+
+test('a bank account whose name does not match can only be verified with written evidence in the note', async () => {
+  const w = await world();
+  try {
+    await w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '999992', accountNumber: '0123456789', accountName: 'Ada Gifts' });
+    await w.db.query("UPDATE vendor_payout_accounts SET resolved_account_name='JOHN DOE',resolved_at=now(),name_matches=false WHERE vendor_id=$1", [w.vendor.id]);
+    const acct = (await w.svc.accounts(w.admin.secret)).accounts[0];
+    await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Looks fine.', identityChecked: true }), { code: 'NAME_MISMATCH' });
+    await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Looks fine.', identityChecked: true, documentedException: true }), { code: 'EXCEPTION_EVIDENCE_REQUIRED' });
+    const ok = await w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'CAC certificate RC123 lists John Doe as sole proprietor of Ada Gifts; checked against bank letter.', identityChecked: true, documentedException: true });
+    assert.equal(ok.status, 'verified');
+  } finally { restoreEnv(); await w.db.close(); }
+});
+
+test('the agreement cannot be published while the review pack leaves decisions open', async () => {
+  const w = await world();
+  try {
+    const strict = payouts(w.db, KEY);
+    await assert.rejects(strict.publishAgreement(w.finance.secret, { confirm: 'PUBLISH VERSION 1', legalReviewReference: 'TEST counsel memo 1' }), { code: 'AGREEMENT_DECISIONS_OPEN' });
+    assert.equal((await w.db.query('SELECT 1 FROM vendor_agreement_versions')).rows.length, 0);
+    assert.ok((await strict.draftAgreement(w.admin.secret)).openDecisions.length > 0);
+  } finally { restoreEnv(); await w.db.close(); }
+});
+
+test('vendor agreement acceptance keeps the exact checkbox wording and gives the vendor a downloadable copy with a receipt', async () => {
+  const w = await world();
+  try {
+    await assert.rejects(w.svc.agreementCopy(w.vendor.secret), { status: 404 });
+    await w.readyVendor();
+    const row = (await w.db.query<{ acceptance_text: string; privacy_notice_version: string; action_type: string; body_sha256: string }>('SELECT acceptance_text,privacy_notice_version,action_type,body_sha256 FROM vendor_agreement_acceptances WHERE vendor_id=$1', [w.vendor.id])).rows[0];
+    assert.match(row.acceptance_text, /^I confirm I am authorised to act for this vendor .*\(version 1\)\. I understand the 10% \/ 3% commission rates on completed sales\.$/);
+    assert.equal(row.action_type, 'explicit_checkbox_submit');
+    assert.equal(row.privacy_notice_version, '2026-11-07');
+    const copy = await w.svc.agreementCopy(w.vendor.secret);
+    assert.match(copy.text, /^ACCEPTANCE RECEIPT\nYou accepted Vendor Marketplace Agreement and Commission Schedule version 1 on \d{4}-/);
+    assert.ok(copy.text.includes(row.body_sha256));
+    assert.ok(copy.text.includes(AGREEMENT_DRAFT_BODY));
   } finally { restoreEnv(); await w.db.close(); }
 });

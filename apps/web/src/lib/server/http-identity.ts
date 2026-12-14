@@ -7,6 +7,7 @@ import { wishlistResponse } from './http-wishlist.ts';
 import { reviewResponse } from './http-reviews.ts';
 import { logisticsResponse } from './http-logistics.ts';
 import { payoutsResponse } from './http-payouts.ts';
+import { requestMeta } from './policy-acceptance.ts';
 import { logisticsEnabled } from './logistics.ts';
 import { database, type Database } from './database.ts';
 import { config } from './config.ts';
@@ -58,11 +59,11 @@ export async function handleIdentity(req: Request, path: string[], dependencies?
     }
     const input = await body(req);
     const fields: Record<string, string[]> = {
-      'auth/signup': ['email', 'password', 'fullName','accountType'], 'auth/login': ['email', 'password'], 'auth/logout': [],
+      'auth/signup': ['email', 'password', 'fullName','accountType','acceptedTerms'], 'auth/login': ['email', 'password'], 'auth/logout': [],
       'auth/profile': ['dateOfBirth','phone'],
       'auth/resend-verification': ['email'], 'auth/forgot-password': ['email'],
       'auth/verify-email': ['token'], 'auth/reset-password': ['token', 'password'],
-      'vendor/application': ['businessName', 'businessLocation', 'country', 'registrationNumber','accountType']
+      'vendor/application': ['businessName', 'businessLocation', 'country', 'registrationNumber','accountType','acceptedTerms']
     };
     const reviewing = path.length === 4 && path[0] === 'admin' && path[1] === 'vendor-applications' && path[3] === 'review';
     const allowed = reviewing ? ['decision', 'note'] : fields[key];
@@ -70,7 +71,7 @@ export async function handleIdentity(req: Request, path: string[], dependencies?
     if (Object.keys(input).some(k => !allowed.includes(k))) fail(400, 'UNKNOWN_FIELD', 'Unexpected request fields.');
     let data: unknown, status = 200;
     switch (key) {
-      case 'auth/signup': data = await service.signup(input); status = 202; break;
+      case 'auth/signup': data = await service.signup(input, requestMeta(req)); status = 202; break;
       case 'auth/login': {
         const login = await service.login(input);
         if (secret) await service.logout(secret);
@@ -82,7 +83,7 @@ export async function handleIdentity(req: Request, path: string[], dependencies?
       case 'auth/forgot-password': data = await service.requestEmail(input, 'reset'); status = 202; break;
       case 'auth/verify-email': data = await service.consume(input, 'verify'); break;
       case 'auth/reset-password': data = await service.consume(input, 'reset'); headers.set('Set-Cookie', cookie('', settings.secure, true)); break;
-      case 'vendor/application': data = { application: await service.apply(secret, input) }; status = 201; break;
+      case 'vendor/application': data = { application: await service.apply(secret, input, requestMeta(req)) }; status = 201; break;
       default: data = { application: await service.review(secret, path[2], input) };
     }
     return Response.json(data, { status, headers });

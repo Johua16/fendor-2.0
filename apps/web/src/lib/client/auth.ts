@@ -8,11 +8,11 @@ async function request<T>(path: string, body?: Record<string, unknown>): Promise
   if (!response.ok) throw new AuthApiError(response.status, value.error?.code ?? 'REQUEST_FAILED', value.error?.message ?? 'Fendor could not complete this request.');
   return value;
 }
-export const signUp = (fullName: string, email: string, password: string, accountType:AccountType) => request<{ message: string; reviewMode?: boolean }>('/api/auth/signup', { fullName, email, password, accountType });
+export const signUp = (fullName: string, email: string, password: string, accountType:AccountType) => request<{ message: string; reviewMode?: boolean }>('/api/auth/signup', { fullName, email, password, accountType, acceptedTerms: true });
 export const saveOnboardingProfile=(dateOfBirth:string,phone:string)=>request<{user:CurrentUser}>('/api/auth/profile',{dateOfBirth,phone});
 export type VendorApplication={id:string;business_name:string;business_location:string;country:string;registration_number:string;account_type:'individual'|'company';status:string;review_note:string|null};
 export const vendorApplication=()=>request<{application:VendorApplication|null}>('/api/vendor/application');
-export const submitVendorApplication=(input:{businessName:string;businessLocation:string;country:string;registrationNumber:string;accountType:'individual'|'company'})=>request<{application:{id:string;status:string}}>('/api/vendor/application',input);
+export const submitVendorApplication=(input:{businessName:string;businessLocation:string;country:string;registrationNumber:string;accountType:'individual'|'company'})=>request<{application:{id:string;status:string}}>('/api/vendor/application',{...input,acceptedTerms:true});
 export const signIn = (email: string, password: string) => request<{ user: CurrentUser }>('/api/auth/login', { email, password });
 export const currentUser = () => request<{ user: CurrentUser }>('/api/auth/me');
 export const signOut = () => request<{ message: string }>('/api/auth/logout', {});

@@ -25,10 +25,10 @@ test('database-backed identity and vendor lifecycle', async () => {
   try {
     await migrate(db,resolve('../../server/db'));
     await migrate(db,resolve('../../server/db'));
-    await api.signup({email:'vendor@example.com',password:pass,fullName:'Vendor Test',accountType:'vendor'});
+    await api.signup({email:'vendor@example.com',password:pass,fullName:'Vendor Test',accountType:'vendor',acceptedTerms:true});
     const vendor=await api.login({email:'vendor@example.com',password:pass});
     assert.deepEqual(vendor.user.roles,['customer']);
-    const application={businessName:'Test Gifts',businessLocation:'Abuja, FCT, Nigeria',country:'NG',registrationNumber:'TEST-123',accountType:'company'};
+    const application={businessName:'Test Gifts',businessLocation:'Abuja, FCT, Nigeria',country:'NG',registrationNumber:'TEST-123',accountType:'company',acceptedTerms:true};
     await assert.rejects(api.apply(vendor.secret,application),{code:'EMAIL_UNVERIFIED'});
     const verify=await link('vendor@example.com','verify');
     await api.consume({token:verify},'verify');
@@ -36,10 +36,16 @@ test('database-backed identity and vendor lifecycle', async () => {
     const profile=await api.saveProfile(vendor.secret,{dateOfBirth:'1995-06-15',phone:'08012345678'});
     assert.equal(profile.onboardingIntent,'vendor');
     assert.equal(profile.phone,'+2348012345678');
+    await assert.rejects(api.apply(vendor.secret,{...application,acceptedTerms:undefined}),{code:'TERMS_REQUIRED'});
     const submitted=await api.apply(vendor.secret,application);
+    const accepted=(await db.query<{policy:string;version:string;source:string;acceptance_text:string}>("SELECT a.policy,a.version,a.source,a.acceptance_text FROM policy_acceptances a JOIN users u ON u.id=a.user_id WHERE u.email='vendor@example.com' ORDER BY a.source,a.policy")).rows;
+    assert.deepEqual(accepted.map(a=>`${a.source}:${a.policy}:${a.version}`),['signup:privacy:2026-11-07','signup:terms:2026-11-07','signup:vendor_terms:2026-11-07','vendor_application:terms:2026-11-07','vendor_application:vendor_terms:2026-11-07']);
+    assert.match(accepted[0].acceptance_text,/Vendor Agreement/);
+    await assert.rejects(db.query("UPDATE policy_acceptances SET version='x'"),/append-only/);
+    await assert.rejects(api.signup({email:'noterms@example.com',password:pass,fullName:'No Terms',accountType:'customer'}),{code:'TERMS_REQUIRED'});
     await assert.rejects(api.vendorAccess(vendor.secret),{code:'VENDOR_NOT_APPROVED'});
     await assert.rejects(api.review(vendor.secret,String(submitted.id),{decision:'approved',note:'Checked'}),{code:'FORBIDDEN'});
-    await api.signup({email:'admin@example.com',password:pass,fullName:'Admin Test',accountType:'customer'});
+    await api.signup({email:'admin@example.com',password:pass,fullName:'Admin Test',accountType:'customer',acceptedTerms:true});
     await api.consume({token:await link('admin@example.com','verify')},'verify');
     const admin=await api.login({email:'admin@example.com',password:pass});
     await db.query("INSERT INTO user_roles(user_id,role) VALUES($1,'admin')",[admin.user.id]);
@@ -85,7 +91,7 @@ test('private review signups are verified without queuing external email', async
   const api = identity(db, { origin: 'http://localhost:3000', outboxKey: key, reviewMode: true });
   try {
     await migrate(db, resolve('../../server/db'));
-    const result = await api.signup({ email: 'reviewer@example.com', password: 'A long secure passphrase!', fullName: 'Review Tester', accountType: 'customer' });
+    const result = await api.signup({ email: 'reviewer@example.com', password: 'A long secure passphrase!', fullName: 'Review Tester', accountType: 'customer',acceptedTerms:true });
     assert.equal('reviewMode' in result && result.reviewMode, true);
     const login = await api.login({ email: 'reviewer@example.com', password: 'A long secure passphrase!' });
     assert.equal(login.user.verified, true);
@@ -99,19 +105,19 @@ test('customer becoming a vendor retains application identity across sessions an
   const password = 'A long secure passphrase!';
   try {
     await migrate(db, resolve('../../server/db'));
-    await api.signup({ email: 'transition@example.com', password, fullName: 'Transition Tester', accountType: 'customer' });
+    await api.signup({ email: 'transition@example.com', password, fullName: 'Transition Tester', accountType: 'customer',acceptedTerms:true });
     const applicant = await api.login({ email: 'transition@example.com', password });
     assert.equal(applicant.user.onboardingIntent, 'customer');
     await api.saveProfile(applicant.secret, { dateOfBirth: '1995-06-15', phone: '08012345678' });
     assert.equal((await api.me(applicant.secret)).onboardingIntent, 'vendor');
     assert.deepEqual((await api.me(applicant.secret)).roles, ['customer']);
-    const application = await api.apply(applicant.secret, { businessName: 'Transition Gifts', businessLocation: 'Abuja, FCT, Nigeria', country: 'NG', registrationNumber: 'TEST-TRANSITION', accountType: 'company' });
+    const application = await api.apply(applicant.secret, { businessName: 'Transition Gifts', businessLocation: 'Abuja, FCT, Nigeria', country: 'NG', registrationNumber: 'TEST-TRANSITION', accountType: 'company', acceptedTerms: true });
     // Existing accounts created before this fix can have customer intent and a vendor application.
     await db.query("UPDATE users SET onboarding_intent='customer' WHERE id=$1", [applicant.user.id]);
     assert.equal((await api.login({ email: 'transition@example.com', password })).user.onboardingIntent, 'vendor');
     assert.equal((await api.application(applicant.secret))?.status, 'submitted');
     await assert.rejects(api.vendorAccess(applicant.secret), { code: 'VENDOR_NOT_APPROVED' });
-    await api.signup({ email: 'transition-admin@example.com', password, fullName: 'Transition Admin', accountType: 'customer' });
+    await api.signup({ email: 'transition-admin@example.com', password, fullName: 'Transition Admin', accountType: 'customer',acceptedTerms:true });
     const admin = await api.login({ email: 'transition-admin@example.com', password });
     await db.query("INSERT INTO user_roles(user_id,role) VALUES($1,'admin')", [admin.user.id]);
     await api.review(admin.secret, String(application.id), { decision: 'approved', note: 'Checked for lifecycle test' });
@@ -138,7 +144,7 @@ test('verification email requests enforce cooldown, hourly limits and keep only 
   const api=identity(db,{origin:'https://fendoraworld.com',outboxKey:key,now:()=>time});
   try {
     await migrate(db,resolve('../../server/db'));
-    await api.signup({email:address,password:'A long secure passphrase!',fullName:'Cooldown Tester',accountType:'vendor'});
+    await api.signup({email:address,password:'A long secure passphrase!',fullName:'Cooldown Tester',accountType:'vendor',acceptedTerms:true});
     await assert.rejects(api.requestEmail({email:address},'verify'),(error:unknown)=>error instanceof Error && 'retryAfter' in error && Number(error.retryAfter)===60);
     time+=60_000;
     await api.requestEmail({email:address},'verify');

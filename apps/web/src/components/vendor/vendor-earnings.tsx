@@ -8,6 +8,7 @@ import {
   acceptAgreement, payoutAccount, payoutBanks, savePayoutAccount, statementUrl, vendorAgreement, vendorPayoutSummary, VENDOR_STATE,
   type Agreement, type PayoutAccount, type VendorSummary,
 } from '../../lib/client/payouts';
+import { AGREEMENT_DRAFT_SUMMARY, agreementAcceptanceText } from '../../lib/legal/vendor-agreement-draft';
 
 const money = (kobo: number) => new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 2, minimumFractionDigits: 0 }).format(kobo / 100);
 const day = (value: string | null) => value ? new Date(value).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' }) : '';
@@ -78,7 +79,7 @@ export function GettingPaid() {
   async function accept() {
     if (!agreement?.agreement || !ticked) return;
     setBusy(true); setNotice('');
-    try { await acceptAgreement(agreement.agreement.id, agreement.agreement.bodySha256); setNotice('Thank you. The agreement is accepted.'); await load(); }
+    try { await acceptAgreement(agreement.agreement.id, agreement.agreement.bodySha256); setNotice(`You accepted Vendor Agreement version ${agreement.agreement.version} on ${new Date().toUTCString()}. You can download your copy below.`); await load(); }
     catch (e) { setNotice(e instanceof Error ? e.message : 'Could not accept the agreement.'); await load(); }
     finally { setBusy(false); }
   }
@@ -99,19 +100,15 @@ export function GettingPaid() {
     <div className={styles.block}>
       <h3>1. Vendor agreement</h3>
       {!a && <p className={styles.muted}>The vendor agreement and commission schedule will appear here for you to accept before your first payout.</p>}
-      {a && agreement?.accepted && <p className={styles.okLine}><Icon name="check-circle" size={16} /> Accepted version {a.version} on {new Date(agreement.accepted.accepted_at).toLocaleDateString('en-NG')}.</p>}
+      {a && agreement?.accepted && <p className={styles.okLine}><Icon name="check-circle" size={16} /> You accepted version {a.version} on {new Date(agreement.accepted.accepted_at).toUTCString()}. <a href="/api/vendor/payouts/agreement.txt" download>Download your copy</a></p>}
       {a && <>
-        <ul className={styles.summary}>
-          <li>Fendora keeps <b>10%</b> of each product price from ₦1,000 to ₦100,000, and <b>3%</b> above ₦100,000.</li>
-          <li>No fee on delivery or packaging.</li>
-          <li>You are paid after the gift is delivered and the delivery is confirmed.</li>
-          <li>Payouts can pause while a refund, dispute or check is open.</li>
-        </ul>
-        <details className={styles.full}><summary>Read the full agreement</summary><pre>{a.body}</pre></details>
+        <ul className={styles.summary}>{AGREEMENT_DRAFT_SUMMARY.map(line => <li key={line}>{line}</li>)}</ul>
+        <details className={styles.full}><summary>Read the full agreement and commission schedule</summary><pre>{a.body}</pre></details>
+        <p className={styles.muted}><a href="/api/vendor/payouts/agreement.txt" download>Download the agreement</a> · <Link href="/policies/privacy">Privacy notice</Link></p>
         {!agreement?.accepted && <>
           {agreement?.previous && <p className={styles.muted}>Fendora updated the agreement. Please read and accept version {a.version}.</p>}
-          <label className={styles.tick}><input type="checkbox" checked={ticked} onChange={e => setTicked(e.target.checked)} /> I have read and accept the Vendor Marketplace Agreement and Commission Schedule (version {a.version}).</label>
-          <button className={base.primary} disabled={!ticked || busy} onClick={accept}>{busy ? 'Saving…' : 'Accept agreement'}</button>
+          <label className={styles.tick}><input type="checkbox" checked={ticked} onChange={e => setTicked(e.target.checked)} /> {agreementAcceptanceText(a.version)}</label>
+          <button className={base.primary} disabled={!ticked || busy} onClick={accept}>{busy ? 'Saving…' : 'Accept vendor terms and continue'}</button>
         </>}
       </>}
     </div>
