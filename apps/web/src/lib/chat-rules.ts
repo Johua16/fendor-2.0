@@ -4,8 +4,11 @@
 //   zero…"), a mix ("zero 8 0 three…"), spaced letters ("z e r o"), Roman numerals ("O VIII O") or
 //   Nigerian-language number words. Such messages are refused, never stored, and repeat attempts are
 //   flagged to Fendora.
-// - Customers can otherwise type freely: quantities, prices (₦25,000), dates and times still work.
-// - Vendors type letters only: any number character at all is refused.
+// - Customers and vendors can otherwise type freely: prices (₦25,000, 3,000 naira), quantities (30 pieces,
+//   100 pcs, 2 left), dates and times still work. (Vendors were letters-only until the founder asked on
+//   2026-12-14 for vendors to send prices and quantities.)
+// - Any run of 10 or more digits (an 11-digit Nigerian number, or its 10 digits after +234) is always a phone
+//   number, even next to ₦ or "pieces", and is flagged to Fendora on the first attempt.
 
 export const CUSTOMER_QUICK_REPLIES = [
   'Is this available?',
@@ -34,11 +37,6 @@ export type ChatRuleCode = 'CONTACT_NOT_ALLOWED' | 'NUMBERS_NOT_ALLOWED';
 export type ChatRuleProblem = { code: ChatRuleCode; message: string };
 
 const PHONE_MESSAGE = 'Phone numbers can’t be shared in Fendora chat, in digits or in words. Keep the conversation and payment on Fendora so you stay protected.';
-const VENDOR_DIGITS_MESSAGE = 'Stores can’t send numbers in chat. Write in words, or pick a quick reply. Prices and delivery fees are shown on Fendora.';
-
-// Unicode "number" characters: 0-9 in every script, fullwidth and maths digits, superscripts, circled
-// numbers, fractions and Roman numeral characters such as Ⅷ.
-const NUMBER_CHARACTER = /\p{N}/u;
 
 // Words that stand for a single digit. English plus Yoruba, Hausa, Igbo and Pidgin spellings; accents are
 // stripped before matching. "o"/"oh" count as zero only next to other digits.
@@ -65,22 +63,41 @@ const FILLERS = new Set(['and', 'then', 'plus', 'dash', 'space', 'comma', 'dot',
 const WEAK = new Set(['o', 'oh', 'too', 'for', 'fo', 'won', 'ate', 'tree', 'kan', 'tara', 'ise', 'ano', 'otu', 'uku', 'odo', 'eta', 'erin', 'tu']);
 const ROMAN = /^M{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$/;
 
-/** Five or more digits in one run reads as (part of) a phone number (Nigerian numbers have 11). Vendors,
- *  who cannot type digits anyway, are held to four spelled-out digits. */
-const RUN_DIGITS = 5, VENDOR_RUN_DIGITS = 4;
+/** Five or more digits in one run reads as (part of) a phone number (Nigerian numbers have 11). */
+const RUN_DIGITS = 5, STRICT_RUN_DIGITS = 4;
+/** This many digits in a row, even split by spaces, dashes, dots or commas, is a whole phone number. No
+ *  gift costs ₦1,000,000,000 or more, so prices never get there. */
+const FULL_PHONE_DIGITS = 10;
 /** A run that starts with zero ("070", "zero seven zero", "+234") is a phone prefix from 3 digits. */
 const PREFIX_DIGITS = 3;
 
-// Customer text that is plainly not a phone number: money, dates and times.
-const ALLOWED_NUMBERS = [
+// Dates and times.
+const DATES_AND_TIMES = [
   /\b\d{4}-\d{2}-\d{2}\b/g,
   /\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/g,
   /\b\d{1,2}:\d{2}(?:\s?[ap]m)?\b/gi,
-  /(?:₦|\bngn|\bnaira|\bn)\s?\d[\d,.]*\s?(?:k|m)?\b/gi,
-  /\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b/g,
-  /\b\d[\d,.]*\s?(?:k|naira|kobo)\b/gi,
+];
+// Text that is plainly not a phone number: dates, times, money and quantities. Amounts and quantities never
+// start with 0, so "₦0803…" or "0803 pieces" are still read as phone digits.
+const ALLOWED_NUMBERS = [
+  ...DATES_AND_TIMES,
+  /(?:₦|\bngn|\bnaira|\bn)\s?[1-9][\d,.]*\s?(?:k|m)?\b/gi,
+  /\b[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?\b/g,
+  /\b[1-9][\d,.]*\s?(?:k|naira|kobo)\b/gi,
+  /\b[1-9]\d{0,3}\s?(?:pcs|pc|pieces?|units?|packs?|packets?|boxes|box|cartons?|crates?|dozens?|bottles?|items?|sets?|pairs?|left|in stock|available|kg|g|cm|inches|inch|ml|litres?|liters?|yards?|plates?|trays?|people|guests)\b/gi,
   /\b(?:19|20)\d{2}\b/g, // a year
 ];
+
+/** True when the text holds a whole phone number in digits: 10 or more digits in a row, even when split by
+ *  spaces, dashes, dots, commas or brackets, or written next to ₦ or "pieces". */
+export function hasFullPhoneNumber(input: string): boolean {
+  let text = input.normalize('NFKC');
+  for (const pattern of DATES_AND_TIMES) text = text.replace(pattern, ' # ');
+  for (const run of text.match(/\p{Nd}(?:[\s\-.,()+_]*\p{Nd})*/gu) ?? []) {
+    if ((run.match(/\p{Nd}/gu) ?? []).length >= FULL_PHONE_DIGITS) return true;
+  }
+  return false;
+}
 
 type Token = { kind: 'digits'; value: string; digits: number; zero: boolean; weak: boolean; numeric?: boolean; repeat?: boolean } | { kind: 'word' } | { kind: 'filler' } | { kind: 'plus' };
 
@@ -112,7 +129,8 @@ function tokens(input: string): Token[] {
 
 /** True when the text contains something that reads as a phone number, in any spelling. */
 export function looksLikePhoneNumber(input: string, allowEverydayNumbers = true): boolean {
-  const runDigits = allowEverydayNumbers ? RUN_DIGITS : VENDOR_RUN_DIGITS;
+  if (hasFullPhoneNumber(input)) return true;
+  const runDigits = allowEverydayNumbers ? RUN_DIGITS : STRICT_RUN_DIGITS;
   let text = input;
   if (allowEverydayNumbers) for (const pattern of ALLOWED_NUMBERS) text = text.replace(pattern, ' amount ');
   const list = tokens(text);
@@ -138,9 +156,9 @@ export function looksLikePhoneNumber(input: string, allowEverydayNumbers = true)
 }
 
 /** Why a message cannot be sent, or null when it is fine. */
-export function chatMessageProblem(role: 'customer' | 'vendor', message: string): ChatRuleProblem | null {
-  if (role === 'vendor' && NUMBER_CHARACTER.test(message)) return { code: 'NUMBERS_NOT_ALLOWED', message: VENDOR_DIGITS_MESSAGE };
-  if (looksLikePhoneNumber(message, role === 'customer')) return { code: 'CONTACT_NOT_ALLOWED', message: PHONE_MESSAGE };
+/** Customers and vendors share one rule (founder, 2026-12-14): prices and quantities yes, phone numbers no. */
+export function chatMessageProblem(_role: 'customer' | 'vendor', message: string): ChatRuleProblem | null {
+  if (looksLikePhoneNumber(message)) return { code: 'CONTACT_NOT_ALLOWED', message: PHONE_MESSAGE };
   return null;
 }
 
