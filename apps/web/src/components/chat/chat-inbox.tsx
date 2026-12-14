@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { ChatError, ChatRole, ChatSummary, ChatThread, getChat, listChats, reportChat, sendChat, startChat } from '../../lib/client/chat';
 import { storeHref } from '../../lib/store-slug';
+import { CUSTOMER_QUICK_REPLIES, VENDOR_QUICK_REPLIES, vendorMessageProblem } from '../../lib/chat-rules';
 import { Icon } from '../ui/icon';
 import styles from './chat.module.css';
 
@@ -50,7 +51,6 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
           const existing = conversations.find(c => c.store.slug === store.store.slug);
           setDraft({ storeSlug: store.store.slug, productId: product ? productId : undefined, storeName: store.store.name, productTitle: product?.product.title });
           if (existing) setSelected(existing.id);
-          if (product) setText(`Hi, I have a question about “${product.product.title}”. `);
         } else if (!initialId && conversations[0] && window.matchMedia('(min-width: 861px)').matches) setSelected(conversations[0].id);
       } catch (reason) { if (!cancelled) setError(reason instanceof Error ? reason : new Error('Fendora could not load your messages.')); }
     })();
@@ -77,15 +77,29 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (!text.trim()) return;
+    await deliver(text);
+  }
+
+  // Quick replies send straight away, like ride-hailing chats. Typed text stays in the box if one is used.
+  async function quickReply(reply: string) {
+    if (sending) return;
+    pendingKey.current = null;
+    await deliver(reply, true);
+  }
+
+  async function deliver(body: string, quick = false) {
+    if (!body.trim() || sending) return;
+    const problem = role === 'vendor' ? vendorMessageProblem(body) : null;
+    if (problem) { setNotice(problem); return; }
     setSending(true); setNotice('');
     pendingKey.current ??= requestKey();
     try {
       // From a store or product page the first message goes through "start", which attaches the product.
       const result = draft && (!selected || thread?.store.slug === draft.storeSlug)
-        ? await startChat({ storeSlug: draft.storeSlug, ...(draft.productId ? { productId: draft.productId } : {}), message: text, requestId: pendingKey.current })
-        : selected ? await sendChat(role, selected, text, pendingKey.current) : null;
-      pendingKey.current = null; setText('');
+        ? await startChat({ storeSlug: draft.storeSlug, ...(draft.productId ? { productId: draft.productId } : {}), message: body, requestId: pendingKey.current })
+        : selected ? await sendChat(role, selected, body, pendingKey.current) : null;
+      pendingKey.current = null;
+      if (!quick) setText('');
       if (draft) { setDraft(null); window.history.replaceState(null, '', role === 'customer' ? '/messages' : '/vendor/messages'); }
       if (result?.masked) setNotice('We hid contact details in your message. Keep ordering and payment on Fendora so you stay protected.');
       if (result && 'id' in result && draft && !selected) setSelected(result.id);
@@ -112,6 +126,8 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
   if (!list) return <section className={styles.state}><i /><h1>Loading messages</h1></section>;
 
   const composing = Boolean(draft && !selected);
+  const quickReplies = role === 'customer' ? CUSTOMER_QUICK_REPLIES : VENDOR_QUICK_REPLIES;
+  const numberProblem = role === 'vendor' ? vendorMessageProblem(text) : null;
   const other = (c: { store: { name: string }; customer: string }) => role === 'customer' ? c.store.name : c.customer;
   const showThread = Boolean(selected || composing);
   return <div className={styles.inbox} data-open={showThread ? '' : undefined}>
@@ -121,7 +137,7 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
         <span className={styles.avatar} aria-hidden="true">{other(c).charAt(0).toUpperCase()}</span>
         <span className={styles.summary}><b>{other(c)}{c.unread && <i aria-label="Unread" />}</b>{c.product && <small>{c.product.title}</small>}<em>{c.preview || 'No messages yet'}</em></span>
         <time>{when(c.lastMessageAt)}</time>
-      </button></li>)}</ul> : <p className={styles.empty}>{role === 'customer' ? <>No conversations yet. Use “Message store” on any store or product page to ask a question.</> : <>No customer messages yet. Customers can message your store from your store and product pages.</>}</p>}
+      </button></li>)}</ul> : <p className={styles.empty}>{role === 'customer' ? <>No conversations yet. Tap “Ask the vendor” on any product, or “Message store” on a store page, to ask a question.</> : <>No customer messages yet. Customers can message your store from your store and product pages.</>}</p>}
     </aside>
     <section className={styles.thread} aria-live="polite">
       {notice && <button type="button" className={styles.notice} onClick={() => setNotice('')}>{notice}<span aria-hidden="true">×</span></button>}
@@ -142,11 +158,15 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
         </div>
       </> : <div className={styles.placeholder}><Icon name="message-circle" size={30} /><p>Choose a conversation to read it.</p></div>}
       {(composing || thread) && (thread?.status === 'closed' && !composing ? <p className={styles.closed}>{thread.closedReason ?? 'This conversation is closed.'} Contact <Link href="/support">Fendora support</Link> if you need help.</p> :
+        <div className={styles.compose}>
+        <div className={styles.quickReplies} role="group" aria-label="Quick replies">{quickReplies.map(reply => <button type="button" key={reply} disabled={sending} onClick={() => void quickReply(reply)}>{reply}</button>)}</div>
+        {role === 'vendor' && <p className={numberProblem ? styles.ruleWarning : styles.rule} role={numberProblem ? 'alert' : undefined}><Icon name="shield-check" size={14} /> {numberProblem ?? 'Tap a quick reply, or type in letters only. Numbers can’t be sent, so phone numbers stay private.'}</p>}
         <form className={styles.composer} onSubmit={send}>
           <label className={styles.srOnly} htmlFor="chat-message">Message</label>
-          <textarea id="chat-message" required maxLength={2000} rows={2} value={text} onChange={e => { setText(e.target.value); pendingKey.current = null; }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} placeholder={role === 'customer' ? 'Ask about sizes, flavours, timing…' : 'Write a reply…'} />
-          <button disabled={sending || !text.trim()}>{sending ? 'Sending…' : 'Send'}</button>
-        </form>)}
+          <textarea id="chat-message" required maxLength={2000} rows={2} value={text} onChange={e => { setText(e.target.value); pendingKey.current = null; }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} placeholder={role === 'customer' ? 'Type your own message, or tap a quick reply' : 'Write a reply in words…'} />
+          <button disabled={sending || !text.trim() || Boolean(numberProblem)}>{sending ? 'Sending…' : 'Send'}</button>
+        </form>
+        </div>)}
     </section>
   </div>;
 }
