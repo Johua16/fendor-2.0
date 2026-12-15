@@ -26,7 +26,10 @@ async function check() {
   if (inFlight || stopped || !listeners.size) return;
   inFlight = true;
   try {
-    const response = await fetch('/api/live', { credentials: 'same-origin', cache: 'no-store' });
+    // Admins also shop and sell: outside /admin they only need their own orders/messages, not every
+    // change on the site (that made customer pages refresh constantly for the founder).
+    const scope = location.pathname.startsWith('/admin') ? '' : '?scope=self';
+    const response = await fetch(`/api/live${scope}`, { credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 401 || response.status === 403) { stopped = true; return; }
     if (!response.ok) return;
     const next = ((await response.json()) as { version?: string }).version ?? '';

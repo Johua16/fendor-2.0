@@ -29,3 +29,12 @@ test('live version moves for vendor, customer and admin when an order changes, a
   assert.notEqual((await live(f.customer.secret)).version,customerChat,'customer hears about the reply');
  }finally{await f.db.close();}
 });
+test('an admin browsing as a shopper (scope=self) is not refreshed by other people’s activity',async()=>{
+ const f=await fixture();try{
+  const live=async(secret:string,scope='')=>(await (await handleIdentity(new Request(`${origin}/api/live${scope}`,{headers:{cookie:`fendor_session=${secret}`}}),['live'],{db:f.db,settings})).json() as {version:string}).version;
+  const self=await live(f.admin.secret,'?scope=self'),all=await live(f.admin.secret);
+  await f.api.create(f.customer.secret,f.input());
+  assert.equal(await live(f.admin.secret,'?scope=self'),self,'someone else’s order does not move the admin’s own view');
+  assert.notEqual(await live(f.admin.secret),all,'the admin dashboard still hears about it');
+ }finally{await f.db.close();}
+});

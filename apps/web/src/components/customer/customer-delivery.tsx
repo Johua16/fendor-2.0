@@ -59,7 +59,11 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
   useLiveRefresh(async () => {
     try {
       const [latest, delivery, history] = await Promise.all([getOrderRequest(id), getDeliveryDetails(id), getOrderHistory(id)]);
-      setOrder(latest.order); setDetails(delivery); setEvents(history.events);
+      setOrder(previous => {
+        if (previous && previous.state !== 'reserved' && latest.order.state === 'reserved') setNotice('Good news: the vendor confirmed your product is available. Continue to checkout.');
+        return latest.order;
+      });
+      setDetails(delivery); setEvents(history.events);
       if (logisticsOn) setShipment((await customerShipment(id)).shipment);
     } catch { /* Keep the last view; the refresh button allows an explicit retry. */ }
   });
@@ -91,7 +95,9 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
   return <div className={home.page}><CustomerHeader />{notice && <button className={home.toast} onClick={() => setNotice('')} aria-live="polite">{notice}<span>×</span></button>}<main className={`${home.shell} ${styles.main}`}>
     <nav className={styles.back}><Link href={`/orders/${id}`}>← Back to request</Link>{details && order?.state==='reserved' && <Link className={styles.checkoutButton} href={`/orders/${id}/checkout`}>Continue to checkout <span aria-hidden="true">→</span></Link>}</nav>
     {loading ? <section className={styles.state}><i /><h1>Loading delivery information</h1></section> : error ? <section className={styles.state} role="alert"><span>!</span><h1>{signedOut ? 'Sign in to manage delivery' : 'We couldn’t load delivery information'}</h1><p>{signedOut ? 'Recipient and tracking details are private to your Fendora account.' : error.message}</p>{signedOut ? <Link href={`/login?next=${encodeURIComponent(`/orders/${id}/delivery`)}`}>Sign in</Link> : <button onClick={() => setReload((value) => value + 1)}>Try again</button>}</section> : order ? <>
-      <div className={styles.head}><div><p className={home.kicker}>YOUR GIFT & DELIVERY</p><h1>{order.product.title}</h1><p>{order.orderConfirmed ? 'Payment is verified. Follow preparation, dispatch and delivery here.' : 'Tell us about your gift and recipient while the vendor checks availability.'}</p></div><span>{details?.trackingReference ? `Tracking: ${details.trackingReference}` : order.orderConfirmed ? order.state==='delivered'?'Delivered':order.state==='delivery_failed'?'Delivery needs attention':'Fulfilment in progress' : 'Planning delivery'}</span></div>
+      <div className={styles.head}><div><p className={home.kicker}>REQUEST {order.id.slice(0, 8).toUpperCase()} · YOUR GIFT & DELIVERY</p><h1>{order.product.title}</h1><p>{order.orderConfirmed ? 'Payment is verified. Follow preparation, dispatch and delivery here.' : 'Tell us about your gift and recipient while the vendor checks availability.'}</p></div><span>{details?.trackingReference ? `Tracking: ${details.trackingReference}` : order.orderConfirmed ? order.state==='delivered'?'Delivered':order.state==='delivery_failed'?'Delivery needs attention':'Fulfilment in progress' : 'Planning delivery'}</span></div>
+      {order.state==='reserved' && !order.orderConfirmed && <section className={styles.readyBanner} role="status"><div><b>The vendor confirmed your product is available.</b><span>{details ? 'Your delivery details are saved. Review your total and pay to confirm the order.' : 'Save the recipient and delivery details below, then continue to checkout.'}</span></div>{details && <Link className={styles.checkoutButton} href={`/orders/${id}/checkout`}>Continue to checkout <span aria-hidden="true">→</span></Link>}</section>}
+      {order.state==='checking_availability' && <p className={styles.waitingNote}>The vendor is checking availability. This page updates by itself; once they confirm, a <b>Continue to checkout</b> button appears here.</p>}
       <button type="button" onClick={()=>setReload(value=>value+1)}>Refresh order status</button><div className={styles.grid}><DeliveryForm order={order} details={details} grouped={grouped} form={form} setForm={setForm} gift={gift} setGift={setGift} packaging={packaging} editable={editable} saving={saving} save={save} saveGiftForLater={saveGiftForLater} logisticsOn={logisticsOn} /><Tracking order={order} details={details} events={events} shipment={shipment} /></div>
     </> : null}
   </main></div>;
