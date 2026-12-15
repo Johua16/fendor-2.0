@@ -40,3 +40,7 @@
 .deliveryCard{display:flex;flex-direction:column;gap:3px;background:var(--c-ffffff);border:1px solid var(--c-e9dfda);border-radius:10px;padding:10px;color:var(--c-2f2623);text-decoration:none;font-size:11px}.deliveryCard b{font-size:12px}.deliveryCard span{color:var(--c-71645e)}.deliveryCard small{color:var(--c-7c6f69);font-size:10px;margin-top:3px}.deliveryCard em{font-style:normal;align-self:flex-start;background:var(--c-f7e2dc);color:var(--c-a42f20);border-radius:20px;padding:2px 7px;font-size:10px}
 .feed{list-style:none;margin:0;padding:0}.feed li{display:grid;grid-template-columns:30px 1fr auto;gap:10px;align-items:center;border-bottom:1px solid var(--c-eee5e1);padding:10px 0;font-size:12px}.feed li>i{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:var(--c-fff0e9);color:var(--c-c44923);font-style:normal}.feed li[data-kind=product]>i{background:var(--c-eef9f2);color:var(--c-167245)}.feed li div{display:flex;flex-direction:column;min-width:0}.feed li span{color:var(--c-776a65);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.feed time{color:var(--c-776a65);font-size:11px;white-space:nowrap}
 @media(max-width:560px){.feed li{grid-template-columns:30px 1fr}.feed time{grid-column:2}}
+/* <details> boxes don't lay out as flex columns in every browser: stack their children explicitly so buttons never sit beside labels. */
+details.actionBox{display:block}
+details.actionBox>*:not(summary){display:block;margin-top:10px}
+details.actionBox>button+button{margin-top:8px}
