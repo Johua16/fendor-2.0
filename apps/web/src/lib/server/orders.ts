@@ -64,11 +64,12 @@ export function orders(db:Database,options:{now?:()=>number;reservationMinutes?:
           WHERE v.id=$1 AND p.status='approved' AND EXISTS(SELECT 1 FROM vendor_applications a WHERE a.user_id=p.vendor_user_id AND a.status='approved')
           AND EXISTS(SELECT 1 FROM user_roles r WHERE r.user_id=p.vendor_user_id AND r.role='vendor') FOR SHARE OF p,v`,[variant,new Date(now())])).rows[0];
         if(!product) fail(404,'NOT_FOUND','Product is not available to request.');
-        const window=(await tx.query<{window_start:Date;window_end:Date}>('SELECT window_start,window_end FROM vendor_profiles WHERE user_id=$1',[product.vendor_user_id])).rows[0];
-        if(!window||new Date(window.window_start).getTime()>now()||new Date(window.window_end).getTime()<=now()) fail(409,'VENDOR_OFFLINE','Vendor is outside its declared selling window.');
+        // Founder decision 2026-12-15: vendors are open unless they switch to closed in Settings (no more dated selling windows).
+        const status=(await tx.query<{accepting_orders:boolean}>('SELECT accepting_orders FROM vendor_store_status WHERE user_id=$1',[product.vendor_user_id])).rows[0];
+        if(status&&!status.accepting_orders) fail(409,'VENDOR_CLOSED','This vendor is not taking orders right now. Use “Ask the vendor” to find out when they reopen.');
         const responseMinutes=Number(options.responseMinutes);
         if(!Number.isInteger(responseMinutes)||responseMinutes<1||responseMinutes>1440)fail(503,'RESPONSE_POLICY_REQUIRED','Configure vendor response policy.');
-        const deadline=new Date(Math.min(now()+responseMinutes*60000,new Date(window.window_end).getTime()));
+        const deadline=new Date(now()+responseMinutes*60000);
         const id=randomUUID();
         // A live flash sale sets the unit price for this request; later quotes use this snapshot even
         // if the sale ends, so the customer pays the price they were shown.

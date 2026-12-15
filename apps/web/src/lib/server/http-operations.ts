@@ -8,6 +8,7 @@ import {fulfilment} from './fulfilment.ts';
 import {remedies} from './remedies.ts';
 import {support} from './support.ts';
 import {vendorProfile} from './vendor-profile.ts';
+import {vendorStoreStatus} from './vendor-store-status.ts';
 import {unseal} from './security.ts';
 import {adminActivity} from './activity.ts';
 import {orderMessagesConfig,orderUpdatePreferences} from './order-messages.ts';
@@ -46,6 +47,7 @@ export async function operationsResponse(req:Request,path:string[],db:Database,s
   if(key==='delivery-zones')return result({zones:await ship.zones()});
   if(key==='packaging-options')return result({options:(await db.query('SELECT id,name,price_kobo::text AS "priceKobo" FROM packaging_options WHERE active ORDER BY price_kobo,id')).rows});
   if(key==='vendor/profile')return result(await vendorProfile(db,settings.outboxKey,settings.origin).read(secret));
+  if(key==='vendor/store-status')return result(await vendorStoreStatus(db).read(secret));
   if(path[0]==='admin'&&path[1]==='vendor-profiles'&&path.length===3){await actor(db,secret,'admin');const row=(await db.query<{private_details:string}>('SELECT * FROM vendor_profiles WHERE user_id=$1',[uuid(path[2])])).rows[0];if(!row)fail(404,'NOT_FOUND','Profile not found.');const {private_details,...rest}=row;return result({...rest,...unseal(private_details,settings.outboxKey) as Record<string,unknown>});}
   if(key==='live'){const u=await identity(db,settings).me(secret);const isAdmin=u.roles.includes('admin');const row=(await db.query<{v:string}>(LIVE_VERSION_SQL,[u.id,isAdmin])).rows[0];return result({version:row?.v??''});}
   if(key==='notifications'){const u=await identity(db,settings).me(secret);const after=query.get('after');if(after)uuid(after);const rows=(await db.query('SELECT id,title,message,read_at,created_at FROM notifications WHERE user_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT 51',[u.id,after])).rows;return result({notifications:rows.slice(0,50),nextCursor:rows.length>50?rows[49].id:null});}
@@ -110,6 +112,7 @@ export async function operationsResponse(req:Request,path:string[],db:Database,s
    return result(await files.create(secret,query.get('purpose')??'',Buffer.concat(chunks)),201);
   }
   if(admin&&path[1]==='uploads'&&path.length===4&&path[3]==='review'){const input=await body(req);fields(input,['status','note']);return result(await files.review(secret,path[2],input));}
+  if(key==='vendor/store-status'){const input=await body(req);fields(input,['open','version']);return result(await vendorStoreStatus(db).save(secret,input));}
   if(key==='vendor/profile'){const input=await body(req);fields(input,['version','phone','backupPhone','pickupAddress','documentId','windowStart','windowEnd']);return result(await vendorProfile(db,settings.outboxKey,settings.origin).save(secret,input));}
   if(key==='account/order-updates'){const input=await body(req);fields(input,['enabled','channel','phone','version']);return result(await orderUpdatePreferences(db,settings.outboxKey).save(secret,input));}
   if(key==='admin/delivery-zones'){const input=await body(req);fields(input,['id','name','state','city','active','version']);return result(await ship.zone(secret,input));}
