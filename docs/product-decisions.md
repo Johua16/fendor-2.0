@@ -46,6 +46,7 @@ Updated: 11 October 2026
 - Restrict the faster path to standard packages with agreed prices, preparation commitments and delivery arrangements. Custom work retains confirmation requirements.
 - Vendors open and close selling windows and maintain a primary and backup contact. Pause new orders when allocation freshness or operational coverage is uncertain.
 - During the pilot, a human vendor check-in activates a selling window; phone notifications alone are not evidence of reliable stock or readiness.
+- Founder decision 2026-12-15: dated selling windows are replaced by a simple open/closed switch in vendor Settings. Every vendor is open by default; a closed vendor keeps their store and products visible (marked "Not taking orders right now") and can still be messaged, but cannot receive new order requests. Migration 029.
 - Pilot in one limited service area before expansion. Quantities, acknowledgement times, sales windows and delivery targets are not yet agreed.
 - Offline payment verification remains a separate speed bottleneck and must not be presented as automatic confirmation.
 

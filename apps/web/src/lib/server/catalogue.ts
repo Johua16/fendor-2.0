@@ -90,11 +90,12 @@ export const publicGate=`p.status='approved' AND EXISTS(SELECT 1 FROM vendor_app
 export const columns=`p.id,p.vendor_user_id,p.title,p.description,p.category,p.image_path,p.gallery_paths,p.status,p.version,p.review_note,
  v.id AS variant_id,v.sku,v.price_kobo,v.compare_at_kobo,v.stock_quantity,v.reserved_quantity,p.created_at,
  (SELECT va.business_name FROM vendor_applications va WHERE va.user_id=p.vendor_user_id) AS vendor_name,
+ COALESCE((SELECT vs.accepting_orders FROM vendor_store_status vs WHERE vs.user_id=p.vendor_user_id),true) AS vendor_open,
  ${flashSaleSql('now()')} AS flash_sale`;
 export type Row=Record<string,unknown>&{id:string;vendor_user_id:string;vendor_name:string|null;title:string;description:string;category:string;image_path:string|null;gallery_paths?:string[]|null;status:string;version:number;review_note:string|null;variant_id:string;sku:string;price_kobo:string|number;compare_at_kobo:string|number|null;created_at:Date|string;stock_quantity:number;reserved_quantity:number;flash_sale?:unknown};
 // Founder-facing storefront change 2026-12-01: public products name their approved vendor and link to its store.
 // Only the business name and store slug are public; contact, address and registration details stay private.
-type PublicProduct={id:string;title:string;description:string;category:string;imagePath:string|null;galleryPaths:string[];variantId:string;priceKobo:number;compareAtKobo:number|null;currency:string;availability:string;vendor:{name:string;storeSlug:string};flashSale:FlashSaleInfo|null};
+type PublicProduct={id:string;title:string;description:string;category:string;imagePath:string|null;galleryPaths:string[];variantId:string;priceKobo:number;compareAtKobo:number|null;currency:string;availability:string;vendor:{name:string;storeSlug:string};vendorOpen:boolean;flashSale:FlashSaleInfo|null};
 type ManagedProduct=PublicProduct&{status:string;version:number;reviewNote:string|null;sku:string;stockQuantity:number;reservedQuantity:number};
 // Public listings say only whether any unreserved stock is left; quantities stay private.
 export function availability(row:{stock_quantity:number;reserved_quantity:number}):'confirmation_required'|'out_of_stock' {
@@ -107,7 +108,7 @@ export function present(row:Row,internal=false):PublicProduct|ManagedProduct {
   const base=Number(row.price_kobo),flashSale=parseFlashSale(row.flash_sale);
   const product={id:row.id,title:row.title,description:row.description,category:row.category,imagePath:row.image_path,galleryPaths:row.gallery_paths??[],
     variantId:row.variant_id,priceKobo:base,compareAtKobo:row.compare_at_kobo!==null&&row.compare_at_kobo!==undefined&&Number(row.compare_at_kobo)>base?Number(row.compare_at_kobo):null,currency:'NGN',availability:availability(row),
-    vendor:{name:row.vendor_name??'Fendora vendor',storeSlug:storeSlug(row.vendor_name??'',row.vendor_user_id)},flashSale};
+    vendor:{name:row.vendor_name??'Fendora vendor',storeSlug:storeSlug(row.vendor_name??'',row.vendor_user_id)},vendorOpen:row.vendor_open!==false,flashSale};
   // Vendors and admins edit the base price, so they see it unchanged alongside any live sale.
   if(internal) return {...product,status:row.status,version:row.version,reviewNote:row.review_note,sku:row.sku,stockQuantity:row.stock_quantity,reservedQuantity:row.reserved_quantity};
   // Customers see the flash price with the regular price crossed out. Order requests snapshot the

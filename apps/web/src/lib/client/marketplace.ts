@@ -14,6 +14,8 @@ export type CatalogueProduct = {
   currency: 'NGN';
   /** 'out_of_stock' when nothing unreserved is left; quantities stay private. */
   availability: 'confirmation_required' | 'out_of_stock';
+  /** False while the vendor has switched their store to closed. Older responses omit it (open). */
+  vendorOpen?: boolean;
   vendor: { name: string; storeSlug: string };
   /** Present only once the ratings feature is live; null means no published reviews yet. */
   rating?: { average: number; count: number } | null;
@@ -134,8 +136,11 @@ export async function vendorOrderAction(id:string,version:number,action:'reserve
 export async function uploadProductImage(file:File){const response=await fetch('/api/uploads?purpose=product',{method:'POST',credentials:'same-origin',headers:{'Content-Type':file.type},body:file});const value=await response.json().catch(()=>({})) as {id?:string;imagePath?:string;status?:string;error?:{message?:string}};if(!response.ok)throw new MarketplaceApiError(response.status,'UPLOAD_FAILED',value.error?.message??'Fendor could not upload this image.');return value as {id:string;imagePath:string;status:'pending'};}
 export type VendorProfile={user_id:string;document_id:string;window_start:string;window_end:string;version:number;phone:string;backupPhone:string;pickupAddress:string};
 export async function getVendorProfile(){return requestJson<VendorProfile|null>('/api/vendor/profile');}
+export type StoreStatus={open:boolean;version:number;updatedAt:string|null};
+export async function getStoreStatus(){return requestJson<StoreStatus>('/api/vendor/store-status');}
+export async function saveStoreStatus(input:{open:boolean;version:number}){return requestJson<{open:boolean;version:number}>('/api/vendor/store-status',{method:'POST',body:JSON.stringify(input)});}
 export async function uploadVendorDocument(file:File){const response=await fetch('/api/uploads?purpose=document',{method:'POST',credentials:'same-origin',headers:{'Content-Type':file.type},body:file});const value=await response.json().catch(()=>({})) as {id?:string;status?:string;error?:{message?:string}};if(!response.ok)throw new MarketplaceApiError(response.status,'UPLOAD_FAILED',value.error?.message??'Fendor could not upload this document.');return value as {id:string;status:'pending'};}
-export async function saveVendorProfile(input:{version:number;phone:string;backupPhone:string;pickupAddress:string;documentId:string;windowStart:string;windowEnd:string}){return requestJson<{version:number;reviewRequired:boolean}>('/api/vendor/profile',{method:'POST',body:JSON.stringify(input)});}
+export async function saveVendorProfile(input:{version:number;phone:string;backupPhone:string;pickupAddress:string;documentId:string;windowStart?:string;windowEnd?:string}){return requestJson<{version:number;reviewRequired:boolean}>('/api/vendor/profile',{method:'POST',body:JSON.stringify(input)});}
 
 export async function createOrderRequest(productVariantId: string, quantity: number, clientRequestId: string) {
   return requestJson<{ order: OrderRequest }>('/api/orders', {

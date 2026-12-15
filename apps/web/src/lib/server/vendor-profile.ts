@@ -10,7 +10,11 @@ export function vendorProfile(db:Database,key:string,origin:string) {
   async save(secret:string|undefined,input:Record<string,unknown>) {
    const phone=text(input.phone,'phone',7,25),backupPhone=text(input.backupPhone,'backup phone',7,25),pickupAddress=text(input.pickupAddress,'pickup address',10,1000),documentId=uuid(input.documentId);
    if(!/^\+?[0-9 ()-]+$/.test(phone)||!/^\+?[0-9 ()-]+$/.test(backupPhone))fail(400,'INVALID_INPUT','Invalid phone number.');
-   const start=new Date(text(input.windowStart,'window start')),end=new Date(text(input.windowEnd,'window end'));if(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start||end.getTime()<Date.now()||end.getTime()-start.getTime()>MAX_WINDOW_DAYS*86400000)fail(400,'INVALID_WINDOW',`Use a future selling window of at most ${MAX_WINDOW_DAYS} days.`);
+   // Founder decision 2026-12-15: selling windows are replaced by the open/closed switch (vendor-store-status.ts)
+   // and are no longer enforced. Older clients may still send one; otherwise a long placeholder is stored.
+   const hasWindow=input.windowStart!==undefined||input.windowEnd!==undefined;
+   const start=hasWindow?new Date(text(input.windowStart,'window start')):new Date(),end=hasWindow?new Date(text(input.windowEnd,'window end')):new Date(Date.now()+3650*86400000);
+   if(hasWindow&&(!Number.isFinite(start.getTime())||!Number.isFinite(end.getTime())||end<=start||end.getTime()<Date.now()||end.getTime()-start.getTime()>MAX_WINDOW_DAYS*86400000))fail(400,'INVALID_WINDOW',`Use a future selling window of at most ${MAX_WINDOW_DAYS} days.`);
    const u=await identity(db,{origin,outboxKey:key}).me(secret);if(!u.verified)fail(403,'EMAIL_UNVERIFIED','Verify email first.');
    return db.transaction(async tx=>{await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE',[u.id]);
     if(!(await tx.query("SELECT id FROM uploads WHERE id=$1 AND owner_id=$2 AND purpose='document' AND status='approved'",[documentId,u.id])).rows.length)fail(400,'DOCUMENT_REQUIRED','Approved owned business document required.');
