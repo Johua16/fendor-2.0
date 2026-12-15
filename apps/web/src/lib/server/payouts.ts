@@ -43,7 +43,7 @@ export const HOLD_TEXT: Record<HoldReason, string> = {
   agreement_not_accepted: 'Accept the vendor agreement in Settings to get paid.',
   bank_account_not_verified: 'Add a bank account in Settings. Fendora verifies it before paying.',
   vendor_not_approved: 'Your vendor account is not active.',
-  identity_not_verified: 'Fendora has not approved your ID document yet. Upload it in Settings → Vendor readiness if you have not.',
+  identity_not_verified: 'Fendora needs your ID because your bank account name differs from your name or business name. Upload it in Settings → Vendor readiness.',
   fraud_review: 'Fendora is carrying out a routine security check.',
   manual_hold: 'Fendora has paused this payout while it checks something.',
   release_window: 'Delivery confirmed. Payment releases shortly.',
@@ -560,9 +560,7 @@ export function payouts(db: Database, key: string, origin = '', options: { openD
         if (by === a.vendor_id) fail(403, 'SELF_REVIEW', 'You cannot verify your own payout account.');
         let ownership: string | null = null;
         if (decision === 'verified') {
-          if (input.identityChecked !== true) fail(400, 'IDENTITY_CHECK_REQUIRED', 'Confirm you checked the vendor’s identity documents against the account holder.');
-          const identity = (await t.query<{ ok: boolean }>(`SELECT ${IDENTITY_APPROVED_SQL('$1')} AS ok`, [a.vendor_id])).rows[0]?.ok;
-          if (!identity) fail(409, 'IDENTITY_NOT_VERIFIED', 'Approve the vendor’s ID document first (shown on this card). If they have not uploaded one, ask them to add it in Settings → Vendor readiness.');
+          if (input.identityChecked !== true) fail(400, 'IDENTITY_CHECK_REQUIRED', 'Confirm you checked the account holder against the vendor.');
           const shared = (await t.query("SELECT 1 FROM vendor_payout_accounts WHERE account_fingerprint=$1 AND vendor_id<>$2 AND status IN ('pending_verification','verified')", [a.account_fingerprint, a.vendor_id])).rows.length;
           if (shared) fail(409, 'ACCOUNT_IN_USE', 'Another vendor uses this bank account. It cannot be verified.');
           if (!a.resolved_account_name) fail(409, 'NAME_NOT_RESOLVED', 'The bank has not confirmed the account holder’s name. Resolve it before verifying.');
@@ -570,6 +568,11 @@ export function payouts(db: Database, key: string, origin = '', options: { openD
           const owner = (await t.query<{ full_name: string; business_name: string | null }>('SELECT u.full_name,va.business_name FROM users u LEFT JOIN vendor_applications va ON va.user_id=u.id WHERE u.id=$1', [a.vendor_id])).rows[0];
           if (!a.name_matches && ownerNamesMatch(a.resolved_account_name, owner ?? {})) a.name_matches = true;
           // The reviewer has the approved ID document open and confirms the name on it is the bank's account holder.
+          // Founder decision 2026-12-15: an approved ID is only required when the bank's name does not match.
+          if (!a.name_matches) {
+            const identity = (await t.query<{ ok: boolean }>(`SELECT ${IDENTITY_APPROVED_SQL('$1')} AS ok`, [a.vendor_id])).rows[0]?.ok;
+            if (!identity) fail(409, 'IDENTITY_NOT_VERIFIED', 'The bank’s name does not match this vendor, so approve their ID document first (shown on this card). If they have not uploaded one, ask them to add it in Settings → Vendor readiness.');
+          }
           if (!a.name_matches && input.idNameMatches === true) {
             if (note.trim().length < 5) fail(400, 'INVALID_INPUT', 'Add a review note.');
             input.documentedException = true;
