@@ -191,20 +191,23 @@ export function identity(db: Database, config: Config) {
         const old = (await tx.query<{ user_id: string; status: string }>('SELECT user_id,status FROM vendor_applications WHERE id=$1 FOR UPDATE', [id])).rows[0];
         if (!old) fail(404, 'NOT_FOUND', 'Application not found.');
         if (u.id === old.user_id) fail(403, 'SELF_REVIEW', 'You cannot review your own application.');
-        const valid = decision === 'suspended' ? old.status === 'approved' : old.status === 'submitted';
+        // A suspended vendor can be reinstated (suspended -> approved); every change is logged in vendor_review_events.
+        const reinstating = decision === 'approved' && old.status === 'suspended';
+        const valid = decision === 'suspended' ? old.status === 'approved' : old.status === 'submitted' || reinstating;
         if (!valid) fail(409, 'INVALID_STATE', 'This decision is not allowed in the current state.');
         await tx.query('UPDATE vendor_applications SET status=$2,reviewed_by=$3,reviewed_at=$4,review_note=$5 WHERE id=$1', [id, decision, u.id, instant(), note]);
         if (decision === 'approved') await tx.query("INSERT INTO user_roles(user_id,role) VALUES($1,'vendor') ON CONFLICT DO NOTHING", [old.user_id]);
         else await tx.query("DELETE FROM user_roles WHERE user_id=$1 AND role='vendor'", [old.user_id]);
         const eventId = randomUUID();
         await tx.query('INSERT INTO vendor_review_events(id,application_id,actor_id,from_status,to_status,note) VALUES($1,$2,$3,$4,$5,$6)', [eventId, id, u.id, old.status, decision, note]);
-        await notify(tx, old.user_id, `vendor-review:${eventId}`, 'Fendora vendor application update', `Your vendor application is ${decision.replaceAll('_', ' ')}. Open Vendor onboarding in Fendora for the decision and next steps.`, config.outboxKey, config.origin, true, '/vendor/onboarding');
-        if (decision === 'approved' && process.env.PAYOUT_LEDGER_ENABLED === 'true') {
+        if (reinstating) await notify(tx, old.user_id, `vendor-review:${eventId}`, 'Your Fendora vendor access is back', 'Fendora has lifted the suspension on your store. You can sign in to your vendor workspace, manage products and receive orders again.', config.outboxKey, config.origin, true, '/vendor');
+        else await notify(tx, old.user_id, `vendor-review:${eventId}`, 'Fendora vendor application update', `Your vendor application is ${decision.replaceAll('_', ' ')}. Open Vendor onboarding in Fendora for the decision and next steps.`, config.outboxKey, config.origin, true, '/vendor/onboarding');
+        if (decision === 'approved' && !reinstating && process.env.PAYOUT_LEDGER_ENABLED === 'true') {
           // Reminder: a vendor who skipped the bank step while registering cannot be paid until they add one.
           const hasBank = (await tx.query("SELECT 1 FROM vendor_payout_accounts WHERE vendor_id=$1 AND status IN ('pending_verification','verified')", [old.user_id])).rows.length;
           if (!hasBank) await notify(tx, old.user_id, `payout-bank-reminder:${old.user_id}`, 'Add your bank account to get paid', 'Your store is approved. Add the bank account Fendora should pay you into in Settings → Getting paid. You are paid after each gift is delivered and the delivery is confirmed.', config.outboxKey, config.origin, true, '/vendor/settings#getting-paid');
         }
-        return { id, status: decision };
+        return { id, status: decision, reinstated: reinstating };
       });
     }
   };

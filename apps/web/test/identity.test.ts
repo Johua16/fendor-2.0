@@ -134,6 +134,17 @@ test('customer becoming a vendor retains application identity across sessions an
     const mail = (await db.query<{payload:string}>('SELECT payload FROM email_outbox')).rows.map(row => unseal(row.payload, 'ef'.repeat(32)) as {text:string});
     assert.equal(mail.length, 2);
     assert.ok(mail.every(item => item.text.includes('/vendor/onboarding') && !item.text.includes('/account/notifications')));
+    // Admin reinstates the suspended vendor: role and access return, the vendor is told, and the change is audited.
+    await assert.rejects(api.review(admin.secret, String(application.id), { decision: 'suspended', note: 'Already suspended' }), { code: 'INVALID_STATE' });
+    assert.deepEqual(await api.review(admin.secret, String(application.id), { decision: 'approved', note: 'Issue resolved, access restored' }), { id: application.id, status: 'approved', reinstated: true });
+    assert.equal((await api.me(applicant.secret)).roles.includes('vendor'), true);
+    assert.equal((await api.vendorAccess(applicant.secret)).allowed, true);
+    const back = (await db.query<{ title: string }>('SELECT title FROM notifications WHERE user_id=$1 ORDER BY created_at', [applicant.user.id])).rows;
+    assert.equal(back.length, 3);
+    assert.ok(back.some(n => /access is back/.test(n.title)));
+    const audit = (await db.query<{ from_status: string; to_status: string; note: string; actor_id: string }>("SELECT from_status,to_status,note,actor_id FROM vendor_review_events WHERE application_id=$1 AND from_status='suspended'", [application.id])).rows;
+    assert.deepEqual(audit, [{ from_status: 'suspended', to_status: 'approved', note: 'Issue resolved, access restored', actor_id: admin.user.id }]);
+    await assert.rejects(api.review(admin.secret, String(application.id), { decision: 'approved', note: 'Twice' }), { code: 'INVALID_STATE' });
   } finally { await db.close(); }
 });
 
