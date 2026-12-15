@@ -13,6 +13,7 @@ import { calculateCommission, type CommissionTier } from './commission.ts';
 import {
   eligibilityReasons, payableKobo, payoutFlags, postJournal, recordEarning, syncEarning,
   type EarningRow, type HoldReason,
+  IDENTITY_APPROVED_SQL,
 } from './payout-ledger.ts';
 import {
   availableBalanceKobo, createRecipient, initiateTransfer, payoutMethod, PayoutProviderError, resolveAccount, verifyTransfer,
@@ -42,7 +43,7 @@ export const HOLD_TEXT: Record<HoldReason, string> = {
   agreement_not_accepted: 'Accept the vendor agreement in Settings to get paid.',
   bank_account_not_verified: 'Add a bank account in Settings. Fendora verifies it before paying.',
   vendor_not_approved: 'Your vendor account is not active.',
-  identity_not_verified: 'Fendora has not verified your business document yet.',
+  identity_not_verified: 'Fendora has not approved your ID document yet. Upload it in Settings → Vendor readiness if you have not.',
   fraud_review: 'Fendora is carrying out a routine security check.',
   manual_hold: 'Fendora has paused this payout while it checks something.',
   release_window: 'Delivery confirmed. Payment releases shortly.',
@@ -66,6 +67,10 @@ export function normaliseName(value: string) { return value.toUpperCase().replac
 export function namesMatch(resolved: string, owners: string[]) {
   const got = new Set(normaliseName(resolved));
   return owners.some(owner => { const want = normaliseName(owner); if (!want.length) return false; const hits = want.filter(t => got.has(t)).length; return hits >= Math.min(2, want.length); });
+}
+/** The bank's name matches the vendor owner's own name or their business name (never the vendor's self-typed account name alone). */
+export function ownerNamesMatch(resolved: string | null, owner: { full_name?: string | null; business_name?: string | null }) {
+  return resolved ? namesMatch(resolved, [owner.full_name ?? '', owner.business_name ?? '']) : null;
 }
 export function maskReference(reference: string) { return reference.length > 10 ? `${reference.slice(0, 4)}…${reference.slice(-6)}` : reference; }
 function fingerprint(key: string, bankCode: string, accountNumber: string) { return createHmac('sha256', Buffer.from(key, 'hex')).update(`payout-account:${bankCode}:${accountNumber}`).digest('hex'); }
@@ -286,7 +291,7 @@ export function payouts(db: Database, key: string, origin = '', options: { openD
         const current = (await t.query<Account>("SELECT * FROM vendor_payout_accounts WHERE vendor_id=$1 AND status IN ('pending_verification','verified') FOR UPDATE", [by])).rows[0];
         if (current?.account_fingerprint === print) return { status: current.status, bankName: current.bank_name, last4: current.account_last4 };
         if (current) await t.query("UPDATE vendor_payout_accounts SET status='superseded',version=version+1 WHERE id=$1", [current.id]);
-        const id = randomUUID(), matches = resolved ? namesMatch(resolved.accountName, [owner?.full_name ?? '', owner?.business_name ?? '', accountName]) && namesMatch(resolved.accountName, [owner?.full_name ?? '', owner?.business_name ?? '']) : null;
+        const id = randomUUID(), matches = resolved ? ownerNamesMatch(resolved.accountName, owner ?? {}) : null;
         await t.query(`INSERT INTO vendor_payout_accounts(id,vendor_id,bank_code,bank_name,account_last4,account_number_sealed,account_fingerprint,account_name_given,resolved_account_name,resolved_at,name_matches)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [id, by, bankCode, bank.name, accountNumber.slice(-4), seal({ accountNumber }, key), print, accountName, resolved?.accountName ?? null, resolved ? new Date() : null, matches]);
@@ -532,13 +537,19 @@ export function payouts(db: Database, key: string, origin = '', options: { openD
         await actor(t, secret, 'admin');
         const rows = (await t.query<Account & { business_name: string | null; full_name: string; shared: boolean; identity_ok: boolean }>(`SELECT a.*,va.business_name,u.full_name,
           EXISTS(SELECT 1 FROM vendor_payout_accounts x WHERE x.account_fingerprint=a.account_fingerprint AND x.vendor_id<>a.vendor_id AND x.status IN ('pending_verification','verified')) AS shared,
-          EXISTS(SELECT 1 FROM vendor_profiles vp JOIN uploads up ON up.id=vp.document_id WHERE vp.user_id=a.vendor_id AND up.status='approved') AS identity_ok
+          ${IDENTITY_APPROVED_SQL('a.vendor_id')} AS identity_ok
           FROM vendor_payout_accounts a JOIN users u ON u.id=a.vendor_id LEFT JOIN vendor_applications va ON va.user_id=a.vendor_id WHERE a.status=$1 ORDER BY a.created_at LIMIT 200`, [status])).rows;
-        return { accounts: rows.map(a => ({ id: a.id, vendorId: a.vendor_id, vendor: a.business_name, owner: a.full_name, bankName: a.bank_name, last4: a.account_last4, nameGiven: a.account_name_given, resolvedName: a.resolved_account_name, nameMatches: a.name_matches, sharedWithAnotherVendor: a.shared, identityDocumentApproved: a.identity_ok, status: a.status, version: a.version, submittedAt: a.created_at })) };
+        const ids = [...new Set(rows.map(a => a.vendor_id))];
+        const docs = ids.length ? (await t.query<{ id: string; owner_id: string; status: string; created_at: Date }>(`SELECT id,owner_id,status,created_at FROM uploads WHERE owner_id=ANY($1::uuid[]) AND purpose='document' AND purged_at IS NULL ORDER BY created_at DESC`, [ids])).rows : [];
+        return { accounts: rows.map(a => ({ id: a.id, vendorId: a.vendor_id, vendor: a.business_name, owner: a.full_name, bankName: a.bank_name, last4: a.account_last4, nameGiven: a.account_name_given, resolvedName: a.resolved_account_name,
+          nameMatches: a.name_matches === true || ownerNamesMatch(a.resolved_account_name, a) === true ? true : a.name_matches, sharedWithAnotherVendor: a.shared, identityDocumentApproved: a.identity_ok,
+          identityDocuments: docs.filter(d => d.owner_id === a.vendor_id).slice(0, 5).map(d => ({ id: d.id, status: d.status, uploadedAt: d.created_at })),
+          status: a.status, version: a.version, submittedAt: a.created_at })) };
       });
     },
     async reviewAccount(secret: string | undefined, accountId: string, input: Record<string, unknown>) {
-      const decision = text(input.decision, 'decision', 6, 8), note = text(input.note, 'review note', 5, 1000);
+      const decision = text(input.decision, 'decision', 6, 8);
+      let note = text(input.note, 'review note', 5, 1000);
       if (!['verified', 'rejected'].includes(decision)) fail(400, 'INVALID_INPUT', 'Verify or reject the account.');
       return tx(async t => {
         const by = await actor(t, secret, 'admin');
@@ -550,11 +561,20 @@ export function payouts(db: Database, key: string, origin = '', options: { openD
         let ownership: string | null = null;
         if (decision === 'verified') {
           if (input.identityChecked !== true) fail(400, 'IDENTITY_CHECK_REQUIRED', 'Confirm you checked the vendor’s identity documents against the account holder.');
-          const identity = (await t.query("SELECT 1 FROM vendor_profiles vp JOIN uploads u ON u.id=vp.document_id WHERE vp.user_id=$1 AND u.status='approved'", [a.vendor_id])).rows.length;
-          if (!identity) fail(409, 'IDENTITY_NOT_VERIFIED', 'Approve the vendor’s business/identity document first.');
+          const identity = (await t.query<{ ok: boolean }>(`SELECT ${IDENTITY_APPROVED_SQL('$1')} AS ok`, [a.vendor_id])).rows[0]?.ok;
+          if (!identity) fail(409, 'IDENTITY_NOT_VERIFIED', 'Approve the vendor’s ID document first (shown on this card). If they have not uploaded one, ask them to add it in Settings → Vendor readiness.');
           const shared = (await t.query("SELECT 1 FROM vendor_payout_accounts WHERE account_fingerprint=$1 AND vendor_id<>$2 AND status IN ('pending_verification','verified')", [a.account_fingerprint, a.vendor_id])).rows.length;
           if (shared) fail(409, 'ACCOUNT_IN_USE', 'Another vendor uses this bank account. It cannot be verified.');
           if (!a.resolved_account_name) fail(409, 'NAME_NOT_RESOLVED', 'The bank has not confirmed the account holder’s name. Resolve it before verifying.');
+          // Re-check against the owner's own name and business name now, in case their profile name was corrected after submission.
+          const owner = (await t.query<{ full_name: string; business_name: string | null }>('SELECT u.full_name,va.business_name FROM users u LEFT JOIN vendor_applications va ON va.user_id=u.id WHERE u.id=$1', [a.vendor_id])).rows[0];
+          if (!a.name_matches && ownerNamesMatch(a.resolved_account_name, owner ?? {})) a.name_matches = true;
+          // The reviewer has the approved ID document open and confirms the name on it is the bank's account holder.
+          if (!a.name_matches && input.idNameMatches === true) {
+            if (note.trim().length < 5) fail(400, 'INVALID_INPUT', 'Add a review note.');
+            input.documentedException = true;
+            note = `Name on the vendor’s approved ID document matches the bank account holder (${a.resolved_account_name}). ${note}`.slice(0, 1000);
+          }
           if (!a.name_matches && input.documentedException === true && note.trim().length < 40) fail(400, 'EXCEPTION_EVIDENCE_REQUIRED', 'The bank name does not match the vendor. Describe the evidence that this account belongs to the vendor (at least 40 characters), for example the CAC document or bank letter you checked.');
           ownership = a.name_matches ? 'name_match' : input.documentedException === true ? 'documented_exception' : fail(409, 'NAME_MISMATCH', 'The bank name does not match the vendor. Reject it, or record a documented exception with evidence.');
         }

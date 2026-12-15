@@ -163,6 +163,12 @@ export function deriveState(f: EarningFacts): { state: EarningState; holds: Hold
   return reasons.length ? { state: 'payout_on_hold', holds: reasons } : { state: 'payout_eligible', holds: [] };
 }
 
+/**
+ * A vendor's identity counts as checked once Fendora has approved any verification document they
+ * uploaded (Settings → Vendor readiness). It used to require the vendor to press Save again after
+ * approval (vendor_profiles.document_id), so approved vendors stayed "not approved" here forever.
+ */
+export const IDENTITY_APPROVED_SQL = (vendorParam: string) => `EXISTS(SELECT 1 FROM uploads idu WHERE idu.owner_id=${vendorParam} AND idu.purpose='document' AND idu.status='approved' AND idu.purged_at IS NULL)`;
 export async function earningFacts(tx: Sql, e: EarningRow, now = Date.now()): Promise<EarningFacts> {
   const row = (await tx.query<{
     state: string; payment_verified: boolean; financial_hold: boolean; accepted_total_kobo: string | null; remedy_open: boolean;
@@ -175,7 +181,7 @@ export async function earningFacts(tx: Sql, e: EarningRow, now = Date.now()): Pr
       (SELECT se.event_type FROM shipment_events se WHERE se.shipment_id=s.id AND se.event_type IN ('delivery_verified','delivery_exception_approved') ORDER BY se.created_at DESC LIMIT 1) AS shipment_how,
       dv.created_at AS manual_at,dv.method AS manual_method,
       va.status AS vendor_status,
-      EXISTS(SELECT 1 FROM vendor_profiles vp JOIN uploads u ON u.id=vp.document_id WHERE vp.user_id=$2 AND u.status='approved') AS identity_ok,
+      ${IDENTITY_APPROVED_SQL('$2')} AS identity_ok,
       EXISTS(SELECT 1 FROM vendor_agreement_acceptances a JOIN vendor_agreement_versions v ON v.id=a.agreement_id WHERE a.vendor_id=$2 AND v.commission_schedule_id=$3) AS agreement_ok,
       EXISTS(SELECT 1 FROM vendor_payout_accounts pa WHERE pa.vendor_id=$2 AND pa.status='verified') AS bank_ok,
       EXISTS(SELECT 1 FROM earning_holds h WHERE h.earning_id=$4 AND h.released_at IS NULL AND h.kind IN ('dispute','chargeback')) AS dispute_open,

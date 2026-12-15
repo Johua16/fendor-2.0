@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { FormEvent, Fragment, ReactNode, useCallback, useEffect, useState } from 'react';
 import { adminPayouts, VENDOR_STATE, type AdminAccount, type AdminEarning, type AdminOverview, type AdminPayout, type EarningState, type Reconciliation } from '../../lib/client/payouts';
-import { uploadAdminProof } from '../../lib/client/admin';
+import { reviewUpload, uploadAdminProof } from '../../lib/client/admin';
 import styles from './logistics-centre.module.css';
 
 // Admin payouts centre: earnings awaiting delivery, payouts, bank-account review, reconciliation and
@@ -179,22 +179,32 @@ function Accounts({ onChange }: { onChange: () => void }) {
   useEffect(() => { void load(); }, [load]);
   async function review(a: AdminAccount, f: FormData, decision: 'verified' | 'rejected') {
     setBusy(true);
-    try { await adminPayouts(`accounts/${a.id}/review`, { version: a.version, decision, note: f.get('note'), identityChecked: f.get('identity') === 'on', documentedException: f.get('exception') === 'on' }); setNotice(decision === 'verified' ? 'Account verified.' : 'Account rejected. The vendor will be asked for another.'); await load(); onChange(); }
+    try { await adminPayouts(`accounts/${a.id}/review`, { version: a.version, decision, note: f.get('note'), identityChecked: f.get('identity') === 'on', documentedException: f.get('exception') === 'on', idNameMatches: f.get('idname') === 'on' }); setNotice(decision === 'verified' ? 'Account verified.' : 'Account rejected. The vendor will be asked for another.'); await load(); onChange(); }
+    catch (e) { setNotice(message(e, 'That did not work.')); } finally { setBusy(false); }
+  }
+  async function approveId(a: AdminAccount, documentId: string, status: 'approved' | 'rejected') {
+    setBusy(true);
+    try { await reviewUpload(documentId, status, status === 'approved' ? `ID document checked while reviewing ${a.bankName} ••${a.last4}.` : `ID document rejected while reviewing ${a.bankName} ••${a.last4}.`); setNotice(status === 'approved' ? 'ID document approved. You can verify the bank account now.' : 'ID document rejected. The vendor has been told.'); await load(); onChange(); }
     catch (e) { setNotice(message(e, 'That did not work.')); } finally { setBusy(false); }
   }
   return <>
     {notice && <div className={styles.notice}>{notice}</div>}
-    {rows.length ? rows.map(a => <section key={a.id} className={styles.panel}>
+    {rows.length ? rows.map(a => { const pending = a.identityDocuments.filter(d => d.status === 'pending'); return <section key={a.id} className={styles.panel}>
       <div className={styles.panelHead}><div><small>{a.vendor ?? 'Vendor'} · submitted {when(a.submittedAt)}</small><h2>{a.bankName} ••{a.last4}</h2></div></div>
-      <dl className={styles.facts}><dt>Name the vendor gave</dt><dd>{a.nameGiven}</dd><dt>Name the bank returned</dt><dd>{a.resolvedName ?? 'Not checked with the bank yet'}</dd><dt>Matches vendor</dt><dd>{a.nameMatches === null ? 'Unknown' : a.nameMatches ? 'Yes' : 'No: needs a documented exception or rejection'}</dd>
-        <dt>Identity document</dt><dd>{a.identityDocumentApproved ? 'Approved' : 'Not approved yet'}</dd>{a.sharedWithAnotherVendor && <><dt>Warning</dt><dd>Another vendor uses this bank account</dd></>}</dl>
+      <dl className={styles.facts}><dt>Name the vendor gave</dt><dd>{a.nameGiven}</dd><dt>Name the bank returned</dt><dd>{a.resolvedName ?? 'Not checked with the bank yet'}</dd><dt>Vendor owner</dt><dd>{a.owner}</dd><dt>Matches owner or business</dt><dd>{a.nameMatches === null ? 'Unknown' : a.nameMatches ? 'Yes' : 'No: check it against their ID'}</dd>
+        <dt>ID document</dt><dd>{a.identityDocumentApproved ? 'Approved' : pending.length ? 'Uploaded, waiting for your approval' : 'Not uploaded yet: ask the vendor to add it in Settings → Vendor readiness'}</dd>{a.sharedWithAnotherVendor && <><dt>Warning</dt><dd>Another vendor uses this bank account</dd></>}</dl>
+      {!a.identityDocumentApproved && pending.map(d => <div key={d.id} className={styles.action} style={{ padding: 14 }}>
+        <span>ID document uploaded {when(d.uploadedAt)}. Open it, check the name and photo, then approve it.</span>
+        <div><a className={styles.secondary} href={`/api/media/${d.id}`} target="_blank" rel="noreferrer">Open ID document</a><button type="button" className={styles.primary} disabled={busy} onClick={() => void approveId(a, d.id, 'approved')}>Approve ID</button><button type="button" className={styles.secondary} disabled={busy} onClick={() => void approveId(a, d.id, 'rejected')}>Reject ID</button></div>
+      </div>)}
       <form className={styles.action} style={{ padding: 14 }} onSubmit={ev => { ev.preventDefault(); const submitter = (ev.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null; void review(a, new FormData(ev.currentTarget), submitter?.value === 'rejected' ? 'rejected' : 'verified'); }}>
         <label className={styles.check}><input type="checkbox" name="identity" /> I checked the identity documents match the account holder</label>
-        {a.nameMatches === false && <div className={styles.error} role="alert"><b>The bank’s account name does not match this vendor.</b> The bank says “{a.resolvedName}”; the vendor is {a.vendor ?? a.owner}. Reject it unless you hold written evidence (CAC document, bank letter) that this account belongs to the vendor.</div>}
-        {a.nameMatches === false && <label className={styles.check}><input type="checkbox" name="exception" /> Documented exception: I hold evidence that this account belongs to the vendor, described in the note below</label>}
+        {a.nameMatches === false && <div className={styles.error} role="alert"><b>The bank’s name is not the owner’s or the business’s name on Fendora.</b> The bank says “{a.resolvedName}”; the owner is {a.owner}{a.vendor ? ` and the store is ${a.vendor}` : ''}. If the vendor’s ID shows “{a.resolvedName}”, tick the box below. Otherwise reject it unless you hold written evidence (CAC document, bank letter).</div>}
+        {a.nameMatches === false && a.identityDocumentApproved && <label className={styles.check}><input type="checkbox" name="idname" /> The name on the vendor’s approved ID document is “{a.resolvedName}”</label>}
+        {a.nameMatches === false && <label className={styles.check}><input type="checkbox" name="exception" /> Other evidence: I hold written evidence that this account belongs to the vendor, described in the note below (at least 40 characters)</label>}
         <label>Review note<textarea name="note" required minLength={5} /></label>
         <div><button className={styles.primary} value="verified" disabled={busy}>Verify account</button><button className={styles.secondary} value="rejected" disabled={busy}>Reject</button></div>
-      </form></section>) : <p className={styles.empty}>No bank accounts are waiting for review.</p>}
+      </form></section>; }) : <p className={styles.empty}>No bank accounts are waiting for review.</p>}
   </>;
 }
 

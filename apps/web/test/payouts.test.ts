@@ -514,3 +514,43 @@ test('vendor agreement acceptance keeps the exact checkbox wording and gives the
     assert.ok(copy.text.includes(AGREEMENT_DRAFT_BODY));
   } finally { restoreEnv(); await w.db.close(); }
 });
+
+test('an approved ID upload counts even if the vendor never re-saved their profile, and the reviewer can approve it from the bank card', async () => {
+  const w = await world();
+  try {
+    // A vendor approved through the application flow, who uploaded an ID but never pressed Save afterwards.
+    await w.db.query('DELETE FROM vendor_profiles WHERE user_id=$1', [w.vendor.id]);
+    await w.db.query("UPDATE uploads SET status='pending' WHERE owner_id=$1 AND purpose='document'", [w.vendor.id]);
+    await w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '999992', accountNumber: '0123456789', accountName: 'Bukola Ayeni' });
+    await w.db.query("UPDATE vendor_payout_accounts SET resolved_account_name='BUKOLA AYENI',resolved_at=now(),name_matches=false WHERE vendor_id=$1", [w.vendor.id]);
+    let acct = (await w.svc.accounts(w.admin.secret)).accounts[0];
+    assert.equal(acct.identityDocumentApproved, false);
+    assert.equal(acct.identityDocuments.length, 1);
+    assert.equal(acct.identityDocuments[0].status, 'pending');
+    await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Checked.', identityChecked: true, idNameMatches: true }), { code: 'IDENTITY_NOT_VERIFIED' });
+    await w.db.query("UPDATE uploads SET status='approved' WHERE id=$1", [acct.identityDocuments[0].id]);
+    acct = (await w.svc.accounts(w.admin.secret)).accounts[0];
+    assert.equal(acct.identityDocumentApproved, true);
+    assert.equal(acct.nameMatches, false, 'store name and owner name do not match the bank name');
+    await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Checked.', identityChecked: true }), { code: 'NAME_MISMATCH' });
+    const ok = await w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'ID checked.', identityChecked: true, idNameMatches: true });
+    assert.equal(ok.status, 'verified');
+    const row = (await w.db.query<{ ownership_check: string; review_note: string }>('SELECT ownership_check,review_note FROM vendor_payout_accounts WHERE id=$1', [acct.id])).rows[0];
+    assert.equal(row.ownership_check, 'documented_exception');
+    assert.match(row.review_note, /approved ID document matches the bank account holder \(BUKOLA AYENI\)/);
+  } finally { restoreEnv(); await w.db.close(); }
+});
+
+test('the bank name is compared with the owner’s own name, not only the store name', async () => {
+  const w = await world();
+  try {
+    await w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '999992', accountNumber: '0123456789', accountName: 'Ada Okafor' });
+    // Stored as a mismatch (e.g. submitted before the owner corrected their name): the review re-checks it.
+    await w.db.query("UPDATE vendor_payout_accounts SET resolved_account_name='OKAFOR ADA',resolved_at=now(),name_matches=false WHERE vendor_id=$1", [w.vendor.id]);
+    const acct = (await w.svc.accounts(w.admin.secret)).accounts[0];
+    assert.equal(acct.nameMatches, true);
+    const ok = await w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'ID checked.', identityChecked: true });
+    assert.equal(ok.status, 'verified');
+    assert.equal((await w.db.query<{ ownership_check: string }>('SELECT ownership_check FROM vendor_payout_accounts WHERE id=$1', [acct.id])).rows[0].ownership_check, 'name_match');
+  } finally { restoreEnv(); await w.db.close(); }
+});
