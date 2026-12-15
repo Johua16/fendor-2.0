@@ -16,7 +16,7 @@ import { payoutFlags } from './payout-ledger.ts';
 //         POST /api/admin/payouts/earnings/:id/refund-allocation   {amountKobo,kind,bearer?,note,requestKey}
 //         POST /api/admin/payouts/earnings/:id/clear-block         {note,bankChecked}
 //         POST /api/admin/payouts/adjustments/:id/waive            {note}
-//         POST /api/admin/payouts/accounts/:id/review              {version,decision,note,identityChecked?,documentedException?}
+//         POST /api/admin/payouts/accounts/:id/review              {version,decision,note,identityChecked?,documentedException?,idNameMatches?}
 //         POST /api/admin/payouts/payouts                          {vendorId,requestKey}
 //         POST /api/admin/payouts/payouts/:id/approve              {version,fundsConfirmed?,note?}
 //         POST /api/admin/payouts/payouts/:id/paid                 {version,bankReference,bankTransferChecked,note?}
@@ -28,7 +28,7 @@ import { payoutFlags } from './payout-ledger.ts';
 const POST_FIELDS: Record<string, string[]> = {
   'verify-delivery': ['method', 'evidenceUploadIds', 'evidenceChecked', 'note', 'exceptionApproved'],
   holds: ['kind', 'reason'], release: ['note'], 'refund-allocation': ['amountKobo', 'kind', 'bearer', 'note', 'requestKey'],
-  'clear-block': ['note', 'bankChecked'], waive: ['note'], review: ['version', 'decision', 'note', 'identityChecked', 'documentedException'],
+  'clear-block': ['note', 'bankChecked'], waive: ['note'], review: ['version', 'decision', 'note', 'identityChecked', 'documentedException', 'idNameMatches'],
   approve: ['version', 'fundsConfirmed', 'note'], paid: ['version', 'bankReference', 'bankTransferChecked', 'note'], failed: ['version', 'reason'], cancel: ['version', 'reason'], reconcile: [], retry: [],
 };
 export async function payoutsResponse(req: Request, path: string[], db: Database, secret: string | undefined, headers: Headers, settings: { outboxKey: string; origin?: string }): Promise<Response | null> {

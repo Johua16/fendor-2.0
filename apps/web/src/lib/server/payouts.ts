@@ -551,6 +551,21 @@ export function payouts(db: Database, key: string, origin = '', options: { openD
       const decision = text(input.decision, 'decision', 6, 8);
       let note = text(input.note, 'review note', 5, 1000);
       if (!['verified', 'rejected'].includes(decision)) fail(400, 'INVALID_INPUT', 'Verify or reject the account.');
+      if (decision === 'verified') {
+        // The bank name lookup can fail when the vendor submits (provider hiccup). Ask the bank again before
+        // verifying, outside the review transaction, and store the result.
+        const pending = await tx(async t => {
+          await actor(t, secret, 'admin');
+          return (await t.query<Account & { full_name: string; business_name: string | null }>(`SELECT a.*,u.full_name,va.business_name FROM vendor_payout_accounts a JOIN users u ON u.id=a.vendor_id
+            LEFT JOIN vendor_applications va ON va.user_id=a.vendor_id WHERE a.id=$1 AND a.status='pending_verification' AND a.resolved_account_name IS NULL`, [uuid(accountId)])).rows[0];
+        });
+        if (pending) {
+          const { accountNumber } = unseal(pending.account_number_sealed, key) as { accountNumber: string };
+          const resolved = await resolveAccount(pending.bank_code, accountNumber);
+          if (resolved) await tx(t => t.query('UPDATE vendor_payout_accounts SET resolved_account_name=$2,resolved_at=now(),name_matches=$3 WHERE id=$1 AND resolved_account_name IS NULL',
+            [pending.id, resolved.accountName, ownerNamesMatch(resolved.accountName, pending)]));
+        }
+      }
       return tx(async t => {
         const by = await actor(t, secret, 'admin');
         const a = (await t.query<Account>('SELECT * FROM vendor_payout_accounts WHERE id=$1 FOR UPDATE', [uuid(accountId)])).rows[0];
@@ -563,7 +578,7 @@ export function payouts(db: Database, key: string, origin = '', options: { openD
           if (input.identityChecked !== true) fail(400, 'IDENTITY_CHECK_REQUIRED', 'Confirm you checked the account holder against the vendor.');
           const shared = (await t.query("SELECT 1 FROM vendor_payout_accounts WHERE account_fingerprint=$1 AND vendor_id<>$2 AND status IN ('pending_verification','verified')", [a.account_fingerprint, a.vendor_id])).rows.length;
           if (shared) fail(409, 'ACCOUNT_IN_USE', 'Another vendor uses this bank account. It cannot be verified.');
-          if (!a.resolved_account_name) fail(409, 'NAME_NOT_RESOLVED', 'The bank has not confirmed the account holder’s name. Resolve it before verifying.');
+          if (!a.resolved_account_name) fail(409, 'NAME_NOT_RESOLVED', 'We asked the bank again and it still did not confirm the account holder’s name. Check the bank and account number with the vendor, or reject it so they can re-enter it.');
           // Re-check against the owner's own name and business name now, in case their profile name was corrected after submission.
           const owner = (await t.query<{ full_name: string; business_name: string | null }>('SELECT u.full_name,va.business_name FROM users u LEFT JOIN vendor_applications va ON va.user_id=u.id WHERE u.id=$1', [a.vendor_id])).rows[0];
           if (!a.name_matches && ownerNamesMatch(a.resolved_account_name, owner ?? {})) a.name_matches = true;

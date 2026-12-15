@@ -584,3 +584,23 @@ test('a mismatched bank name still needs an approved ID, even with written evide
     await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'CAC certificate RC123 lists John Doe as sole proprietor of Ada Gifts; checked against bank letter.', identityChecked: true, documentedException: true }), { code: 'IDENTITY_NOT_VERIFIED' });
   } finally { restoreEnv(); await w.db.close(); }
 });
+
+test('the review endpoint accepts the "ID shows this name" tick, and asks the bank again when the name was never confirmed', async () => {
+  const w = await world();
+  try {
+    await w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '058', accountNumber: '0123456789', accountName: 'Ada Gifts' });
+    // The bank lookup failed at submission time.
+    await w.db.query('UPDATE vendor_payout_accounts SET resolved_account_name=NULL,resolved_at=NULL,name_matches=NULL WHERE vendor_id=$1', [w.vendor.id]);
+    let acct = (await w.svc.accounts(w.admin.secret)).accounts[0];
+    assert.equal(acct.resolvedName, null);
+    const post = (id: string, payload: Record<string, unknown>) => payoutsResponse(new Request(`http://x/api/admin/payouts/accounts/${id}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
+      ['admin', 'payouts', 'accounts', id, 'review'], w.db, w.admin.secret, new Headers(), { outboxKey: KEY });
+    const res = await post(acct.id, { version: acct.version, decision: 'verified', note: 'Bank name checked.', identityChecked: true, documentedException: false, idNameMatches: false });
+    assert.equal((await res!.json()).status, 'verified');
+    const row = (await w.db.query<{ resolved_account_name: string; ownership_check: string }>('SELECT resolved_account_name,ownership_check FROM vendor_payout_accounts WHERE id=$1', [acct.id])).rows[0];
+    assert.equal(row.resolved_account_name, 'ADA GIFTS LIMITED');
+    assert.equal(row.ownership_check, 'name_match');
+    acct = (await w.svc.accounts(w.admin.secret, 'verified')).accounts[0];
+    assert.equal(acct.status, 'verified');
+  } finally { restoreEnv(); await w.db.close(); }
+});
