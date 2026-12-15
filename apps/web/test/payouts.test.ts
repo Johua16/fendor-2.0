@@ -476,16 +476,18 @@ test('approving a vendor with no bank account reminds them to add one', async ()
   } finally { restoreEnv(); await w.db.close(); }
 });
 
-test('a bank account whose name does not match can only be verified with written evidence in the note', async () => {
+test('a bank account whose name does not match is a warning: the reviewer can verify it, recorded as an exception (founder 2026-12-15)', async () => {
   const w = await world();
   try {
     await w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '999992', accountNumber: '0123456789', accountName: 'Ada Gifts' });
     await w.db.query("UPDATE vendor_payout_accounts SET resolved_account_name='JOHN DOE',resolved_at=now(),name_matches=false WHERE vendor_id=$1", [w.vendor.id]);
     const acct = (await w.svc.accounts(w.admin.secret)).accounts[0];
-    await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Looks fine.', identityChecked: true }), { code: 'NAME_MISMATCH' });
-    await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Looks fine.', identityChecked: true, documentedException: true }), { code: 'EXCEPTION_EVIDENCE_REQUIRED' });
-    const ok = await w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'CAC certificate RC123 lists John Doe as sole proprietor of Ada Gifts; checked against bank letter.', identityChecked: true, documentedException: true });
+    await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Looks fine.' }), { code: 'IDENTITY_CHECK_REQUIRED' });
+    const ok = await w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Looks fine.', identityChecked: true });
     assert.equal(ok.status, 'verified');
+    const row = (await w.db.query<{ ownership_check: string; review_note: string }>('SELECT ownership_check,review_note FROM vendor_payout_accounts WHERE id=$1', [acct.id])).rows[0];
+    assert.equal(row.ownership_check, 'documented_exception');
+    assert.match(row.review_note, /Bank account name \(JOHN DOE\) differs from the vendor’s name; accepted by the reviewer\. Looks fine\./);
   } finally { restoreEnv(); await w.db.close(); }
 });
 
@@ -527,12 +529,10 @@ test('an approved ID upload counts even if the vendor never re-saved their profi
     assert.equal(acct.identityDocumentApproved, false);
     assert.equal(acct.identityDocuments.length, 1);
     assert.equal(acct.identityDocuments[0].status, 'pending');
-    await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Checked.', identityChecked: true, idNameMatches: true }), { code: 'IDENTITY_NOT_VERIFIED' });
     await w.db.query("UPDATE uploads SET status='approved' WHERE id=$1", [acct.identityDocuments[0].id]);
     acct = (await w.svc.accounts(w.admin.secret)).accounts[0];
     assert.equal(acct.identityDocumentApproved, true);
     assert.equal(acct.nameMatches, false, 'store name and owner name do not match the bank name');
-    await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Checked.', identityChecked: true }), { code: 'NAME_MISMATCH' });
     const ok = await w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'ID checked.', identityChecked: true, idNameMatches: true });
     assert.equal(ok.status, 'verified');
     const row = (await w.db.query<{ ownership_check: string; review_note: string }>('SELECT ownership_check,review_note FROM vendor_payout_accounts WHERE id=$1', [acct.id])).rows[0];
@@ -569,19 +569,21 @@ test('a bank name that matches the owner needs no ID document, and counts as ide
     const e = (await w.db.query('SELECT * FROM vendor_earnings WHERE order_id=$1', [order.id])).rows[0];
     assert.ok(e, 'earning recorded on payment');
     assert.equal((await earningFacts(w.db, e as never)).identityVerified, true);
-    await w.db.query("UPDATE vendor_payout_accounts SET ownership_check='documented_exception' WHERE vendor_id=$1", [w.vendor.id]);
-    assert.equal((await earningFacts(w.db, e as never)).identityVerified, false, 'an exception without an ID does not count');
   } finally { restoreEnv(); await w.db.close(); }
 });
 
-test('a mismatched bank name still needs an approved ID, even with written evidence', async () => {
+test('a mismatched bank name needs no ID: once verified it satisfies the identity hold (founder 2026-12-15)', async () => {
   const w = await world();
   try {
     await w.db.query("UPDATE uploads SET status='rejected' WHERE owner_id=$1 AND purpose='document'", [w.vendor.id]);
-    await w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '999992', accountNumber: '0123456789', accountName: 'John Doe' });
-    await w.db.query("UPDATE vendor_payout_accounts SET resolved_account_name='JOHN DOE',resolved_at=now(),name_matches=false WHERE vendor_id=$1", [w.vendor.id]);
+    await w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '999992', accountNumber: '0123456789', accountName: 'Bukola Ayeni' });
+    await w.db.query("UPDATE vendor_payout_accounts SET resolved_account_name='BUKOLA AYENI',resolved_at=now(),name_matches=false WHERE vendor_id=$1", [w.vendor.id]);
     const acct = (await w.svc.accounts(w.admin.secret)).accounts[0];
-    await assert.rejects(w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'CAC certificate RC123 lists John Doe as sole proprietor of Ada Gifts; checked against bank letter.', identityChecked: true, documentedException: true }), { code: 'IDENTITY_NOT_VERIFIED' });
+    assert.equal(acct.nameMatches, false);
+    assert.equal((await w.svc.reviewAccount(w.admin.secret, acct.id, { version: acct.version, decision: 'verified', note: 'Vendor confirmed by phone.', identityChecked: true })).status, 'verified');
+    const order = await w.paidOrder();
+    const e = (await w.db.query('SELECT * FROM vendor_earnings WHERE order_id=$1', [order.id])).rows[0];
+    assert.equal((await earningFacts(w.db, e as never)).identityVerified, true);
   } finally { restoreEnv(); await w.db.close(); }
 });
 
@@ -602,5 +604,21 @@ test('the review endpoint accepts the "ID shows this name" tick, and asks the ba
     assert.equal(row.ownership_check, 'name_match');
     acct = (await w.svc.accounts(w.admin.secret, 'verified')).accounts[0];
     assert.equal(acct.status, 'verified');
+  } finally { restoreEnv(); await w.db.close(); }
+});
+
+test('an admin can ask a vendor for their ID from the bank account card (once a day)', async () => {
+  const w = await world();
+  try {
+    await w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '999992', accountNumber: '0123456789', accountName: 'John Doe' });
+    const acct = (await w.svc.accounts(w.admin.secret)).accounts[0];
+    const post = () => payoutsResponse(new Request(`http://x/api/admin/payouts/accounts/${acct.id}/request-id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
+      ['admin', 'payouts', 'accounts', acct.id, 'request-id'], w.db, w.admin.secret, new Headers(), { outboxKey: KEY });
+    assert.deepEqual(await (await post())!.json(), { sent: true });
+    assert.deepEqual(await (await post())!.json(), { sent: false });
+    const n = (await w.db.query<{ title: string }>("SELECT title FROM notifications WHERE user_id=$1 AND dedupe_key LIKE 'payout-id-request:%'", [w.vendor.id])).rows;
+    assert.equal(n.length, 1);
+    assert.match(n[0].title, /Upload your ID/);
+    await assert.rejects(w.svc.requestIdDocument(w.vendor.secret, acct.id), { status: 403 });
   } finally { restoreEnv(); await w.db.close(); }
 });

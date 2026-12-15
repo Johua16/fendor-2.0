@@ -43,7 +43,7 @@ export const HOLD_TEXT: Record<HoldReason, string> = {
   agreement_not_accepted: 'Accept the vendor agreement in Settings to get paid.',
   bank_account_not_verified: 'Add a bank account in Settings. Fendora verifies it before paying.',
   vendor_not_approved: 'Your vendor account is not active.',
-  identity_not_verified: 'Fendora needs your ID because your bank account name differs from your name or business name. Upload it in Settings → Vendor readiness.',
+  identity_not_verified: 'Fendora has not verified your bank account yet.',
   fraud_review: 'Fendora is carrying out a routine security check.',
   manual_hold: 'Fendora has paused this payout while it checks something.',
   release_window: 'Delivery confirmed. Payment releases shortly.',
@@ -547,6 +547,22 @@ export function payouts(db: Database, key: string, origin = '', options: { openD
           status: a.status, version: a.version, submittedAt: a.created_at })) };
       });
     },
+    /** Ask the vendor (in-app notification + email) to upload their ID so this bank account can be verified. Once a day per account. */
+    async requestIdDocument(secret: string | undefined, accountId: string) {
+      return tx(async t => {
+        const by = await actor(t, secret, 'admin');
+        const a = (await t.query<Account>('SELECT * FROM vendor_payout_accounts WHERE id=$1', [uuid(accountId)])).rows[0];
+        if (!a) fail(404, 'NOT_FOUND', 'Account not found.');
+        if (a.status !== 'pending_verification') fail(409, 'INVALID_STATE', 'Only a pending account needs an ID.');
+        const day = new Date().toISOString().slice(0, 10);
+        const before = (await t.query('SELECT 1 FROM notifications WHERE user_id=$1 AND dedupe_key=$2', [a.vendor_id, `payout-id-request:${a.id}:${day}`])).rows.length;
+        await notify(t, a.vendor_id, `payout-id-request:${a.id}:${day}`, 'Upload your ID so we can verify your bank account',
+          `The name on your bank account (${a.bank_name} ••••${a.account_last4}) is not the same as the name on your Fendora account, so please send us your ID to confirm the account is yours. Open Settings → Vendor readiness, upload a clear photo of your ID (national ID, driver’s licence, voter’s card or passport) and press Save. If the account is not yours, add one in your own or your business’s name in Settings → Getting paid.`,
+          key, origin, true, '/vendor/settings');
+        if (!before) await t.query('INSERT INTO operation_audit(id,actor_id,subject_id,action,note) VALUES($1,$2,$3,$4,$5)', [randomUUID(), by, a.id, 'payout_account_id_requested', 'Asked the vendor to upload their ID.']);
+        return { sent: !before };
+      });
+    },
     async reviewAccount(secret: string | undefined, accountId: string, input: Record<string, unknown>) {
       const decision = text(input.decision, 'decision', 6, 8);
       let note = text(input.note, 'review note', 5, 1000);
@@ -582,19 +598,15 @@ export function payouts(db: Database, key: string, origin = '', options: { openD
           // Re-check against the owner's own name and business name now, in case their profile name was corrected after submission.
           const owner = (await t.query<{ full_name: string; business_name: string | null }>('SELECT u.full_name,va.business_name FROM users u LEFT JOIN vendor_applications va ON va.user_id=u.id WHERE u.id=$1', [a.vendor_id])).rows[0];
           if (!a.name_matches && ownerNamesMatch(a.resolved_account_name, owner ?? {})) a.name_matches = true;
-          // The reviewer has the approved ID document open and confirms the name on it is the bank's account holder.
-          // Founder decision 2026-12-15: an approved ID is only required when the bank's name does not match.
-          if (!a.name_matches) {
-            const identity = (await t.query<{ ok: boolean }>(`SELECT ${IDENTITY_APPROVED_SQL('$1')} AS ok`, [a.vendor_id])).rows[0]?.ok;
-            if (!identity) fail(409, 'IDENTITY_NOT_VERIFIED', 'The bank’s name does not match this vendor, so approve their ID document first (shown on this card). If they have not uploaded one, ask them to add it in Settings → Vendor readiness.');
+          // Founder decision 2026-12-15 (later the same day): a bank name that differs from the owner's or business
+          // name is a warning, not a block, and no ID is required. The reviewer accepts it; it is recorded as an exception.
+          if (a.name_matches) ownership = 'name_match';
+          else {
+            ownership = 'documented_exception';
+            const why = input.idNameMatches === true ? `Name on the vendor’s approved ID document matches the bank account holder (${a.resolved_account_name}).`
+              : `Bank account name (${a.resolved_account_name}) differs from the vendor’s name; accepted by the reviewer.`;
+            note = `${why} ${note}`.slice(0, 1000);
           }
-          if (!a.name_matches && input.idNameMatches === true) {
-            if (note.trim().length < 5) fail(400, 'INVALID_INPUT', 'Add a review note.');
-            input.documentedException = true;
-            note = `Name on the vendor’s approved ID document matches the bank account holder (${a.resolved_account_name}). ${note}`.slice(0, 1000);
-          }
-          if (!a.name_matches && input.documentedException === true && note.trim().length < 40) fail(400, 'EXCEPTION_EVIDENCE_REQUIRED', 'The bank name does not match the vendor. Describe the evidence that this account belongs to the vendor (at least 40 characters), for example the CAC document or bank letter you checked.');
-          ownership = a.name_matches ? 'name_match' : input.documentedException === true ? 'documented_exception' : fail(409, 'NAME_MISMATCH', 'The bank name does not match the vendor. Reject it, or record a documented exception with evidence.');
         }
         await t.query('UPDATE vendor_payout_accounts SET status=$2,ownership_check=$3,identity_checked=$4,reviewed_by=$5,reviewed_at=now(),review_note=$6,version=version+1 WHERE id=$1', [a.id, decision, ownership, decision === 'verified', by, note]);
         await t.query("INSERT INTO operation_audit(id,actor_id,subject_id,action,note) VALUES($1,$2,$3,$4,$5)", [randomUUID(), by, a.id, `payout_account_${decision}`, note]);
