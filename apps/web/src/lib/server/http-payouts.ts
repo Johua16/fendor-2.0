@@ -24,11 +24,13 @@ import { payoutFlags } from './payout-ledger.ts';
 //         POST /api/admin/payouts/payouts/:id/cancel               {version,reason}
 //         POST /api/admin/payouts/payouts/:id/reconcile            {}
 //         POST /api/admin/payouts/payouts/:id/retry                {}
+//         POST /api/admin/payouts/accounts/:id/request-id          {}  (ask the vendor to upload their ID)
 //         POST /api/admin/payouts/agreement/publish                {confirm,legalReviewReference,noticeDays?}
 const POST_FIELDS: Record<string, string[]> = {
   'verify-delivery': ['method', 'evidenceUploadIds', 'evidenceChecked', 'note', 'exceptionApproved'],
   holds: ['kind', 'reason'], release: ['note'], 'refund-allocation': ['amountKobo', 'kind', 'bearer', 'note', 'requestKey'],
   'clear-block': ['note', 'bankChecked'], waive: ['note'], review: ['version', 'decision', 'note', 'identityChecked', 'documentedException', 'idNameMatches'],
+  'request-id': [],
   approve: ['version', 'fundsConfirmed', 'note'], paid: ['version', 'bankReference', 'bankTransferChecked', 'note'], failed: ['version', 'reason'], cancel: ['version', 'reason'], reconcile: [], retry: [],
 };
 export async function payoutsResponse(req: Request, path: string[], db: Database, secret: string | undefined, headers: Headers, settings: { outboxKey: string; origin?: string }): Promise<Response | null> {
@@ -87,6 +89,7 @@ export async function payoutsResponse(req: Request, path: string[], db: Database
       if (kind === 'earnings' && action === 'refund-allocation') return json(await service.allocateRefund(secret, id, await fields(POST_FIELDS[action])));
       if (kind === 'earnings' && action === 'clear-block') return json(await service.clearPayoutBlock(secret, id, await fields(POST_FIELDS[action])));
       if (kind === 'adjustments' && action === 'waive') return json(await service.waiveRecovery(secret, id, await fields(POST_FIELDS.waive)));
+      if (kind === 'accounts' && action === 'request-id') { await fields(POST_FIELDS['request-id']); return json(await service.requestIdDocument(secret, id)); }
       if (kind === 'accounts' && action === 'review') return json(await service.reviewAccount(secret, id, await fields(POST_FIELDS.review)));
       if (kind === 'payouts' && POST_FIELDS[action]) {
         const input = await fields(POST_FIELDS[action]);

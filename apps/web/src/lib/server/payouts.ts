@@ -547,6 +547,22 @@ export function payouts(db: Database, key: string, origin = '', options: { openD
           status: a.status, version: a.version, submittedAt: a.created_at })) };
       });
     },
+    /** Ask the vendor (in-app notification + email) to upload their ID so this bank account can be verified. Once a day per account. */
+    async requestIdDocument(secret: string | undefined, accountId: string) {
+      return tx(async t => {
+        const by = await actor(t, secret, 'admin');
+        const a = (await t.query<Account>('SELECT * FROM vendor_payout_accounts WHERE id=$1', [uuid(accountId)])).rows[0];
+        if (!a) fail(404, 'NOT_FOUND', 'Account not found.');
+        if (a.status !== 'pending_verification') fail(409, 'INVALID_STATE', 'Only a pending account needs an ID.');
+        const day = new Date().toISOString().slice(0, 10);
+        const before = (await t.query('SELECT 1 FROM notifications WHERE user_id=$1 AND dedupe_key=$2', [a.vendor_id, `payout-id-request:${a.id}:${day}`])).rows.length;
+        await notify(t, a.vendor_id, `payout-id-request:${a.id}:${day}`, 'Upload your ID so we can verify your bank account',
+          `The name on your bank account (${a.bank_name} ••••${a.account_last4}) is not the same as the name on your Fendora account, so we need to see your ID before we can pay you there. Open Settings → Vendor readiness, upload a clear photo of your ID (national ID, driver’s licence, voter’s card or passport) and press Save. If the account is not yours, add one in your own or your business’s name in Settings → Getting paid.`,
+          key, origin, true, '/vendor/settings');
+        if (!before) await t.query('INSERT INTO operation_audit(id,actor_id,subject_id,action,note) VALUES($1,$2,$3,$4,$5)', [randomUUID(), by, a.id, 'payout_account_id_requested', 'Asked the vendor to upload their ID.']);
+        return { sent: !before };
+      });
+    },
     async reviewAccount(secret: string | undefined, accountId: string, input: Record<string, unknown>) {
       const decision = text(input.decision, 'decision', 6, 8);
       let note = text(input.note, 'review note', 5, 1000);

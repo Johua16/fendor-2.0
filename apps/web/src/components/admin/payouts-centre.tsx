@@ -187,16 +187,25 @@ function Accounts({ onChange }: { onChange: () => void }) {
     try { await reviewUpload(documentId, status, status === 'approved' ? `ID document checked while reviewing ${a.bankName} ••${a.last4}.` : `ID document rejected while reviewing ${a.bankName} ••${a.last4}.`); setNotice(status === 'approved' ? 'ID document approved. You can verify the bank account now.' : 'ID document rejected. The vendor has been told.'); await load(); onChange(); }
     catch (e) { setNotice(message(e, 'That did not work.')); } finally { setBusy(false); }
   }
+  async function askForId(a: AdminAccount) {
+    setBusy(true);
+    try { const r = await adminPayouts<{ sent: boolean }>(`accounts/${a.id}/request-id`, {}); setNotice(r.sent ? `We emailed ${a.vendor ?? 'the vendor'} and left them a notification asking for their ID.` : `${a.vendor ?? 'The vendor'} was already asked today.`); }
+    catch (e) { setNotice(message(e, 'That did not work.')); } finally { setBusy(false); }
+  }
   return <>
     {notice && <div className={styles.notice}>{notice}</div>}
     {rows.length ? rows.map(a => { const pending = a.identityDocuments.filter(d => d.status === 'pending'); return <section key={a.id} className={styles.panel}>
       <div className={styles.panelHead}><div><small>{a.vendor ?? 'Vendor'} · submitted {when(a.submittedAt)}</small><h2>{a.bankName} ••{a.last4}</h2></div></div>
       <dl className={styles.facts}><dt>Name the vendor gave</dt><dd>{a.nameGiven}</dd><dt>Name the bank returned</dt><dd>{a.resolvedName ?? 'Not checked with the bank yet'}</dd><dt>Vendor owner</dt><dd>{a.owner}</dd><dt>Matches owner or business</dt><dd>{a.nameMatches === null ? 'Unknown' : a.nameMatches ? 'Yes' : 'No: check it against their ID'}</dd>
-        <dt>ID document</dt><dd>{a.identityDocumentApproved ? 'Approved' : a.nameMatches ? 'Not needed: the bank’s name matches' : pending.length ? 'Uploaded, waiting for your approval' : 'Not uploaded yet: ask the vendor to add it in Settings → Vendor readiness'}</dd>{a.sharedWithAnotherVendor && <><dt>Warning</dt><dd>Another vendor uses this bank account</dd></>}</dl>
+        <dt>ID document</dt><dd>{a.identityDocumentApproved ? 'Approved' : a.nameMatches ? 'Not needed: the bank’s name matches' : pending.length ? 'Uploaded, waiting for your approval' : 'Not uploaded yet'}</dd>{a.sharedWithAnotherVendor && <><dt>Warning</dt><dd>Another vendor uses this bank account</dd></>}</dl>
       {!a.identityDocumentApproved && !a.nameMatches && pending.map(d => <div key={d.id} className={styles.action} style={{ padding: 14 }}>
         <span>ID document uploaded {when(d.uploadedAt)}. Open it, check the name and photo, then approve it.</span>
         <div><a className={styles.secondary} href={`/api/media/${d.id}`} target="_blank" rel="noreferrer">Open ID document</a><button type="button" className={styles.primary} disabled={busy} onClick={() => void approveId(a, d.id, 'approved')}>Approve ID</button><button type="button" className={styles.secondary} disabled={busy} onClick={() => void approveId(a, d.id, 'rejected')}>Reject ID</button></div>
       </div>)}
+      {!a.identityDocumentApproved && !a.nameMatches && !pending.length && <div className={styles.action} style={{ padding: 14 }}>
+        <span>{a.vendor ?? 'This vendor'} has not uploaded an ID yet.</span>
+        <div><button type="button" className={styles.primary} disabled={busy} onClick={() => void askForId(a)}>Ask vendor for ID</button></div>
+      </div>}
       <form className={styles.action} style={{ padding: 14 }} onSubmit={ev => { ev.preventDefault(); const submitter = (ev.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null; void review(a, new FormData(ev.currentTarget), submitter?.value === 'rejected' ? 'rejected' : 'verified'); }}>
         <label className={styles.check}><input type="checkbox" name="identity" /> {a.nameMatches ? 'I checked the bank’s account name belongs to this vendor' : 'I checked the vendor’s ID matches the account holder'}</label>
         {a.nameMatches === false && <div className={styles.error} role="alert"><b>The bank’s name is not the owner’s or the business’s name on Fendora.</b> The bank says “{a.resolvedName}”; the owner is {a.owner}{a.vendor ? ` and the store is ${a.vendor}` : ''}. If the vendor’s ID shows “{a.resolvedName}”, tick the box below. Otherwise reject it unless you hold written evidence (CAC document, bank letter).</div>}

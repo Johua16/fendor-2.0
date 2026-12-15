@@ -604,3 +604,19 @@ test('the review endpoint accepts the "ID shows this name" tick, and asks the ba
     assert.equal(acct.status, 'verified');
   } finally { restoreEnv(); await w.db.close(); }
 });
+
+test('an admin can ask a vendor for their ID from the bank account card (once a day)', async () => {
+  const w = await world();
+  try {
+    await w.svc.submitPayoutAccount(w.vendor.secret, { bankCode: '999992', accountNumber: '0123456789', accountName: 'John Doe' });
+    const acct = (await w.svc.accounts(w.admin.secret)).accounts[0];
+    const post = () => payoutsResponse(new Request(`http://x/api/admin/payouts/accounts/${acct.id}/request-id`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
+      ['admin', 'payouts', 'accounts', acct.id, 'request-id'], w.db, w.admin.secret, new Headers(), { outboxKey: KEY });
+    assert.deepEqual(await (await post())!.json(), { sent: true });
+    assert.deepEqual(await (await post())!.json(), { sent: false });
+    const n = (await w.db.query<{ title: string }>("SELECT title FROM notifications WHERE user_id=$1 AND dedupe_key LIKE 'payout-id-request:%'", [w.vendor.id])).rows;
+    assert.equal(n.length, 1);
+    assert.match(n[0].title, /Upload your ID/);
+    await assert.rejects(w.svc.requestIdDocument(w.vendor.secret, acct.id), { status: 403 });
+  } finally { restoreEnv(); await w.db.close(); }
+});
