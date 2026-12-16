@@ -21,7 +21,7 @@ test('the 14 Dec 2026 drafts can only be published once every reviewer note is r
 
 test('the drafts keep the founder commission and consumer-rights wording', () => {
   const vendors = JSON.stringify(DEC_2026_POLICIES.vendors);
-  assert.match(vendors, /10% where Product Price is at least NGN 1,000 and up to and including NGN 100,000; it is 3% where Product Price exceeds NGN 100,000/);
+  assert.match(vendors, /10% where Product Price is up to and including NGN 100,000 \(including Product Prices below NGN 1,000\); it is 3% where Product Price exceeds NGN 100,000/);
   assert.match(JSON.stringify(DEC_2026_POLICIES.terms), /does not remove statutory rights|Nothing here establishes a blanket “no refund” rule/);
   for (const kind of ['terms', 'privacy', 'refunds', 'vendors'] as const) assert.ok(DEC_2026_POLICIES[kind].sections.length >= 10, kind);
 });

@@ -15,6 +15,12 @@ export const FOUNDER_SCHEDULE_V1_TIERS: CommissionTier[] = [
   { minUnitKobo: 10_000_001, maxUnitKobo: null, rateBps: 300 },
 ];
 
+/** Founder decision 16 Dec 2026 (migration 030): 10% also applies below ₦1,000. */
+export const FOUNDER_SCHEDULE_V2_TIERS: CommissionTier[] = [
+  { minUnitKobo: 1, maxUnitKobo: 10_000_000, rateBps: 1000 },
+  { minUnitKobo: 10_000_001, maxUnitKobo: null, rateBps: 300 },
+];
+
 export type QuoteFacts = {
   quantity: number;
   /** What the customer was charged for the products, after any flash sale but before a promo code. */

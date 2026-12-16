@@ -1,29 +1,29 @@
-// DRAFT FOR LEGAL REVIEW: NOT APPROVED, NOT PUBLISHED.
-// Vendor Marketplace Agreement and Commission Schedule, based on Fendora's Legal, Trust & Governance
-// Review Pack v0.9 (14 Dec 2026, document 03), with Schedule 2 filled in from how payouts actually
-// work in this app. An administrator can publish it as version 1 only after the open decisions below
-// are resolved (empty list), counsel has reviewed it, and the founder/finance approver types the
-// confirmation. Publishing stores this exact body and its SHA-256; vendors accept that stored version.
-// Changing this file after publication does not change what any vendor accepted: publish a new version.
-// The same text is in docs/legal/vendor-marketplace-agreement-v1-DRAFT.md for review.
+// Vendor Marketplace Agreement and Commission Schedule, version 1. Based on Fendora's Legal, Trust &
+// Governance Review Pack v0.9 (14 Dec 2026, document 03). The founder settled its open decisions on
+// 16 Dec 2026 (keep the N100,000 jump, 10% below N1,000, Schedule 2 approved, CEO authorises dispute
+// settlements, proceed before tax advice and counsel review). NOT YET PUBLISHED: an administrator
+// publishes it from Admin > Vendor payouts > Agreement (payout approvers only, typed confirmation).
+// Publishing stores this exact body and its SHA-256; vendors accept that stored version. Changing this
+// file after publication does not change what any vendor accepted: publish a new version instead.
+// The same text is in docs/legal/vendor-marketplace-agreement-v1-DRAFT.md.
 
 export const AGREEMENT_DRAFT_VERSION = 1;
 export const AGREEMENT_DRAFT_TITLE = 'Vendor Marketplace Agreement and Commission Schedule';
 
 /** Decisions the review pack leaves to the founder, counsel or tax adviser. Publishing is refused
  * until this list is empty: remove an item only when the decision is recorded (and the text updated). */
-export const AGREEMENT_DRAFT_OPEN_DECISIONS: string[] = [
-  'Founder: confirm commission is earned per completed item sale (not per listing) and keep or redesign the ₦100,000 fee cliff.',
-  'Founder: set the commission for products priced below ₦1,000 (Schedule 1 currently says "to be approved").',
-  'Founder: approve Schedule 2 settlement terms (48-hour release, pilot approval of each payout, Fendora bears processing fees, 30-day statement disputes, refund set-off after payout).',
-  'Board/CEO: confirm the authorised signatory for vendor dispute settlements (Schedule 2(j)).',
-  'Nigerian tax adviser: confirm VAT/withholding treatment of commission and vendor settlements (Schedule 2(h)).',
-  'Nigerian counsel: review the final agreement, clickwrap wording and record format.',
+export const AGREEMENT_DRAFT_OPEN_DECISIONS: string[] = [];
+
+/** Still outstanding, but the founder chose (16 Dec 2026) to go ahead without waiting for them.
+ * They do not block publishing; record the outcome here and publish a new version if text changes. */
+export const AGREEMENT_FOLLOW_UPS = [
+  'Nigerian tax adviser: VAT/withholding treatment of commission and vendor settlements (Schedule 2(h) says tax applies only as the law requires).',
+  'Nigerian counsel: review of the agreement, clickwrap wording and record format.',
 ];
 
 /** Plain-language fee summary shown directly above the accept checkbox (review pack document 11, step 3). */
 export const AGREEMENT_DRAFT_SUMMARY = [
-  'For each successfully completed product sale, Fendora deducts 10% of the item selling price from ₦1,000 to ₦100,000 (inclusive) and 3% of the entire item selling price above ₦100,000. A different policy for items below ₦1,000 has not yet been adopted.',
+  'For each successfully completed product sale, Fendora deducts 10% of the item selling price up to ₦100,000 (inclusive) and 3% of the entire item selling price above ₦100,000.',
   'Commission is calculated on each entire product selling price, not only on the amount above ₦100,000. It does not apply to separately displayed delivery or packaging charges.',
   'You are paid after the gift is delivered and the delivery is independently confirmed, not when the customer pays.',
   'Payouts go only to a bank account in your or your business’s name that Fendora has verified, and can be held while a refund, chargeback, dispute or fraud check is open.',
@@ -54,13 +54,13 @@ The Vendor shall provide accurate legal/trading name, contact details, pickup lo
 The Vendor controls its lawful advertised Product Price, stock availability, quality, specifications and fulfilment readiness. Each listing must be authentic, non-misleading, accurately photographed and categorised; any trademark or image must be owned or properly licensed. The Vendor must promptly confirm stock and selling price before Fendora accepts customer payment. No bait-and-switch, undisclosed substitutions, fake discounts or artificial splitting of listings/transactions to avoid commissions. Fendora may reject, pause or remove unlawful, unsafe, counterfeit or misleading offers, with a written reason and appeal route where practicable.
 
 5. COMMISSION AND THE AGREED COMMERCIAL BASIS
-Upon a Completed Sale, Fendora earns the Commission on each product unit using Schedule 1. Commission is not charged merely for uploading a product. The applicable percentage is determined by the final Product Price of the whole item; it is not a marginal or graduated calculation. The rate is 10% where Product Price is at least NGN 1,000 and up to and including NGN 100,000; it is 3% where Product Price exceeds NGN 100,000. Prices below NGN 1,000 require a further written policy decision and may not have a commission calculated under this schedule until the decision is approved. Calculations use naira and kobo with standard rounding to the nearest kobo. Multiple units are calculated per unit and summed; returns and legitimate reversals are recorded as corresponding credits, not hidden forfeitures.
+Upon a Completed Sale, Fendora earns the Commission on each product unit using Schedule 1. Commission is not charged merely for uploading a product. The applicable percentage is determined by the final Product Price of the whole item; it is not a marginal or graduated calculation. The rate is 10% where Product Price is up to and including NGN 100,000 (including Product Prices below NGN 1,000); it is 3% where Product Price exceeds NGN 100,000. Calculations use naira and kobo with standard rounding to the nearest kobo. Multiple units are calculated per unit and summed; returns and legitimate reversals are recorded as corresponding credits, not hidden forfeitures.
 
 6. SCOPE OF DEDUCTIONS AND TRANSPARENT STATEMENTS
 Unless Fendora separately publishes and the Vendor accepts a different lawful schedule, Commission applies only to Product Price and not separately displayed delivery fees, packaging fees, mandatory taxes, or payment-provider charges. Payment-provider fees, refunds, chargebacks, vendor-funded discounts, penalties or authorised recovery amounts shall be individually itemised and deducted only if disclosed in advance, legitimately incurred, evidenced, and permitted by these Terms and applicable law. Any taxes applicable to Fendora's fee will be separately calculated as required by law after confirmation by Fendora's tax adviser. Fendora will make an itemised order ledger available showing original unit price, discount, Product Price, rate, commission, separate fees, refund adjustments and Vendor settlement.
 
 7. PAYMENT COLLECTION AND SETTLEMENT
-Where platform payments are enabled, Fendora or its licensed payment service provider may collect customer payments for the order as described at checkout. Funds held for refunds, chargebacks or fraud reviews shall be handled with appropriate segregation and records; Fendora must not inaccurately represent itself as a bank or escrow provider. Vendor settlement is due only for cleared, eligible Completed Sales less documented lawful deductions. The payout cycle, settlement reserve (if any), supported bank accounts and dispute window must be approved in Schedule 2 before live onboarding. Fendora will not unilaterally invent a payout deadline or charge. The Vendor may dispute an entry via officialfendora@gmail.com, and Fendora must investigate and provide its calculation/evidence.
+Where platform payments are enabled, Fendora or its licensed payment service provider may collect customer payments for the order as described at checkout. Funds held for refunds, chargebacks or fraud reviews shall be handled with appropriate segregation and records; Fendora must not inaccurately represent itself as a bank or escrow provider. Vendor settlement is due only for cleared, eligible Completed Sales less documented lawful deductions. The payout cycle, settlement reserve (if any), supported bank accounts and dispute window are set out in Schedule 2. Fendora will not unilaterally invent a payout deadline or charge. The Vendor may dispute an entry via officialfendora@gmail.com, and Fendora must investigate and provide its calculation/evidence.
 
 8. VENDOR PREPARATION AND HANDOVER TO COURIER
 The Vendor shall inspect goods and confirm correct variant, quantity, freshness and condition, take appropriate product and packaging photographs, seal and label the parcel, record weight and dimensions and make it available at the confirmed pickup window. The Vendor must not disclose confidential recipient information to unnecessary staff or third parties. The courier's external-package pickup confirmation transfers physical custody to the courier as specified in the applicable delivery agreement; the Vendor remains responsible for defects, misdescription, incorrect items and inadequate packaging attributable to it. Third-party courier responsibility is governed by the courier's own contract and applicable law.
@@ -91,10 +91,10 @@ Notice to Fendora: officialfendora@gmail.com; registered address: 15 Ohafia Road
 
 SCHEDULE 1 - VENDOR COMMISSION SCHEDULE
 Unit product selling price (NGN) | Commission rate | Calculation rule
-NGN 1,000 to NGN 100,000 inclusive | 10% | 10% x the entire Product Price
+Up to and including NGN 100,000 | 10% | 10% x the entire Product Price
 Above NGN 100,000 | 3% | 3% x the entire Product Price
-Below NGN 1,000 | To be approved | No commission is calculated until a rate is approved and published; the Vendor is told the rate before such a sale is settled.
 Examples (unit Product Price: commission, Vendor proceeds before other lawful deductions):
+NGN 500: NGN 50, NGN 450
 NGN 1,000: NGN 100, NGN 900
 NGN 50,000: NGN 5,000, NGN 45,000
 NGN 100,000: NGN 10,000, NGN 90,000
@@ -112,4 +112,4 @@ SCHEDULE 2 - SETTLEMENT AND OPERATIONAL PARTICULARS
 (g) Payment-provider charges: card and payment processing fees are borne by Fendora unless Fendora gives notice of a change under clause 13.
 (h) Taxes: any tax on Fendora's commission or withholding on Vendor settlements is applied only as required by law, as confirmed by Fendora's tax adviser, and shown separately on the Vendor's statement.
 (i) Statements and disputes: the Vendor can view and download an itemised statement in the vendor dashboard and may dispute an entry within 30 days by contacting officialfendora@gmail.com with the order reference.
-(j) Authorised signatory for vendor dispute settlements: Fendora's Chief Executive Officer or a person the Chief Executive Officer authorises in writing.`;
+(j) Vendor disputes: the Fendora support team handles each dispute, and Fendora's Chief Executive Officer authorises its settlement.`;

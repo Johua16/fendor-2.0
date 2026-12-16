@@ -10,7 +10,7 @@ import { remedies } from '../src/lib/server/remedies.ts';
 import { payouts, namesMatch, reconciliationReport } from '../src/lib/server/payouts.ts';
 import { payoutsResponse } from '../src/lib/server/http-payouts.ts';
 import { deriveState, eligibilityReasons, earningFacts, sweepEarnings, type EarningFacts } from '../src/lib/server/payout-ledger.ts';
-import { calculateCommission, validateTiers, FOUNDER_SCHEDULE_V1_TIERS, CommissionError } from '../src/lib/server/commission.ts';
+import { calculateCommission, validateTiers, FOUNDER_SCHEDULE_V1_TIERS, FOUNDER_SCHEDULE_V2_TIERS, CommissionError } from '../src/lib/server/commission.ts';
 import { sandboxBank, parsePaystackPayoutEvent } from '../src/lib/server/payout-providers.ts';
 import { digest, token } from '../src/lib/server/security.ts';
 import { AGREEMENT_DRAFT_BODY } from '../src/lib/legal/vendor-agreement-draft.ts';
@@ -36,7 +36,7 @@ test('the discontinuity just above ₦100,000 is preserved, not smoothed', () =>
   assert.equal(above.commissionKobo, 300_000); // 3% of ₦100,000.01 = ₦3,000.0003 → rounds to ₦3,000.00
   assert.ok(above.vendorEarningsKobo - at.vendorEarningsKobo === 700_001);
 });
-test('below ₦1,000 has no rate: the sale is flagged for a founder decision, never guessed', () => {
+test('schedule version 1: below ₦1,000 has no rate: the sale is flagged for a founder decision, never guessed', () => {
   const r = calculateCommission(schedule, { quantity: 1, customerSubtotalKobo: 99_999 });
   assert.equal(r.status, 'rate_undecided');
   assert.equal(r.commissionKobo, 0);
@@ -377,9 +377,11 @@ test('fail closed: no earnings without the ledger flag, no payouts without the p
     await assert.rejects(w.svc.createPayout(w.admin.secret, { vendorId: w.vendor.id, requestKey: randomUUID() }), { code: 'PAYOUTS_DISABLED' });
     process.env.PAYOUTS_ENABLED = 'true';
     await assert.rejects(w.svc.createPayout(w.admin.secret, { vendorId: w.vendor.id, requestKey: randomUUID() }), { code: 'PROVIDER_ARRANGEMENT_UNCONFIRMED' });
-    // vendor side never sees payouts for products under ₦1,000 without a founder decision
+    // a schedule with no rate for the price (version 1 below ₦1,000) holds the sale rather than guessing
     const small = await world({ priceKobo: 50_000 });
     try {
+      await small.db.query("UPDATE commission_schedules SET status='retired' WHERE version=2");
+      await small.db.query("UPDATE commission_schedules SET status='active' WHERE version=1");
       const o = await small.paidOrder();
       const e = await small.earning(o.id);
       assert.equal((await small.db.query('SELECT calculation_status FROM vendor_earnings WHERE id=$1', [e.id])).rows[0].calculation_status, 'rate_undecided');
@@ -494,10 +496,11 @@ test('a bank account whose name does not match is a warning: the reviewer can ve
 test('the agreement cannot be published while the review pack leaves decisions open', async () => {
   const w = await world();
   try {
-    const strict = payouts(w.db, KEY);
+    const strict = payouts(w.db, KEY, '', { openDecisions: ['Founder: example decision still open.'] });
     await assert.rejects(strict.publishAgreement(w.finance.secret, { confirm: 'PUBLISH VERSION 1', legalReviewReference: 'TEST counsel memo 1' }), { code: 'AGREEMENT_DECISIONS_OPEN' });
     assert.equal((await w.db.query('SELECT 1 FROM vendor_agreement_versions')).rows.length, 0);
     assert.ok((await strict.draftAgreement(w.admin.secret)).openDecisions.length > 0);
+    assert.deepEqual((await payouts(w.db, KEY).draftAgreement(w.admin.secret)).openDecisions, [], 'founder settled every decision on 16 Dec 2026');
   } finally { restoreEnv(); await w.db.close(); }
 });
 
@@ -620,5 +623,23 @@ test('an admin can ask a vendor for their ID from the bank account card (once a 
     assert.equal(n.length, 1);
     assert.match(n[0].title, /Upload your ID/);
     await assert.rejects(w.svc.requestIdDocument(w.vendor.secret, acct.id), { status: 403 });
+  } finally { restoreEnv(); await w.db.close(); }
+});
+
+test('schedule version 2 (migration 030): 10% below ₦1,000, the ₦100,000 jump kept, and it is the active schedule', async () => {
+  const v2 = { tiers: FOUNDER_SCHEDULE_V2_TIERS };
+  validateTiers(FOUNDER_SCHEDULE_V2_TIERS);
+  for (const [price, fee] of [[500, 50], [999, 99.9], [1_000, 100], [100_000, 10_000], [100_001, 3_000.03], [250_000, 7_500]]) {
+    const r = calculateCommission(v2, { quantity: 1, customerSubtotalKobo: naira(price) });
+    assert.equal(r.status, 'ok'); assert.equal(r.commissionKobo, naira(fee), `fee for ₦${price}`);
+  }
+  const w = await world({ priceKobo: 50_000 });
+  try {
+    const active = (await w.db.query<{ version: number; tiers: unknown }>("SELECT version,tiers FROM commission_schedules WHERE status='active'")).rows;
+    assert.equal(active.length, 1); assert.equal(active[0].version, 2); assert.deepEqual(active[0].tiers, FOUNDER_SCHEDULE_V2_TIERS);
+    const { id } = await w.paidOrder();
+    const e = await w.earning(id);
+    assert.equal(Number(e.commission_kobo), 5_000); // 10% of ₦500
+    assert.ok(!e.hold_reasons.includes('commission_rate_undecided'));
   } finally { restoreEnv(); await w.db.close(); }
 });
