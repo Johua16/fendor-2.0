@@ -1,3 +1,4 @@
+import { currentPolicies } from '../src/lib/legal/policy-versions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, createHash } from 'node:crypto';
@@ -512,7 +513,7 @@ test('vendor agreement acceptance keeps the exact checkbox wording and gives the
     const row = (await w.db.query<{ acceptance_text: string; privacy_notice_version: string; action_type: string; body_sha256: string }>('SELECT acceptance_text,privacy_notice_version,action_type,body_sha256 FROM vendor_agreement_acceptances WHERE vendor_id=$1', [w.vendor.id])).rows[0];
     assert.match(row.acceptance_text, /^I confirm I am authorised to act for this vendor .*\(version 1\)\. I understand the 10% \/ 3% commission rates on completed sales\.$/);
     assert.equal(row.action_type, 'explicit_checkbox_submit');
-    assert.equal(row.privacy_notice_version, '2026-11-07');
+    assert.equal(row.privacy_notice_version, currentPolicies().privacy);
     const copy = await w.svc.agreementCopy(w.vendor.secret);
     assert.match(copy.text, /^ACCEPTANCE RECEIPT\nYou accepted Vendor Marketplace Agreement and Commission Schedule version 1 on \d{4}-/);
     assert.ok(copy.text.includes(row.body_sha256));

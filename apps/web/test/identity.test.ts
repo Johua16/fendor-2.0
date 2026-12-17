@@ -1,3 +1,4 @@
+import { currentPolicies } from '../src/lib/legal/policy-versions.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -39,7 +40,7 @@ test('database-backed identity and vendor lifecycle', async () => {
     await assert.rejects(api.apply(vendor.secret,{...application,acceptedTerms:undefined}),{code:'TERMS_REQUIRED'});
     const submitted=await api.apply(vendor.secret,application);
     const accepted=(await db.query<{policy:string;version:string;source:string;acceptance_text:string}>("SELECT a.policy,a.version,a.source,a.acceptance_text FROM policy_acceptances a JOIN users u ON u.id=a.user_id WHERE u.email='vendor@example.com' ORDER BY a.source,a.policy")).rows;
-    assert.deepEqual(accepted.map(a=>`${a.source}:${a.policy}:${a.version}`),['signup:privacy:2026-11-07','signup:terms:2026-11-07','signup:vendor_terms:2026-11-07','vendor_application:terms:2026-11-07','vendor_application:vendor_terms:2026-11-07']);
+    assert.deepEqual(accepted.map(a=>`${a.source}:${a.policy}:${a.version}`),(()=>{const v=currentPolicies();return [`signup:privacy:${v.privacy}`,`signup:terms:${v.terms}`,`signup:vendor_terms:${v.vendorTerms}`,`vendor_application:terms:${v.terms}`,`vendor_application:vendor_terms:${v.vendorTerms}`];})());
     assert.match(accepted[0].acceptance_text,/Vendor Agreement/);
     await assert.rejects(db.query("UPDATE policy_acceptances SET version='x'"),/append-only/);
     await assert.rejects(api.signup({email:'noterms@example.com',password:pass,fullName:'No Terms',accountType:'customer'}),{code:'TERMS_REQUIRED'});
