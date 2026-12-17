@@ -122,7 +122,7 @@ See 06 and 09. Customer, vendor and admin messages are generated per order event
 - High-value ceiling (proposed ₦300,000).
 - Who pays extra logistics charges (configurable, undecided).
 - Vendor verified tick and Premium plans (open PR #108).
-- Vendor agreement publication in the payouts centre (pending).
+- Vendor agreement v1: reported published 17 Dec 2026 (project chat); vendors accept it in Settings → Getting paid. Paying vendors remains off.
 
 ## 4. Rules requiring management confirmation
 

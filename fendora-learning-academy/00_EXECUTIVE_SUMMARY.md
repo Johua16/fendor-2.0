@@ -26,11 +26,11 @@ A diaspora-to-Nigeria gifting marketplace on Next.js 16 / Cloudflare Workers wit
 | Verified (local runtime, enabled in prod config) | 59 | Safe to teach |
 | Verified operational in production (earlier live tests) | 2 | Paystack payment; refund recording |
 | Implemented, not runtime-verified here | 15 | Teach after a light check |
-| Feature-flagged off | 10 | Logistics (shipments, parcel checklist, pickup area, control centre, purge), vendor payouts (earnings, bank account, agreement, payouts centre), SMS/WhatsApp updates |
+| Feature-flagged off | 7 | Logistics (shipments, parcel checklist, pickup area, control centre, purge), paying vendors (payouts centre), SMS/WhatsApp updates |
 | Disabled | 2 | Review-access gate, simulated payment |
 | Partial | 3 | Product variations, vendor review screen, reports/exports |
 | Placeholder | 1 | Newsletter subscribe |
-| Needs confirmation | 2 | Flutterwave/PayPal; manual bank-transfer instructions |
+| Needs confirmation | 5 | Flutterwave/PayPal; manual bank-transfer instructions; vendor earnings page, payout bank account and agreement acceptance (agreement published 17 Dec, so the earnings ledger is likely on) |
 | Planned (open PR) | 1 | Verified tick + vendor Premium (PR #108) |
 | Not implemented | 8 | "Find this product for me", geolocation, customer suspension, chosen delivery date, vendor withdrawal requests, vendor reliability score, admin customer list, category management |
 
@@ -38,7 +38,7 @@ A diaspora-to-Nigeria gifting marketplace on Next.js 16 / Cloudflare Workers wit
 
 1. The **core order loop works end to end** (verified locally across 12 order scenarios) and is well protected: state machine with DB checks, idempotency, two-person rules (`SELF_REVIEW`, `FOUR_EYES`), payment mismatch → financial hold, chat blocks phone numbers.
 2. **Only Paystack** is a confirmed customer payment method. Training must not mention other methods until confirmed.
-3. **Payouts and logistics are built but switched off.** Vendor lessons on getting paid (B12) and parcels (B16) and admin lessons C14/C15 must wait.
+3. **Paying vendors and logistics are built but switched off.** The vendor agreement is published (17 Dec) and earnings are likely being recorded, but no money is paid out yet. Vendor lessons on getting paid (B12) and parcels (B16) and admin lessons C14/C15 must wait.
 4. **Copy issues visible on screen** should be fixed before filming: "Verified listing: reviewed before publication" (vendors self-publish), "Fendor" spelling in errors, raw IDs in notifications, a non-working admin search box.
 5. **Brand inputs are incomplete**: a single SVG logo, three slightly different oranges, product in Arial vs films in Inter Tight/Instrument Serif; existing film assets include unlicensed music (AKAI, review-only), a CapCut voice-over and vendor photos needing permission; the commercial shows Lagos rather than Abuja.
 

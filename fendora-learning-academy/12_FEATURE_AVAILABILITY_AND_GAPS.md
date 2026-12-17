@@ -9,12 +9,12 @@ Audited commit: `0cd7d51` (17 Dec 2026). The full per-feature table is in `featu
 | `VERIFIED_LOCAL` (59) | **Implemented, runtime-verified** on a local build of the audited commit with fictional data; enabled in production config. Not re-verified on the live site in this audit. | Yes |
 | `LIVE_REPORTED` (2) | **Verified operational** in production by earlier founder-approved live tests (₦300 and ₦5,200 Paystack payments; refund drill 15–16 Dec), recorded in project history. Not repeated in this audit. | Yes |
 | `IMPLEMENTED` (15) | **Implemented but not runtime-verified** in this audit (e.g. needs email or Paystack keys); enabled by config. | Yes, with a light check before filming |
-| `FLAGGED_OFF` (10) | **Feature-flagged**, off in production. | **No** — "coming soon" at most, and only with founder approval |
+| `FLAGGED_OFF` (7) | **Feature-flagged**, off in production. | **No** — "coming soon" at most, and only with founder approval |
 | `DISABLED` (2) | **Implemented but disabled** (test-only gates). | No |
 | `PARTIAL` (3) | **Partial**: some parts exist. | Only the existing part |
 | `PLACEHOLDER` (1) | **Placeholder** UI with no behaviour. | No |
 | `NOT_IMPLEMENTED` (8) | **Planned / requested** in the brief or docs; no code. | No |
-| `CONFIRM` (2) | **Needs confirmation** (depends on secrets not visible to the audit). | No, until confirmed |
+| `CONFIRM` (5) | **Needs confirmation** (depends on secrets or live data not visible to the audit). | No, until confirmed |
 | `IN_REVIEW` (1) | Open PR, not merged (**Planned**). | No |
 
 No feature was found to be **Deprecated** in the current code (older Neon/Netlify/Supabase hosting is retired infrastructure, not a user feature).
@@ -29,10 +29,7 @@ Totals: **103 features** (customer 47, vendor 27, admin 25, system 4).
 | C31 | Shipment progress + 6-digit recipient delivery code | `LOGISTICS_ENABLED` (Worker secret, set true 10 Dec for testing) **and** an active provider + rate card; `LOGISTICS_CHECKOUT_GATE` | JAM-Forte contract/API; activate provider in admin |
 | V11 | Vendor parcel checklist | `LOGISTICS_ENABLED` | as above |
 | V12 | Vendor pickup area | `LOGISTICS_ENABLED` | as above |
-| V16 | Payments & Revenue (vendor earnings) | `PAYOUT_LEDGER_ENABLED` | Founder |
-| V17 | Bank account for payouts | ledger flag; UI present | Founder |
-| V18 | Accept vendor agreement | agreement must be **published** in admin | Founder publishes agreement |
-| A17 | Vendor payouts centre | `PAYOUT_LEDGER_ENABLED`, `PAYOUTS_ENABLED`, `PAYOUT_PROVIDER_ARRANGEMENT_APPROVED`, `PAYOUT_APPROVER_IDS` (set 17 Dec), `PAYOUT_FOUR_EYES`, `PAYOUT_RELEASE_HOURS` (48), `PAYOUT_AUTOMATED_TRANSFERS` | Founder + Paystack delayed-settlement confirmation |
+| A17 | Vendor payouts centre (paying vendors) | `PAYOUTS_ENABLED`, `PAYOUT_PROVIDER_ARRANGEMENT_APPROVED`, `PAYOUT_APPROVER_IDS` (set 17 Dec), `PAYOUT_FOUR_EYES`, `PAYOUT_RELEASE_HOURS` (48), `PAYOUT_AUTOMATED_TRANSFERS` | Founder + Paystack delayed-settlement confirmation |
 | A18 | Logistics control centre | `LOGISTICS_ENABLED`; providers `fendora-own` and `jam-forte` are **inactive**; JAM-Forte has 13 unconfirmed terms and no rate card | Contract terms, then activation |
 | S04 | Logistics data-retention purge | `LOGISTICS_RETENTION_PURGE` + typed "PURGE n" | Legal retention decision |
 
@@ -50,6 +47,7 @@ Production note: `LOGISTICS_ENABLED` was set as a Worker **secret** on 10 Dec fo
 | C07 | Newsletter "Subscribe" | Placeholder | Shows "You’re on the Fendora updates list." but stores nothing |
 | C25 | Flutterwave and PayPal | Needs confirmation | Code present; only offered if keys are set and public checkout is on. Not seen configured. |
 | C27 | Manual bank-transfer instructions | Needs confirmation | Shown only if `PAYMENT_BANK_NAME/ACCOUNT_NAME/NUMBER` are set |
+| V16, V17, V18 | Vendor earnings page, payout bank account, accept vendor agreement | Needs confirmation | The vendor agreement was reported published on 17 Dec (project chat), and vendors can accept it in Settings. Accepting it only works when `PAYOUT_LEDGER_ENABLED` is on, so the earnings ledger is very likely on in production. Paying vendors (`PAYOUTS_ENABLED`) stays off. Confirm the ledger flag, then these three can be taught as available. |
 | V25 | Verified tick + vendor Premium plans | In review | Open PR #108, not merged |
 
 ## 4. Not implemented (asked for in the brief or implied, but no code)
@@ -89,7 +87,7 @@ Also absent: customer email change, account deletion self-service, cash on deliv
 
 1. Is `LOGISTICS_ENABLED` still set in production, and should vendor logistics screens appear in training?
 2. JAM-Forte: contract terms (13 proposed terms), zone map origin, API availability; who pays extra charges; >₦100,000 parcels.
-3. Payouts: when they start; Paystack delayed-settlement arrangement; publish vendor agreement; release window (48 h default).
+3. Payouts: when they start; Paystack delayed-settlement arrangement; release window (48 h default). (Vendor agreement already published 17 Dec.)
 4. Are Flutterwave/PayPal or manual bank transfer offered to customers? (Videos currently say Paystack only.)
 5. Delivery areas and prices to show on screen (Wuse ₦5,000; packaging "No packaging" ₦0, "Gift wrap" ₦2,000 were chosen provisionally).
 6. Fix or keep the "reviewed before publication" copy.
