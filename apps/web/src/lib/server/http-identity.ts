@@ -7,6 +7,7 @@ import { wishlistResponse } from './http-wishlist.ts';
 import { reviewResponse } from './http-reviews.ts';
 import { logisticsResponse } from './http-logistics.ts';
 import { payoutsResponse } from './http-payouts.ts';
+import { vendorPlansResponse } from './http-vendor-plans.ts';
 import { requestMeta } from './policy-acceptance.ts';
 import { logisticsEnabled } from './logistics.ts';
 import { database, type Database } from './database.ts';
@@ -36,6 +37,8 @@ export async function handleIdentity(req: Request, path: string[], dependencies?
     if(logisticsResult)return logisticsResult;
     const payoutResult=await payoutsResponse(req,path,db,secret,headers,settings);
     if(payoutResult)return payoutResult;
+    const planResult=await vendorPlansResponse(req,path,db,secret,headers,settings);
+    if(planResult)return planResult;
     const chatResult=await chatResponse(req,path,db,secret,headers,settings);
     if(chatResult)return chatResult;
     const operationsResult=await operationsResponse(req,path,db,secret,headers,settings);
