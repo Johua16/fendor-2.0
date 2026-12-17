@@ -1,0 +1,9 @@
+flowchart TD
+  P[Provider says success] --> Q{Reference, amount and NGN match?}
+  Q -->|no| H[Financial hold: mismatch]
+  Q -->|yes| D{Already paid / provider id used elsewhere?}
+  D -->|yes| H2[Financial hold: duplicate]
+  D -->|no| E{Hold active, quote unchanged, vendor+product+delivery OK, no remedy?}
+  E -->|no| H3[Financial hold: review required]
+  E -->|yes| OK[confirmed, stock deducted, earning recorded]
+  H & H2 & H3 --> R[Admin: reconcile / correct receipt / refund]

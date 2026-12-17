@@ -1,0 +1,4 @@
+flowchart LR
+  C[Customer: Ask the vendor] --> M[Conversation] --> V[Vendor replies]
+  M -->|phone number detected| X[Refused; repeats flagged]
+  M -->|Report| R[Admin: dismiss / close / reopen]

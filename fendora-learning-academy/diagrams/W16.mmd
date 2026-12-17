@@ -1,0 +1,5 @@
+flowchart LR
+  V[Vendor or admin creates code / flash sale] --> Q[Customer: Calculate my total with code]
+  Q --> D{valid? started? not expired? min spend? uses left? first use?}
+  D -->|yes| T[Discount on product subtotal in quote]
+  D -->|no| E[PROMO_* error message]

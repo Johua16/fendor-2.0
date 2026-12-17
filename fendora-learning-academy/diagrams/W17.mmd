@@ -1,0 +1,14 @@
+stateDiagram-v2
+  [*] --> earnings_pending: payment verified
+  earnings_pending --> delivery_verified: second admin verifies delivery
+  delivery_verified --> payout_eligible: release window (48 h) and no holds
+  payout_eligible --> payout_processing: payout approved
+  payout_processing --> payout_paid
+  payout_processing --> payout_failed
+  payout_paid --> payout_reversed
+  earnings_pending --> payout_on_hold
+  delivery_verified --> payout_on_hold
+  payout_on_hold --> payout_eligible: hold released
+  earnings_pending --> refund_pending
+  earnings_pending --> order_cancelled
+  earnings_pending --> disputed

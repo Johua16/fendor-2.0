@@ -1,0 +1,4 @@
+flowchart LR
+  A[reserved or awaiting_payment, stock held] -->|hold expiry passes| B[checking_availability]
+  B --> C[Reserved stock released, quote cleared]
+  C --> D[Vendor notified: reconfirm]

@@ -1,0 +1,10 @@
+sequenceDiagram
+  actor A1 as Admin A
+  actor A2 as Admin B
+  participant F as Fendora
+  A1->>F: Record observed bank receipt (reference, amount, note)
+  F-->>A1: Receipt under review
+  A2->>F: Verify against bank (bank checked)
+  F->>F: Net received == accepted total? hold active? quote accepted?
+  F-->>A2: Order confirmed, stock deducted
+  Note over A1,A2: An admin who is the order's customer or vendor gets SELF_REVIEW

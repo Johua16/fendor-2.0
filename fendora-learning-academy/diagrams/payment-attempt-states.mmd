@@ -1,0 +1,8 @@
+stateDiagram-v2
+  [*] --> initializing: customer taps pay
+  initializing --> pending: Paystack session created (30 min)
+  initializing --> failed: provider error
+  pending --> succeeded: verified with provider
+  pending --> failed: provider failure / unknown
+  pending --> cancelled
+  pending --> pending: still pending, extended 15 min
