@@ -6,11 +6,11 @@
 // test/policies.test.ts refuses it while the draft text still contains reviewer notes or placeholders.
 
 export type PolicySet = 'nov-2026' | 'dec-2026';
-export const PUBLISHED_POLICY_SET: PolicySet = 'nov-2026';
+export const PUBLISHED_POLICY_SET: PolicySet = 'dec-2026'; // founder approved publication 17 Dec 2026
 
 export const POLICY_SETS: Record<PolicySet, { effective: string; terms: string; privacy: string; vendorTerms: string; status: string }> = {
   'nov-2026': { effective: '7 November 2026', terms: '2026-11-07', privacy: '2026-11-07', vendorTerms: '2026-11-07', status: 'Plain-language public beta version · Final legal review recommended before full commercial launch.' },
-  'dec-2026': { effective: '[EFFECTIVE DATE ON PUBLICATION]', terms: '2026-12-14-v0.9', privacy: '2026-12-14-v0.9', vendorTerms: '2026-12-14-v0.9', status: 'Version 0.9.' },
+  'dec-2026': { effective: '17 December 2026', terms: '2026-12-v1.0', privacy: '2026-12-v1.0', vendorTerms: '2026-12-v1.0', status: 'Version 1.0.' },
 };
 export const currentPolicies = () => POLICY_SETS[PUBLISHED_POLICY_SET];
 

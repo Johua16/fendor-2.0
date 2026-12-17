@@ -23,10 +23,21 @@ Nothing below is live on fendoraworld.com until the founder approves it.
 The founder's message also mentioned `14_CLAUDE_CODE_HANDOFF_INSTRUCTIONS.md` (in a `NEW DECISION`
 folder) and a "latest vendor payout addendum". Neither was in the PDF received on 14 Dec 2026.
 
+## Founder decisions, 16 Dec 2026
+
+Commission jump at ₦100,000 kept; 10% for products below ₦1,000 (schedule version 2, migration 030);
+Schedule 2 settlement terms approved; vendor disputes handled by the support team and settled on the
+CEO's authority; go ahead before tax advice and counsel review (both still to come). The privacy
+policy's provider list, retention periods and cookie statement were filled in from the live setup.
+
 ## Publishing, once approved
 
-1. Customer policies: resolve the reviewer notes that `apps/web/test/policies.test.ts` lists (privacy
-   provider list, retention periods, cookie inventory, effective date), then set
-   `PUBLISHED_POLICY_SET = 'dec-2026'` in `apps/web/src/lib/legal/policy-versions.ts`.
-2. Vendor agreement: resolve `AGREEMENT_DRAFT_OPEN_DECISIONS`, apply migration 028, then publish
-   from Admin → Vendor payouts → Agreement with counsel's reference.
+1. Customer policies: set the effective date in `POLICY_SETS['dec-2026']` and
+   `PUBLISHED_POLICY_SET = 'dec-2026'` in `apps/web/src/lib/legal/policy-versions.ts`, then deploy.
+   `apps/web/test/policies.test.ts` refuses the switch while any reviewer note remains.
+2. Vendor agreement: apply migration 030, deploy, then publish from Admin → Vendor payouts → Agreement
+   (a payout approver types `PUBLISH VERSION 1` and a reference such as "Founder approved 16 Dec 2026;
+   counsel review pending").
+3. Retention periods in the privacy policy are promises: nothing deletes old records automatically yet
+   apart from the logistics evidence purge tool, so deletions after each period are done by hand until
+   an automatic clean-up is built.

@@ -1,30 +1,27 @@
 # Vendor Marketplace Agreement and Commission Schedule: version 1 (DRAFT)
 
-> **Status: DRAFT FOR LEGAL REVIEW. Not approved, not published, not binding.**
-> Based on document 03 of Fendora's Legal, Trust & Governance Review Pack v0.9 (14 Dec 2026),
-> with Schedule 2 filled in from how vendor payouts actually work in the app (PR #94). Vendors can
-> only accept a version an administrator has published in the app, and publishing is refused while
-> any open decision below remains (`AGREEMENT_DRAFT_OPEN_DECISIONS` in
-> `apps/web/src/lib/legal/vendor-agreement-draft.ts`). The text between the lines below is
+> **Status: approved by the founder on 16 Dec 2026; not yet published.** Based on document 03 of
+> Fendora's Legal, Trust & Governance Review Pack v0.9 (14 Dec 2026). Vendors can only accept a
+> version an administrator has published in the app. The text between the lines below is
 > byte-for-byte what is published and hashed (SHA-256); a test keeps this file and the app identical.
 
-## Open decisions (publishing is blocked until each is resolved)
+## Founder decisions (16 Dec 2026)
 
-1. Founder: confirm commission is earned per completed item sale (not per listing) and keep or redesign the ₦100,000 fee cliff.
-2. Founder: set the commission for products priced below ₦1,000 (Schedule 1 says "to be approved").
-3. Founder: approve Schedule 2 settlement terms (48-hour release, pilot approval of each payout, Fendora bears processing fees, 30-day statement disputes, refund set-off after payout).
-4. Board/CEO: confirm the authorised signatory for vendor dispute settlements (Schedule 2(j)).
-5. Nigerian tax adviser: confirm VAT/withholding treatment (Schedule 2(h)).
-6. Nigerian counsel: review the final agreement, clickwrap wording and record format.
+1. Commission is earned per completed item sale, not per listing. The jump at ₦100,000 is kept.
+2. Products below ₦1,000 pay 10% (commission schedule version 2, migration 030).
+3. Schedule 2 settlement terms approved as written.
+4. Vendor disputes: handled by the Fendora support team; settlement authorised by the CEO.
+5. Tax adviser: not yet consulted; go ahead. Schedule 2(h) applies tax only as the law requires.
+6. Counsel review: will come later; go ahead meanwhile.
 
 ## Changes from the review pack text
 
-- Clauses 1 to 15 are the review pack's text unchanged.
+- Clauses 1 to 15 are the review pack's text, except clause 5 (rate below ₦1,000) and clause 7 (Schedule 2 now filled in).
 - Clause 16 is reworded from instructions to Fendora ("acceptance must be obtained through...") into
   a statement to the vendor of how acceptance works and what is recorded.
 - Schedule 1 adds the rounding rule (per unit, nearest kobo, half up) that the app already uses.
-- Schedule 2 replaces each "[OWNER APPROVAL REQUIRED]" with the behaviour the app has today. These
-  are proposals until decision 3 above is recorded.
+- Schedule 2 replaces each "[OWNER APPROVAL REQUIRED]" with the behaviour the app has today, approved by the founder.
+- Clause 5 and Schedule 1 give products below ₦1,000 the 10% rate (founder decision 2).
 
 ## Agreement text
 
@@ -48,13 +45,13 @@ The Vendor shall provide accurate legal/trading name, contact details, pickup lo
 The Vendor controls its lawful advertised Product Price, stock availability, quality, specifications and fulfilment readiness. Each listing must be authentic, non-misleading, accurately photographed and categorised; any trademark or image must be owned or properly licensed. The Vendor must promptly confirm stock and selling price before Fendora accepts customer payment. No bait-and-switch, undisclosed substitutions, fake discounts or artificial splitting of listings/transactions to avoid commissions. Fendora may reject, pause or remove unlawful, unsafe, counterfeit or misleading offers, with a written reason and appeal route where practicable.
 
 5. COMMISSION AND THE AGREED COMMERCIAL BASIS
-Upon a Completed Sale, Fendora earns the Commission on each product unit using Schedule 1. Commission is not charged merely for uploading a product. The applicable percentage is determined by the final Product Price of the whole item; it is not a marginal or graduated calculation. The rate is 10% where Product Price is at least NGN 1,000 and up to and including NGN 100,000; it is 3% where Product Price exceeds NGN 100,000. Prices below NGN 1,000 require a further written policy decision and may not have a commission calculated under this schedule until the decision is approved. Calculations use naira and kobo with standard rounding to the nearest kobo. Multiple units are calculated per unit and summed; returns and legitimate reversals are recorded as corresponding credits, not hidden forfeitures.
+Upon a Completed Sale, Fendora earns the Commission on each product unit using Schedule 1. Commission is not charged merely for uploading a product. The applicable percentage is determined by the final Product Price of the whole item; it is not a marginal or graduated calculation. The rate is 10% where Product Price is up to and including NGN 100,000 (including Product Prices below NGN 1,000); it is 3% where Product Price exceeds NGN 100,000. Calculations use naira and kobo with standard rounding to the nearest kobo. Multiple units are calculated per unit and summed; returns and legitimate reversals are recorded as corresponding credits, not hidden forfeitures.
 
 6. SCOPE OF DEDUCTIONS AND TRANSPARENT STATEMENTS
 Unless Fendora separately publishes and the Vendor accepts a different lawful schedule, Commission applies only to Product Price and not separately displayed delivery fees, packaging fees, mandatory taxes, or payment-provider charges. Payment-provider fees, refunds, chargebacks, vendor-funded discounts, penalties or authorised recovery amounts shall be individually itemised and deducted only if disclosed in advance, legitimately incurred, evidenced, and permitted by these Terms and applicable law. Any taxes applicable to Fendora's fee will be separately calculated as required by law after confirmation by Fendora's tax adviser. Fendora will make an itemised order ledger available showing original unit price, discount, Product Price, rate, commission, separate fees, refund adjustments and Vendor settlement.
 
 7. PAYMENT COLLECTION AND SETTLEMENT
-Where platform payments are enabled, Fendora or its licensed payment service provider may collect customer payments for the order as described at checkout. Funds held for refunds, chargebacks or fraud reviews shall be handled with appropriate segregation and records; Fendora must not inaccurately represent itself as a bank or escrow provider. Vendor settlement is due only for cleared, eligible Completed Sales less documented lawful deductions. The payout cycle, settlement reserve (if any), supported bank accounts and dispute window must be approved in Schedule 2 before live onboarding. Fendora will not unilaterally invent a payout deadline or charge. The Vendor may dispute an entry via officialfendora@gmail.com, and Fendora must investigate and provide its calculation/evidence.
+Where platform payments are enabled, Fendora or its licensed payment service provider may collect customer payments for the order as described at checkout. Funds held for refunds, chargebacks or fraud reviews shall be handled with appropriate segregation and records; Fendora must not inaccurately represent itself as a bank or escrow provider. Vendor settlement is due only for cleared, eligible Completed Sales less documented lawful deductions. The payout cycle, settlement reserve (if any), supported bank accounts and dispute window are set out in Schedule 2. Fendora will not unilaterally invent a payout deadline or charge. The Vendor may dispute an entry via officialfendora@gmail.com, and Fendora must investigate and provide its calculation/evidence.
 
 8. VENDOR PREPARATION AND HANDOVER TO COURIER
 The Vendor shall inspect goods and confirm correct variant, quantity, freshness and condition, take appropriate product and packaging photographs, seal and label the parcel, record weight and dimensions and make it available at the confirmed pickup window. The Vendor must not disclose confidential recipient information to unnecessary staff or third parties. The courier's external-package pickup confirmation transfers physical custody to the courier as specified in the applicable delivery agreement; the Vendor remains responsible for defects, misdescription, incorrect items and inadequate packaging attributable to it. Third-party courier responsibility is governed by the courier's own contract and applicable law.
@@ -85,10 +82,10 @@ Notice to Fendora: officialfendora@gmail.com; registered address: 15 Ohafia Road
 
 SCHEDULE 1 - VENDOR COMMISSION SCHEDULE
 Unit product selling price (NGN) | Commission rate | Calculation rule
-NGN 1,000 to NGN 100,000 inclusive | 10% | 10% x the entire Product Price
+Up to and including NGN 100,000 | 10% | 10% x the entire Product Price
 Above NGN 100,000 | 3% | 3% x the entire Product Price
-Below NGN 1,000 | To be approved | No commission is calculated until a rate is approved and published; the Vendor is told the rate before such a sale is settled.
 Examples (unit Product Price: commission, Vendor proceeds before other lawful deductions):
+NGN 500: NGN 50, NGN 450
 NGN 1,000: NGN 100, NGN 900
 NGN 50,000: NGN 5,000, NGN 45,000
 NGN 100,000: NGN 10,000, NGN 90,000
@@ -106,5 +103,5 @@ SCHEDULE 2 - SETTLEMENT AND OPERATIONAL PARTICULARS
 (g) Payment-provider charges: card and payment processing fees are borne by Fendora unless Fendora gives notice of a change under clause 13.
 (h) Taxes: any tax on Fendora's commission or withholding on Vendor settlements is applied only as required by law, as confirmed by Fendora's tax adviser, and shown separately on the Vendor's statement.
 (i) Statements and disputes: the Vendor can view and download an itemised statement in the vendor dashboard and may dispute an entry within 30 days by contacting officialfendora@gmail.com with the order reference.
-(j) Authorised signatory for vendor dispute settlements: Fendora's Chief Executive Officer or a person the Chief Executive Officer authorises in writing.
+(j) Vendor disputes: the Fendora support team handles each dispute, and Fendora's Chief Executive Officer authorises its settlement.
 ```
