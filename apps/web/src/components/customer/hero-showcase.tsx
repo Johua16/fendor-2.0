@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { CSSProperties, KeyboardEvent, PointerEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from '../ui/icon';
 import styles from './hero-showcase.module.css';
-import { pickHeroProducts, type HeroProduct } from '../../lib/hero-products';
+import { heroRotation, msUntilNextRotation, pickHeroProducts, type HeroProduct } from '../../lib/hero-products';
 
 
 type Slide = {
@@ -62,7 +62,20 @@ export function HeroShowcase({ products = [] }: { products?: HeroProduct[] }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<number | null>(null);
   const count = slides.length;
-  const featured = pickHeroProducts(products, count);
+  // A different set of vendor photos every 5 hours (Joshua, 2026-12-17). The window is read on
+  // the client after mount, and an open page switches when the next window starts.
+  const [rotation, setRotation] = useState(0);
+  useEffect(() => {
+    let timer = 0;
+    const schedule = () => {
+      const now = Date.now();
+      setRotation(heroRotation(now));
+      timer = window.setTimeout(schedule, msUntilNextRotation(now) + 1000);
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, []);
+  const featured = pickHeroProducts(products, count, rotation);
   const [shown, setShown] = useState<Record<string, boolean>>({});
 
   const go = useCallback((index: number) => setActive(((index % count) + count) % count), [count]);
