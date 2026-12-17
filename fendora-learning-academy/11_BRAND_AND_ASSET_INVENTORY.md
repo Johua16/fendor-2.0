@@ -2,6 +2,13 @@
 
 Audited commit: `0cd7d51`. Sources: `apps/web/public/`, `apps/web/src/styles/`, `apps/web/src/app/manifest.ts`, the project's shared files, and a **read-only** listing of the founder's Remotion folder on his Mac (`/Users/mac/Claude Code/Remotion setup from scratch`). No asset was modified or copied out of that folder.
 
+## 0. Founder decisions (18 Dec 2026)
+
+- **Primary orange: #FE5A01** (site and logo). #FB4C01 from earlier films does not override it.
+- Use the genuine logo; interface shots keep the app's real typography (Arial), colours and layout.
+- Film typography is free: chosen set in `17_MOTION_DESIGN_SYSTEM.md` (Instrument Serif, Inter Tight, Caveat — all OFL).
+- CapCut narration, AKAI music, pink hamper photo and Naturalglim photos are **review-only** until rights are documented. Full manifest: `19_ASSET_AND_LICENCE_MANIFEST.md`.
+
 ## 1. Brand identity in the product
 
 | Element | Value | Evidence |

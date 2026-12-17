@@ -1,0 +1,10 @@
+{
+ "lesson": "C11",
+ "language": "en",
+ "strings": {
+  "C11.T1": "Every delivery area needs a price",
+  "C11.T2": "Existing quotes keep their totals",
+  "C11.T3": "Platform promotions are funded by Fendora",
+  "C11.T4": "Carrier rates are not customer prices"
+ }
+}

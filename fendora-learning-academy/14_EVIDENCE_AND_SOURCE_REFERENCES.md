@@ -19,6 +19,10 @@
 4. **Screenshots:** Playwright (Chromium) at 1440×900 desktop and 390×844 phone, light theme, for every screen; plus interactive states (drawers, tabs, forms).
 5. **Founder's Mac:** a read-only listing of `/Users/mac/Claude Code/Remotion setup from scratch` for brand/motion assets (listing truncated at 2,000 entries). Nothing was copied or changed.
 
+## 2b. Live read-only check (18 Dec 2026)
+
+After the founder's go-ahead, production configuration was read through the founder's signed-in admin session in Chrome using GET requests only (`/api/logistics/status`, `/api/admin/payouts/overview`, `/api/admin/logistics/providers`, `…/zone-areas`, `/api/admin/logistics/shipments`, `/api/admin/activity`, `/api/health`, `/api/ready`) and by reading `/admin/pricing`. Nothing was changed. Results: `15_FOUNDER_DECISIONS_AND_LIVE_CHECK.md` Part 1. Money balances and personal data seen in responses are not recorded.
+
 ## 3. Runtime scenarios exercised (local, fictional)
 
 12 orders driven through the real API: delivered · out for delivery · ready for dispatch · preparing · confirmed · awaiting payment · reserved with quote · checking availability · unavailable (vendor declined) · cancelled (customer, before payment) · confirmed with a cancellation request · delivery failed. Also: vendor application (submitted, approved, not started), product create/publish/pause, review after delivery, wishlist, buyer–vendor chat with vendor reply, support case, promo code `BLOOM10`, scheduled flash sale, vendor bank-account submission, notifications produced (81 events → 181 notifications), admin delivery verification with the **four-eyes rule** (same admin refused with `FOUR_EYES`; second admin succeeded; earning moved to `payout_on_hold`), opening a logistics shipment (refused `PROVIDER_INACTIVE`, as expected with inactive providers).

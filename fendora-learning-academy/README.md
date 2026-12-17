@@ -1,8 +1,8 @@
 # Fendora Learning Academy — knowledge base
 
-Evidence-based description of the Fendora platform, written to plan instructional videos for customers, vendors and administrators. Audited commit: `0cd7d51` (`codex/cloudflare-aws-pilot`, 17 Dec 2026). Start with `00_EXECUTIVE_SUMMARY.md`.
+Evidence-based description of the Fendora platform, written to plan instructional videos for customers, vendors and administrators. Audited commit: `0cd7d51` (`codex/cloudflare-aws-pilot`, 17 Dec 2026). Start with `00_EXECUTIVE_SUMMARY.md`, then `16_FINAL_CURRICULUM_AND_RELEASE_READINESS.md`.
 
-> **Restricted material:** `04_ADMIN_USER_GUIDE.md`, programme C of the curriculum and `screenshots/admin/` describe internal operations. Share with authorised Fendora staff only.
+> **Restricted material:** `04_ADMIN_USER_GUIDE.md`, programme C of the curriculum, `scripts/C*.md` and `screenshots/admin/` describe internal operations. Share with authorised Fendora staff only.
 
 ## Contents
 
@@ -18,11 +18,20 @@ Evidence-based description of the Fendora platform, written to plan instructiona
 | `07_ORDER_LIFECYCLE_AND_STATUS_MAP.md` | Order, payment, remedy, earning and shipment states |
 | `08_BUSINESS_RULES_AND_VALIDATIONS.md` | Rules enforced by code / operational / proposed / needing confirmation |
 | `09_TROUBLESHOOTING_AND_FAQ.md` | Exact messages and the resolutions the platform supports |
-| `10_VIDEO_LEARNING_CURRICULUM.md` | 54 lessons in programmes A, B, C (generated) |
+| `10_VIDEO_LEARNING_CURRICULUM.md` | First draft (54 lessons), superseded by 16 |
 | `11_BRAND_AND_ASSET_INVENTORY.md` | Colours, type, logo, assets, motion projects, rights warnings, missing assets |
 | `12_FEATURE_AVAILABILITY_AND_GAPS.md` | Flags, gaps, inconsistencies, management confirmations |
 | `13_PRODUCTION_RECOMMENDATIONS.md` | Production order, filming environment, motion ideas |
 | `14_EVIDENCE_AND_SOURCE_REFERENCES.md` | Methods, source map, tests, limitations |
+| `15_FOUNDER_DECISIONS_AND_LIVE_CHECK.md` | Founder decisions (18 Dec), live configuration check, JAM-Forte gaps |
+| `16_FINAL_CURRICULUM_AND_RELEASE_READINESS.md` | **Final 48-lesson curriculum**, objectives, release status, production sequence |
+| `17_MOTION_DESIGN_SYSTEM.md` | Reusable motion design system ("The Fendora Thread"), tokens, components |
+| `18_VFX_SFX_PRODUCTION_PLAN.md` | Pipeline, VFX, 3D, voice, music, SFX, deliverables, QA |
+| `19_ASSET_AND_LICENCE_MANIFEST.md` + `asset-licence-manifest.csv` | Every asset family with licence and status |
+| `20_REMOTION_LICENSING_ASSESSMENT.md` | Licence requirement and cost |
+| `21_SCREENS_AND_DEMO_DATA.md` | Demo-data bible, captures still needed, screens per lesson |
+| `scripts/` | Voice-over script + scene-by-scene storyboard per lesson; `strings/` on-screen text for translation |
+| `video-curriculum-v2.json`, `release-readiness-matrix.csv` | Machine-readable final curriculum and readiness |
 | `feature-inventory.json`, `screen-inventory.json`, `workflow-inventory.json`, `video-curriculum.json` | Machine-readable data |
 | `feature-availability-matrix.csv` | One row per feature: role, area, status, production, routes, API, code, tests |
 | `diagrams/` | 23 Mermaid files: W01–W20, order state machine, payment attempt states, roles and surfaces |
@@ -49,7 +58,7 @@ Only `VERIFIED_LOCAL`, `LIVE_REPORTED` and (after a check) `IMPLEMENTED` feature
 ## Regenerating
 
 1. Edit `tools/generator/data_*.py` (features, screens, workflows, lessons).
-2. Adjust the two paths at the top of `tools/generator/build.py`, then run `python3 build.py`. It rewrites the JSON, CSV and files 01, 05, 06 and 10. Files 00, 02–04, 07–09 and 11–14 are hand-written.
+2. Adjust the paths at the top of `tools/generator/build.py`, `build_v2.py` and `split_scripts.py`, then run them in that order. `build.py` rewrites the v1 JSON/CSV and files 01, 05, 06, 10; `build_v2.py` rewrites 16, `video-curriculum-v2.json` and `release-readiness-matrix.csv` from `data_curriculum_v2.py`; `split_scripts.py` rebuilds `scripts/` from `scripts_A/B/C.md`. Files 00, 02–04, 07–09, 11–15 and 17–21 are hand-written.
 3. Screenshots: run a local build with fictional data (see `13_…` §3) and `tools/demo-data/shots.mjs`. Never run these scripts against production.
 
 ## Data safety

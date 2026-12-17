@@ -1,4 +1,6 @@
-# 10 — Video learning curriculum (proposal)
+# 10 — Video learning curriculum (proposal, superseded)
+
+> **Superseded on 18 Dec 2026 by `16_FINAL_CURRICULUM_AND_RELEASE_READINESS.md` (48 lessons) and `scripts/`.** Kept for reference only.
 
 54 proposed lessons in three programmes. No scripts are written and nothing is rendered in this phase. Availability is taken from the feature audit: lessons marked "Awaiting confirmation" must not be produced as customer-ready material until the feature is switched on and confirmed. Machine-readable copy: [video-curriculum.json](video-curriculum.json).
 

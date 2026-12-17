@@ -1,5 +1,7 @@
 # 13 — Production recommendations
 
+> **Updated 18 Dec 2026:** lesson list, sizes and sequence are now in `16_FINAL_CURRICULUM_AND_RELEASE_READINESS.md`; design system in `17_…`; VFX/SFX in `18_…`; assets in `19_…`; Remotion in `20_…`; demo data in `21_…`. §1–§2 below are the earlier draft. §3–§8 still apply.
+
 For the future video phase. **No video has been rendered and no voice-over script written** (out of scope for this audit). Lesson details are in `10_VIDEO_LEARNING_CURRICULUM.md` / `video-curriculum.json`.
 
 ## 1. Programme sizes
@@ -75,3 +77,13 @@ See `11_BRAND_AND_ASSET_INVENTORY.md` §7: logo pack, brand sheet, licensed musi
 - Re-run the screenshot capture script against the new build and diff against `screenshots/` to spot changed screens.
 - Keep feature statuses in `feature-inventory.json` as the single source; lessons reference features by ID.
 - Prefer narration that describes *what to do and why* over exact button positions, so small layout changes don't force re-shoots.
+
+## 8. Secure hosting for administrator videos (recommendation; nothing deployed)
+
+Founder preference: an authenticated internal training portal with role-based access. Options, in order:
+
+1. **A staff-only "Training" area inside the Fendora admin console** (route under `/admin`, visible only to the admin role), streaming videos from private object storage with short-lived signed URLs. Reuses Fendora's existing sign-in, roles and audit log, so access ends automatically when admin access is removed. Needs an engineering PR and founder approval; storage cost is small at this size but must be confirmed before building (no new billable infrastructure without approval).
+2. **Interim:** a private, access-controlled shared drive folder (e.g. Google Drive restricted to named staff accounts, download disabled), with a watermark "STAFF ONLY" burned in.
+3. **Not recommended:** unlisted YouTube/Vimeo links (anyone with the link can watch and share).
+
+Customer and vendor lessons can be public (YouTube, Help centre embeds) once released; awaiting-release lessons stay in the internal folder.

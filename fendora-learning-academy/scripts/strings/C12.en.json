@@ -1,0 +1,9 @@
+{
+ "lesson": "C12",
+ "language": "en",
+ "strings": {
+  "C12.T1": "Check daily",
+  "C12.T2": "Uploads: inspect before approving",
+  "C12.T3": "Email exceptions: retry"
+ }
+}

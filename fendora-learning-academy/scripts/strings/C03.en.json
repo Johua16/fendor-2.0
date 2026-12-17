@@ -1,0 +1,11 @@
+{
+ "lesson": "C03",
+ "language": "en",
+ "strings": {
+  "C03.T1": "Vendors publish directly",
+  "C03.T2": "We monitor and act",
+  "C03.T3": "Pause: temporary",
+  "C03.T4": "Take down: vendor must fix and republish",
+  "C03.T5": "Never say 'reviewed before publication'"
+ }
+}

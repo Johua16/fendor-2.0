@@ -48,7 +48,7 @@ Product variations (sizes, colours) are not supported as options yet; create sep
 2. Tap **Start preparation** (add a short note).
 3. When the gift is ready tap **Mark ready for collection**. Status becomes "Awaiting Fendora collection and dispatch".
 4. Fendora arranges collection and delivery; you see "Fendora is coordinating delivery", then "Fendora has recorded delivery."
-5. **Parcel checklist** (photos, weight, sealed parcel, etc.) is part of the logistics system that is **not switched on yet**; it currently says "Fendora has not booked delivery for this order yet."
+5. **Parcel checklist** (8 tasks: inspect, photograph product, serial numbers, packaging condition, sealed-parcel photo, weight and dimensions, label with shipment reference, confirm ready) is part of the logistics system. It is **switched on in production since 10 Dec** (checked 18 Dec), but no live shipment has run yet; until Fendora books a delivery partner for an order it says "Fendora has not booked delivery for this order yet." Hand parcels only to the rider Fendora assigns; parcel details lock once a rider is assigned.
 
 Recommended practice (not checked by the system): inspect the item, match the gift message and packaging Fendora gives you, photograph the finished gift, and keep it ready at your pickup address.
 
@@ -64,12 +64,12 @@ Recommended practice (not checked by the system): inspect the item, match the gi
 ## 9. Sales and money
 - **Sales** (`/vendor/sales`): ranges 7 days … All time; sales over time, top products, orders, payout status. Sales = product price × quantity on payment-verified orders.
 - **Payments & Revenue**: per order: sale, **Fendora fee**, **You earn**, status and reason (e.g. "Waiting for delivery", "Refund in progress"). Commission: **10% of the product price up to ₦100,000 and 3% above**; packaging and delivery are not part of your earnings and carry no fee. **Download statement** (CSV).
-- You are paid only after delivery is confirmed by Fendora. **Vendor payouts are not switched on yet**; Fendora also needs your bank account and agreement acceptance first.
+- Approved payout policy (founder, 18 Dec 2026): **payout due 24 hours after Fendora verifies delivery**. Earnings are already recorded (ledger on); **paying vendors is not switched on yet**, and the live setting is still 48 h until changed. Fendora needs your accepted vendor agreement and a verified bank account first.
 
 ## 10. Settings
 - **Taking orders**: **Close my store for now** (customers cannot send new requests; open requests continue).
 - **Vendor readiness**: primary and backup phone, pickup address, business verification document (reviewed by Fendora). **Save readiness settings**.
-- **Delivery pickup area**: logistics feature, not switched on.
+- **Delivery pickup area**: where delivery partners collect from (logistics, on since 10 Dec; pickup origins still being confirmed with the partner).
 - **Getting paid**: 1. vendor agreement, 2. bank account (bank, account number, account name — must be your name or registered business name). **Save bank account**. A name mismatch shows a warning; Fendora checks the account.
 
 ## 11. Suspension

@@ -1,0 +1,20 @@
+{
+ "lesson": "B14",
+ "language": "en",
+ "strings": {
+  "B14.T1": "How you get paid",
+  "B14.T2": "Accept the vendor agreement",
+  "B14.T3": "Add your bank account",
+  "B14.T4": "Fendora verifies it before paying",
+  "B14.T5": "Customer payment",
+  "B14.T6": "Your earning (sale − Fendora fee)",
+  "B14.T7": "Fendora fee",
+  "B14.T8": "Delivery verified",
+  "B14.T9": "Pending settlement: 24 hours",
+  "B14.T10": "Ready to pay",
+  "B14.T11": "Paid to you",
+  "B14.T12": "Each order shows sale, fee and what you earn",
+  "B14.T13": "On hold? The reason is written on the order",
+  "B14.T14": "Payout: 24 hours after verified delivery"
+ }
+}

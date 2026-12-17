@@ -47,11 +47,11 @@ Edit each packaging option and delivery area price (**Save rate**), add a packag
 ## Promo codes & flash sales (`/admin/promotions`)
 Same tools as vendors but across all products and funded by Fendora.
 
-## Vendor payouts (`/admin/payouts`) — switched off for paying
+## Vendor payouts (`/admin/payouts`) — ledger on, paying switched off
 Banner: "Earnings are being recorded. Paying vendors is switched off." Tabs: **Overview** (awaiting delivery check, ready to pay, on hold, processing, paid, commission, refund/dispute exposure), **Earnings** (filter by state), **Payouts**, **Bank accounts** (verify vendor accounts; ask vendor for ID), **Reconciliation**, **Agreement** (publish the vendor agreement — needs legal reference). Delivery verification requires a second person. Turning on payouts needs founder approval (see `docs/payouts/runbook.md`).
 
-## Logistics control centre (`/admin/logistics`) — switched off
-Tabs: **Shipments** (Active, Pending quotes, Awaiting pickup, In delivery, Exceptions, High value, Verified, All; **Open shipment**), **Providers & pricing**, **Invoices**, **Performance & margin**, **Data retention**. Both providers (Fendora delivery, JAM-Forte) are inactive and JAM-Forte terms are unconfirmed. The retention purge is irreversible and separately switched off.
+## Logistics control centre (`/admin/logistics`) — on, no live shipments yet (checked 18 Dec 2026)
+Tabs: **Shipments** (Active, Pending quotes, Awaiting pickup, In delivery, Exceptions, High value, Verified, All; **Open shipment**), **Providers & pricing**, **Invoices**, **Performance & margin**, **Data retention**. JAM-Forte is **active** (manual booking via WhatsApp group / JAM-Forte app); Fendora delivery is inactive. The JAM-Forte contract was countersigned 16 Dec 2026, but its terms and rate card are still marked "proposed" in the system, the payment term reads 7 days instead of the signed 3, and no Fendora delivery area is mapped to a JAM-Forte zone yet. Carrier rates are not customer prices; extra charges are invoiced to Fendora and no pass-through policy exists. The retention purge is irreversible and separately switched off.
 
 ## Daily routine (recommended practice)
 1. Overview: clear vendor applications and overdue availability requests.

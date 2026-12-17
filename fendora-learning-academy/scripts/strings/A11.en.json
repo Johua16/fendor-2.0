@@ -1,0 +1,15 @@
+{
+ "lesson": "A11",
+ "language": "en",
+ "strings": {
+  "A11.T1": "Plans change",
+  "A11.T2": "Not paid yet? Cancel the request",
+  "A11.T3": "Cancel before dispatch",
+  "A11.T4": "Return or post-dispatch review",
+  "A11.T5": "Explain what happened",
+  "A11.T6": "Fendora reviews every request",
+  "A11.T7": "Approved refunds go back through Paystack or your bank",
+  "A11.T8": "Returns: the item comes back first",
+  "A11.T9": "One request at a time per order"
+ }
+}

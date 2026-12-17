@@ -1,0 +1,16 @@
+{
+ "lesson": "A05",
+ "language": "en",
+ "strings": {
+  "A05.T1": "Make it a gift",
+  "A05.T2": "Standard order or Prepare as a gift",
+  "A05.T3": "Gift message: up to 180 characters",
+  "A05.T4": "Packaging is chosen at checkout",
+  "A05.T5": "Your cart is saved in this browser",
+  "A05.T6": "One request per product",
+  "A05.T7": "The vendor sees the product and quantity only",
+  "A05.T8": "Up to 60 minutes to confirm",
+  "A05.T9": "While you wait: add recipient details",
+  "A05.T10": "Next: Recipient, delivery and surprises"
+ }
+}

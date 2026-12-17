@@ -87,7 +87,7 @@ for x in W:
         o += ['```mermaid', open(dfile).read().strip(), '```', '']
 open(f'{OUT}/06_END_TO_END_WORKFLOWS.md', 'w').write('\n'.join(o) + '\n')
 # 10 curriculum
-o = ['# 10 — Video learning curriculum (proposal)', '', f'{len(L)} proposed lessons in three programmes. No scripts are written and nothing is rendered in this phase. Availability is taken from the feature audit: lessons marked "Awaiting confirmation" must not be produced as customer-ready material until the feature is switched on and confirmed. Machine-readable copy: [video-curriculum.json](video-curriculum.json).', '']
+o = ['# 10 — Video learning curriculum (proposal, superseded)', '', '> **Superseded on 18 Dec 2026 by `16_FINAL_CURRICULUM_AND_RELEASE_READINESS.md` (48 lessons) and `scripts/`.** Kept for reference only.', '', f'{len(L)} proposed lessons in three programmes. No scripts are written and nothing is rendered in this phase. Availability is taken from the feature audit: lessons marked "Awaiting confirmation" must not be produced as customer-ready material until the feature is switched on and confirmed. Machine-readable copy: [video-curriculum.json](video-curriculum.json).', '']
 for prog in dict.fromkeys(x['programme'] for x in L):
     ls = [x for x in L if x['programme'] == prog]
     o += [f'## Programme {prog}', '', f"{len(ls)} lessons, about {sum(float(x['duration_minutes']) for x in ls):.0f} minutes in total.", '', '| ID | Level | Title | Minutes | Availability |', '|---|---|---|---|---|']

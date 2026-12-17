@@ -130,7 +130,7 @@ Note: some older server messages spell the company "Fendor" (without the *a*). T
 | "A vendor payout for this order is in progress…" `PAYOUT_IN_PROGRESS` / "The vendor has already been paid…" `VENDOR_ALREADY_PAID` | Payout ledger guard. | Wait/cancel the payout, or tick the acknowledgement. |
 | Dispatch rejected: "Assign a Fendor operator." `INVALID_ASSIGNEE` | Dispatch needs an assigned admin and a tracking reference (3–100 characters). | Fill both. |
 | Delivered rejected | Needs an approved proof upload (purpose "proof") and **proof checked**. | Approve the upload in **Operations & audit → Pending secure uploads** first. |
-| Shipment: "Logistics provider not found" / `PROVIDER_INACTIVE` | Both providers are inactive in production. | Activate a provider and rate card in the Logistics control centre (needs founder decision); until then deliver manually. |
+| Shipment: "Logistics provider not found" / `PROVIDER_INACTIVE` | The chosen provider is inactive (in production, JAM-Forte is active and Fendora delivery is inactive, as of 18 Dec). | Choose an active provider; activating another one is a founder decision. |
 | "Vendor payouts are switched off…" `PAYOUTS_DISABLED`, `NO_PAYOUT_APPROVERS`, `PROVIDER_ARRANGEMENT_UNCONFIRMED` | Flags/env not set. | Founder decision; not an operator fix. |
 | "Test payment simulation is disabled." `REVIEW_MODE_REQUIRED` | Simulation only in `BETA_REVIEW_MODE`. | Never simulate in production. |
 | `STALE_VERSION` "Reload …" | Someone else changed the record. | Reload, re-check, repeat. |
@@ -155,7 +155,7 @@ Note: some older server messages spell the company "Fendor" (without the *a*). T
 1. *Does Fendora approve each product?* No. Approved vendors publish directly; Fendora can pause or take listings down.
 2. *Who delivers?* Fendora coordinates collection and delivery. You mark the order ready for collection.
 3. *What is the commission?* Policy v1.0 (effective 17 Dec 2026): 10% of the product price up to ₦100,000 (including under ₦1,000), 3% above. Delivery and packaging carry no fee.
-4. *When do I get paid?* Payouts are not switched on yet. Do not quote dates until Fendora announces them.
+4. *When do I get paid?* The approved policy is 24 hours after Fendora verifies delivery, but paying vendors is not switched on yet. Don't quote dates until Fendora announces the start.
 5. *Can I close my store temporarily?* Yes: **Settings → Taking orders → Close my store for now**.
 
 **Administrators** — see section 3 and `04_ADMIN_USER_GUIDE.md`.

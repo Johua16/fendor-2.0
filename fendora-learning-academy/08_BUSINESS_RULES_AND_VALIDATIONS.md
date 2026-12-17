@@ -99,7 +99,7 @@ Rules are split into the four groups the brief asked for. "Code" rules cite the 
 
 ### Commission and payouts (code exists; paying is switched off)
 - Commission schedule v2 (migration 030, approved 17 Dec 2026): **10% of the product price up to ₦100,000 (including under ₦1,000), 3% above ₦100,000**. Packaging and delivery carry no fee and are not vendor earnings (`commission.ts`).
-- Earnings are recorded on payment verification; payable only after a second person verifies delivery ("The operator who marked the order delivered cannot also verify it."), the release window (48 h default) passes and no hold applies (16 hold reasons, e.g. agreement not accepted, bank not verified, refund open).
+- Earnings are recorded on payment verification; payable only after a second person verifies delivery ("The operator who marked the order delivered cannot also verify it."), the release window passes (`PAYOUT_RELEASE_HOURS`: code default and live value 48 h; **approved policy 24 h after verified delivery**, setting not yet changed) and no hold applies (16 hold reasons, e.g. agreement not accepted, bank not verified, refund open).
 - Payout approval needs a second person on `PAYOUT_APPROVER_IDS`; nothing is sent while `PAYOUTS_ENABLED` / `PAYOUT_PROVIDER_ARRANGEMENT_APPROVED` are off.
 
 ### Notifications (triggers)
@@ -117,10 +117,10 @@ See 06 and 09. Customer, vendor and admin messages are generated per order event
 
 ## 3. Proposed or incomplete rules
 
-- Logistics provider terms (JAM-Forte zones 1A–4, declared-value limit, waiting charges, 50% cancellation after dispatch, 7-day payment, 6-month retention) stored as **proposed** terms; not confirmed.
+- JAM-Forte contract **signed** (countersigned 16 Dec 2026). Signed terms (founder summary): carrier rates 1A ₦1,700 · 1B ₦3,000 · 2 ₦4,000 · 3 ₦6,000 · 4 ₦7,000; non-exclusive; direct trips; per-booking acceptance; max 25 kg; max declared ₦100,000 (more needs written acceptance); Mon–Sat 8–6, 5 pm cut-off; 15 min free waiting then ₦500 / 10 min; 50% after dispatch; daily invoices, undisputed paid in 3 calendar days; claims within 48 h, reports within 7 business days. **In the system these are still "proposed" v1 terms, with a 7-day payment term**, and hours/cut-off/incident deadlines are not modelled (operational rules only).
 - Delivery margin bands (`marginTiers`) not set.
 - High-value ceiling (proposed ₦300,000).
-- Who pays extra logistics charges (configurable, undecided).
+- Who pays extra logistics charges: invoiced to Fendora; **no pass-through policy approved** — do not teach one.
 - Vendor verified tick and Premium plans (open PR #108).
 - Vendor agreement v1: reported published 17 Dec 2026 (project chat); vendors accept it in Settings → Getting paid. Paying vendors remains off.
 
