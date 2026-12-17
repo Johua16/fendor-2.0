@@ -1,0 +1,27 @@
+1
+00:00:00,000 --> 00:00:13,312
+Open Sales and pick a date range, from the
+last seven days to all time.
+
+2
+00:00:13,312 --> 00:00:24,938
+You'll see sales over time, your top
+products and your orders.
+
+3
+00:00:24,938 --> 00:00:34,312
+Sales count your product price times the
+quantity,
+
+4
+00:00:34,312 --> 00:00:42,000
+only on orders where payment is verified.
+
+5
+00:00:42,000 --> 00:00:48,462
+Use it to restock your best sellers early,
+
+6
+00:00:48,462 --> 00:01:00,000
+and to improve the photos and descriptions
+of products that aren't selling.

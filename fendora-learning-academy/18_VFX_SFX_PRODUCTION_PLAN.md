@@ -101,3 +101,8 @@ Paid marketplaces (CGTrader, paid Sketchfab models, BOOM Library, Soundly) are *
 7. Admin lessons: STAFF ONLY tag; irreversible actions flagged on screen.
 8. Captions accurate; loudness within target; contrast ≥ 4.5:1.
 9. Every asset in the lesson is in `asset-licence-manifest.csv` with status **approved**.
+
+
+## Production pack
+
+Recording sheets, draft subtitles and editable config live in `production/` (see its folders' READMEs). Draft subtitle timings come from script timecodes and must be re-timed to the recorded narration.

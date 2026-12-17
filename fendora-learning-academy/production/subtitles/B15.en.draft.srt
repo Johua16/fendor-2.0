@@ -1,0 +1,112 @@
+1
+00:00:00,000 --> 00:00:12,477
+If you see "Add a product image before
+publishing." Upload at least one photo
+
+2
+00:00:12,477 --> 00:00:13,677
+(JPEG,
+
+3
+00:00:13,677 --> 00:00:17,500
+PNG or WebP, up to 5 MB).
+
+4
+00:00:17,500 --> 00:00:22,286
+If you see "Upload a valid JPEG,
+
+5
+00:00:22,286 --> 00:00:34,103
+PNG or WebP image within the supported
+dimensions." Re-export the photo and try
+
+6
+00:00:34,103 --> 00:00:35,303
+again.
+
+7
+00:00:35,000 --> 00:00:48,364
+If you see "Replace or remove the rejected
+product image before publishing." Fendora
+
+8
+00:00:48,364 --> 00:00:52,500
+rejected a photo; swap it.
+
+9
+00:00:52,500 --> 00:01:10,000
+If you see "Fendora took this listing
+down…" Read the note, edit, publish again.
+
+10
+00:01:10,000 --> 00:01:23,611
+If you see "Reserved stock warning when
+editing" A customer is holding stock;
+
+11
+00:01:23,611 --> 00:01:27,500
+contact support first.
+
+12
+00:01:27,500 --> 00:01:30,879
+If you see "Product changed.
+
+13
+00:01:30,879 --> 00:01:40,897
+Ask the customer to create a new request."
+You edited after the request; decline or
+
+14
+00:01:40,897 --> 00:01:45,000
+ask the customer to request again.
+
+15
+00:01:45,000 --> 00:01:58,554
+If you see "Not enough unreserved stock…"
+Other customers hold the rest; update
+
+16
+00:01:58,554 --> 00:02:02,500
+stock if you have more.
+
+17
+00:02:02,500 --> 00:02:17,113
+If you see "Missed the 60-minute deadline"
+Respond as soon as you can; close your
+
+18
+00:02:17,113 --> 00:02:20,000
+store when away.
+
+19
+00:02:20,000 --> 00:02:37,500
+If you see "The stock hold expired."
+Confirm again only if you still have it.
+
+20
+00:02:37,500 --> 00:02:45,240
+If you see "Fendora is reviewing this
+payment.
+
+21
+00:02:45,240 --> 00:02:55,000
+Do not start preparation." Wait for
+"Payment is verified".
+
+22
+00:02:55,000 --> 00:03:05,706
+If you see "Phone number blocked in chat"
+By design.
+
+23
+00:03:05,706 --> 00:03:12,500
+Share prices and quantities only.
+
+24
+00:03:12,500 --> 00:03:19,296
+If you see "Your store settings changed.
+
+25
+00:03:19,296 --> 00:03:30,000
+Reload before saving." You edited in two
+tabs; reload and redo.

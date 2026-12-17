@@ -25,6 +25,7 @@ Evidence-based description of the Fendora platform, written to plan instructiona
 | `14_EVIDENCE_AND_SOURCE_REFERENCES.md` | Methods, source map, tests, limitations |
 | `15_FOUNDER_DECISIONS_AND_LIVE_CHECK.md` | Founder decisions (18 Dec), live configuration check, JAM-Forte gaps |
 | `16_FINAL_CURRICULUM_AND_RELEASE_READINESS.md` | **Final 48-lesson curriculum**, objectives, release status, production sequence |
+| `production/` | Production pack: `config/` (brand, demo prices, policy, partner terms as editable JSON), `vo/` (48 narrator recording sheets), `subtitles/` (draft SRT + VTT, ≤2 lines × 42 chars; re-time after recording). Regenerate with `tools/generator/production_assets.py` |
 | `17_MOTION_DESIGN_SYSTEM.md` | Reusable motion design system ("The Fendora Thread"), tokens, components |
 | `18_VFX_SFX_PRODUCTION_PLAN.md` | Pipeline, VFX, 3D, voice, music, SFX, deliverables, QA |
 | `19_ASSET_AND_LICENCE_MANIFEST.md` + `asset-licence-manifest.csv` | Every asset family with licence and status |
