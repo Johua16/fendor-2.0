@@ -1,0 +1,13 @@
+# JAM-Forte Partner API docs, snapshot read 18 Dec 2026 (https://dev.jamfortelogistics.com/partner-docs/)
+Summary of what the page documents (not a copy):
+- Base https://api.jamfortelogistics.com/v1. Auth: header x-api-key (server-to-server) or Bearer JWT via POST /v1/auth/login. Test key "testApiKey" for sandbox; live keys look like jf_live_...
+- GET /v1/partner/pricing -> merchant{id,name,tradingName,email,hasApiKey}, hasCustomPricing, pricing{source partner_custom|inherited_admin_default, currencyCode, baseFee, baseKmThreshold, ratePerKm, adminFee, adminFeePercent, discountPercent, linehaul*}, billingPlan{billingMode PREPAID|POSTPAID, settlementCycle, gracePeriodDays, dispatchSuspended}. Amounts appear to be naira (not kobo).
+- POST /v1/orders/delivery-fee/quote: "pickup/delivery coordinates and item weights". NO request/response schema documented.
+- POST /v1/orders: example sends apiKey + merchantId IN THE BODY (no x-api-key header). Fields: customerName, customerPhone, customerEmail, pickupAddress/City/State/Lat/Lng, deliveryAddress/City/State/Lat/Lng, orderType DELIVERY, paymentType PREPAID, deliveryFee, items[{productName, quantity, weight(kg)}]. NO response schema documented. No idempotency key documented.
+- GET/PATCH /v1/partner/settings/notifications {sendEmailToReceiver, sendEmailToSender, sendSmsToReceiver}. customerEmail = receiver.
+- Wallet: GET /v1/customer/wallet/overview, /v1/customer/wallet/virtual-account. PREPAID low balance: order created with paymentStatus AWAITING_PAYMENT, rider still picks up, delivery held until paid; webhook order.payment_required. POST /v1/partner/orders/:orderId/pay retries payment.
+- POSTPAID: invoice OPEN -> DUE (grace starts) -> OVERDUE (dispatchSuspended true). GET /v1/partner/billing; POST /v1/partner/billing/invoices/:invoiceId/settle.
+- Socket.IO namespace /partner-tracking, auth {apiKey}; emit subscribeOrder {trackingNumber} (ack.snapshot); events rider.location {orderId,trackingNumber,riderId,lat,lng,riderStatus,updatedAt}, rider.status {status}, order.status {status,paymentStatus}.
+- Webhooks: header X-Jamforte-Signature = HMAC-SHA256(raw body, webhookSecret). Events order.created, order.status_changed, order.payment_required, order.payment_settled, order.delivered, billing.invoice_due, billing.invoice_overdue. NO payload schema, no timestamp/replay header, no encoding (hex/base64) stated.
+- Errors: 400 validation/insufficient balance, 401 bad key, 402 delivery on unpaid prepaid order, 403 postpaid dispatch suspended, 410 deprecated.
+Not documented: order lookup endpoint, order status values, cancellation, proof-of-delivery/photos/signature, idempotency, sandbox base URL (same host?), rate limits, webhook retry policy.

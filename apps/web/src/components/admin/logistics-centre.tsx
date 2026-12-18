@@ -5,6 +5,7 @@ import { adminLogistics, logisticsEnabled, type AdminShipment, type ProviderSumm
 import { uploadAdminProof } from '../../lib/client/admin';
 import { allowedNext, SHIPMENT_STATE_LABELS, type ShipmentState } from '../../lib/logistics/states';
 import styles from './logistics-centre.module.css';
+import { CourierApi, ProviderApiCard } from './logistics-api-panel';
 
 type Tab = 'shipments' | 'pricing' | 'invoices' | 'performance' | 'retention';
 const BUCKETS: [string, string][] = [['active', 'Active'], ['pending_quotes', 'Pending quotes'], ['awaiting_pickup', 'Awaiting pickup'], ['in_delivery', 'In delivery'], ['exceptions', 'Exceptions'], ['high_value', 'High value'], ['verified', 'Verified'], ['all', 'All']];
@@ -156,6 +157,7 @@ function ShipmentPanel({ id, providers, onChange, onClose }: { id: string; provi
       </Action>
       <MoveShipment state={s.state} busy={busy} codeVerified={d.deliveryCode.verified} photoConsent={d.recipient.photoConsent} onMove={(body, done) => act('transition', body, done)} />
     </div>
+    <CourierApi shipmentId={id} version={s.version} onChange={async () => { await load(); await onChange(); }} />
     <Finance shipmentId={id} onChange={load} />
     <h3>Vendor preparation {d.preparationComplete ? '· complete' : '· incomplete'}</h3>
     <ol className={styles.prep}>{d.preparation.map(t => <li key={t.code} data-done={t.done}><b>{t.done ? '✓' : '○'} {t.label}</b>{t.entry && <span>{describeEntry(t.entry.data)} · {when(t.entry.createdAt)}</span>}{t.entry?.uploadIds.map(u => <a key={u} href={`/api/media/${u}`} target="_blank" rel="noopener">photo</a>)}</li>)}</ol>
@@ -252,6 +254,7 @@ function ProviderCard({ provider: p, reload }: { provider: ProviderView; reload:
         <label>Reason<input name="reason" required minLength={5} placeholder={p.active ? 'Why pause it?' : 'Why start it?'} /></label><button className={p.active ? styles.secondary : styles.primary}>{p.active ? 'Deactivate' : 'Activate'}</button></form></div>
     {msg && <div className={styles.notice} role="status">{msg}</div>}
     {p.unconfirmedTerms.length > 0 && <div className={styles.callout}><b>{p.unconfirmedTerms.length} contract terms are still proposed</b><p>They are used for planning only. Dispatch decisions that rely on liability terms ask for an override reason until they are confirmed.</p></div>}
+    <ProviderApiCard providerId={p.id} />
     <TermsEditor provider={p} onSaved={() => run(async () => undefined, 'Terms published as a new version.')} />
     <h3>Rate cards</h3>
     {cards.map(c => <div key={c.id} className={styles.card}><p><b>Version {c.version}</b> · {c.status} · {STATUS_TEXT[c.contractStatus] ?? c.contractStatus}{c.status === 'draft' && <button className={styles.secondary} onClick={() => run(() => adminLogistics(`rate-cards/${c.id}/activate`, {}), `Rate card v${c.version} is now active.`)}>Activate</button>}</p>
