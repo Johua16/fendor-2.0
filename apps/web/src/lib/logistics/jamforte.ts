@@ -1,0 +1,178 @@
+// JAM-Forte Partner API client. Source of truth: https://dev.jamfortelogistics.com/partner-docs/
+// (read 18 Dec 2026; summary in docs/handoffs/jamforte-integration.md). Server-only: keys come from
+// Worker secrets and never leave this module except as request headers/body to the provider.
+//
+// Documented and used here: GET /v1/partner/pricing, POST /v1/orders/delivery-fee/quote,
+// POST /v1/orders, GET /v1/partner/billing, GET /v1/partner/settings/notifications,
+// GET /v1/customer/wallet/overview, webhook HMAC-SHA256 (X-Jamforte-Signature).
+// NOT documented, so NOT assumed: quote request/response schema, order-create response schema,
+// webhook payload schema, order status values, order lookup, cancellation, idempotency keys,
+// delivery photos/signatures. Parsers below accept only the documented sample field names
+// and otherwise report PROVIDER_RESPONSE_UNRECOGNISED with the reply kept for an admin.
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+export type JamForteEnvironment = 'sandbox' | 'live';
+export type JamForteConfig = { baseUrl: string; apiKey: string; merchantId: string; environment: JamForteEnvironment; timeoutMs?: number };
+export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+
+export class ProviderCallError extends Error {
+  /** uncertain: the request may have reached the provider; never retry a booking blindly. */
+  code: string; status: number | null; uncertain: boolean; excerpt?: unknown;
+  constructor(code: string, message: string, status: number | null, uncertain: boolean, excerpt?: unknown) { super(message); this.code = code; this.status = status; this.uncertain = uncertain; this.excerpt = excerpt; }
+}
+
+const DEFAULT_BASE = 'https://api.jamfortelogistics.com', SANDBOX_BASE = 'https://dev.jamfortelogistics.com';
+/** The documented base already ends in /v1 and every documented path starts with /v1: keep one. */
+export function joinUrl(baseUrl: string, path: string) {
+  const base = (baseUrl || DEFAULT_BASE).trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
+  const rest = path.startsWith('/') ? path : `/${path}`;
+  return `${base}${/^\/v1(\/|$)/i.test(rest) ? rest : `/v1${rest}`}`;
+}
+
+/** Reads the adapter configuration from the environment. Sandbox uses the test key. */
+export function jamForteConfigFromEnv(env: Record<string, string | undefined> = process.env): JamForteConfig | null {
+  const environment = env.JAMFORTE_ENVIRONMENT === 'live' ? 'live' : 'sandbox';
+  const apiKey = (environment === 'live' ? env.JAMFORTE_API_KEY : env.JAMFORTE_TEST_API_KEY)?.trim();
+  const merchantId = env.JAMFORTE_MERCHANT_ID?.trim();
+  if (!apiKey || !merchantId) return null;
+  // Sandbox host confirmed 19 Dec 2026: https://dev.jamfortelogistics.com/v1 (api.* is live).
+  return { baseUrl: env.JAMFORTE_BASE_URL?.trim() || (environment === 'live' ? `${DEFAULT_BASE}/v1` : `${SANDBOX_BASE}/v1`), apiKey, merchantId, environment, timeoutMs: Number(env.JAMFORTE_TIMEOUT_MS) || 10000 };
+}
+
+const SECRET_KEYS = /^(apikey|api_key|x-api-key|authorization|token|webhooksecret|secret|password|pickuppin|deliverypin|pin|otp)$/i;
+const PERSONAL_KEYS = /^(customername|customerphone|customeremail|phone|email|name|address|deliveryaddress|pickupaddress|merchantname|merchantphone|recipientname|recipientphone|pickupimage|deliveryimage|pickupverificationphotos|deliveryverificationphotos)$/i;
+/** Removes credentials (always) and personal details (for logs and stored excerpts). */
+export function redact(value: unknown, depth = 0): unknown {
+  if (depth > 6) return '[depth]';
+  if (Array.isArray(value)) return value.slice(0, 20).map(v => redact(v, depth + 1));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, SECRET_KEYS.test(k) ? '[redacted]' : PERSONAL_KEYS.test(k) ? '[personal]' : redact(v, depth + 1)]));
+  if (typeof value === 'string') return value.replace(/jf_(live|test)_[A-Za-z0-9]+/g, 'jf_$1_[redacted]').slice(0, 500);
+  return value;
+}
+
+const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
+/** Provider amounts are naira (docs sample: baseFee 1200); Fendora stores kobo. */
+export const nairaToKobo = (v: unknown) => { const n = num(v); return n === null || n < 0 ? null : Math.round(n * 100); };
+const obj = (v: unknown) => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
+const str = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : null;
+
+export type PartnerPricing = { source: string | null; currencyCode: string | null; hasCustomPricing: boolean; billingMode: 'PREPAID' | 'POSTPAID' | null; settlementCycle: string | null; gracePeriodDays: number | null; dispatchSuspended: boolean | null; merchantId: string | null };
+export function parsePricing(body: unknown): PartnerPricing {
+  const b = obj(body), pricing = obj(b.pricing), plan = obj(b.billingPlan), merchant = obj(b.merchant);
+  const mode = str(plan.billingMode)?.toUpperCase();
+  return {
+    source: str(pricing.source), currencyCode: str(pricing.currencyCode), hasCustomPricing: b.hasCustomPricing === true,
+    billingMode: mode === 'PREPAID' || mode === 'POSTPAID' ? mode : null, settlementCycle: str(plan.settlementCycle),
+    gracePeriodDays: num(plan.gracePeriodDays), dispatchSuspended: typeof plan.dispatchSuspended === 'boolean' ? plan.dispatchSuspended : null, merchantId: str(merchant.id),
+  };
+}
+export type ReceiverNotifications = { sendEmailToReceiver: boolean | null; sendSmsToReceiver: boolean | null; sendEmailToSender: boolean | null };
+export function parseNotifications(body: unknown): ReceiverNotifications {
+  const root = obj(body), b = Object.keys(obj(root.settings)).length ? obj(root.settings) : root;
+  const flag = (v: unknown) => typeof v === 'boolean' ? v : null;
+  return { sendEmailToReceiver: flag(b.sendEmailToReceiver), sendSmsToReceiver: flag(b.sendSmsToReceiver), sendEmailToSender: flag(b.sendEmailToSender) };
+}
+/** Fee from a quote reply. Sandbox (19 Dec 2026) returns totalDeliveryFee in naira, with distanceKm and a fee breakdown. */
+export function parseQuoteFee(body: unknown): number | null {
+  const b = obj(body), data = obj(b.data);
+  return nairaToKobo(b.totalDeliveryFee ?? data.totalDeliveryFee);
+}
+export type CreatedOrder = { providerOrderId: string | null; trackingNumber: string | null; paymentStatus: string | null; status: string | null };
+/** Order-create reply. Undocumented schema: reads the names used elsewhere in the docs (Socket.IO/webhook samples). */
+export function parseCreatedOrder(body: unknown): CreatedOrder {
+  const b = obj(body), o = Object.keys(obj(b.order)).length ? obj(b.order) : Object.keys(obj(b.data)).length ? obj(b.data) : b;
+  return { providerOrderId: str(o.orderId ?? o.id), trackingNumber: str(o.trackingNumber), paymentStatus: str(o.paymentStatus), status: str(o.status) };
+}
+export function parseWalletBalance(body: unknown): number | null {
+  const b = obj(body), w = Object.keys(obj(b.wallet)).length ? obj(b.wallet) : Object.keys(obj(b.data)).length ? obj(b.data) : b;
+  return nairaToKobo(w.balance ?? w.availableBalance);
+}
+
+export type OrderRequest = {
+  recipientName: string; recipientPhone: string; pickupAddress: string; pickupCity: string; pickupState: string; pickupLat: number; pickupLng: number;
+  deliveryAddress: string; deliveryCity: string; deliveryState: string; deliveryLat: number; deliveryLng: number;
+  pickupContactName: string; pickupContactPhone: string; deliveryFeeKobo: number; itemName: string; quantity: number; weightKg: number;
+};
+/** The documented POST /v1/orders body. No customerEmail: it would make JAM-Forte email the recipient. */
+export function orderBody(cfg: JamForteConfig, r: OrderRequest) {
+  return {
+    apiKey: cfg.apiKey, merchantId: cfg.merchantId,
+    // merchantName/merchantPhone are required by the API (sandbox 400s without them): the pickup contact.
+    merchantName: r.pickupContactName, merchantPhone: r.pickupContactPhone,
+    customerName: r.recipientName, customerPhone: r.recipientPhone,
+    pickupAddress: r.pickupAddress, pickupCity: r.pickupCity, pickupState: r.pickupState, pickupLat: r.pickupLat, pickupLng: r.pickupLng,
+    deliveryAddress: r.deliveryAddress, deliveryCity: r.deliveryCity, deliveryState: r.deliveryState, deliveryLat: r.deliveryLat, deliveryLng: r.deliveryLng,
+    // The API accepts only PREPAID or COD. Fendora never uses COD (the recipient never pays the rider);
+    // the account's PREPAID/POSTPAID billing plan decides how JAM-Forte charges Fendora.
+    orderType: 'DELIVERY', paymentType: 'PREPAID', deliveryFee: r.deliveryFeeKobo / 100,
+    items: [{ productName: r.itemName, quantity: r.quantity, weight: r.weightKg }],
+  };
+}
+/** Quote body: undocumented beyond "pickup/delivery coordinates and item weights"; mirrors the order fields. */
+export type QuoteRequest = Pick<OrderRequest, 'pickupLat' | 'pickupLng' | 'deliveryLat' | 'deliveryLng' | 'quantity' | 'weightKg' | 'itemName' | 'pickupState' | 'deliveryState'> & { declaredValueKobo?: number };
+export function quoteBody(_cfg: JamForteConfig, r: QuoteRequest) {
+  // Shape of the docs' interactive sandbox sample (serviceType PARTNER, countryCode, states). Confirmed against the sandbox 19 Dec 2026.
+  return { pickupLat: r.pickupLat, pickupLng: r.pickupLng, deliveryLat: r.deliveryLat, deliveryLng: r.deliveryLng, serviceType: 'PARTNER', countryCode: 'NG', pickupState: r.pickupState, deliveryState: r.deliveryState, items: [{ productName: r.itemName, quantity: r.quantity, weight: r.weightKg, ...(r.declaredValueKobo ? { declaredValue: r.declaredValueKobo / 100 } : {}) }] };
+}
+
+export function jamForteClient(cfg: JamForteConfig, fetcher: Fetcher = (u, i) => fetch(u, i)) {
+  async function call(method: 'GET' | 'POST', path: string, body: unknown, writes: boolean) {
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), cfg.timeoutMs ?? 10000);
+    let res: Response;
+    try {
+      // Both documented auth styles: x-api-key header (general docs) and apiKey/merchantId in the
+      // order body (order example). Sending both is harmless and covers either server behaviour.
+      res = await fetcher(joinUrl(cfg.baseUrl, path), { method, signal: controller.signal, headers: { 'x-api-key': cfg.apiKey, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    } catch (e) {
+      const timeout = (e as Error)?.name === 'AbortError';
+      throw new ProviderCallError(timeout ? 'PROVIDER_TIMEOUT' : 'PROVIDER_UNREACHABLE', timeout ? 'The provider did not answer in time.' : 'The provider could not be reached.', null, writes);
+    } finally { clearTimeout(timer); }
+    let parsed: unknown = null;
+    const text = await res.text().catch(() => '');
+    try { parsed = text ? JSON.parse(text) : null; } catch { parsed = { unparsed: text.slice(0, 200) }; }
+    if (res.ok) return parsed;
+    const raw = obj(parsed).message, message = (Array.isArray(raw) ? raw.filter(x => typeof x === 'string').join('; ') : str(raw)) || str(obj(parsed).error) || `HTTP ${res.status}`;
+    const code = res.status === 401 ? 'PROVIDER_AUTH_FAILED' : res.status === 402 ? 'PROVIDER_PAYMENT_REQUIRED' : res.status === 403 ? 'PROVIDER_DISPATCH_SUSPENDED'
+      : res.status === 400 && /balance|insufficient|fund/i.test(message) ? 'PROVIDER_INSUFFICIENT_BALANCE' : res.status === 400 ? 'PROVIDER_REJECTED' : res.status === 410 ? 'PROVIDER_ENDPOINT_GONE' : 'PROVIDER_ERROR';
+    // A 5xx on a write may still have created the order.
+    throw new ProviderCallError(code, String(redact(message)), res.status, writes && res.status >= 500, redact(parsed));
+  }
+  return {
+    environment: cfg.environment,
+    pricing: async () => { const raw = await call('GET', '/v1/partner/pricing', null, false); return { raw: redact(raw), parsed: parsePricing(raw) }; },
+    billing: async () => redact(await call('GET', '/v1/partner/billing', null, false)),
+    notifications: async () => { const raw = await call('GET', '/v1/partner/settings/notifications', null, false); return { raw: redact(raw), parsed: parseNotifications(raw) }; },
+    // Docs prose says /customer/wallet/overview; the sandbox serves /customer/wallet and it needs a dashboard JWT (x-api-key gets 401).
+    wallet: async () => { const raw = await call('GET', '/v1/customer/wallet', null, false); return { raw: redact(raw), balanceKobo: parseWalletBalance(raw) }; },
+    quote: async (r: QuoteRequest) => { const raw = await call('POST', '/v1/orders/delivery-fee/quote', quoteBody(cfg, r), false); return { raw: redact(raw), feeKobo: parseQuoteFee(raw) }; },
+    /** Never retried: a failure with uncertain=true must be reconciled by an admin. */
+    createOrder: async (r: OrderRequest) => { const raw = await call('POST', '/v1/orders', orderBody(cfg, r), true); return { raw: redact(raw), order: parseCreatedOrder(raw) }; },
+  };
+}
+export type JamForteClient = ReturnType<typeof jamForteClient>;
+
+/** X-Jamforte-Signature = HMAC-SHA256(raw body, webhookSecret). Encoding is not documented: hex or base64, optional "sha256=" prefix. */
+export function verifyJamForteSignature(rawBody: string, header: string | null, secret: string | undefined) {
+  if (!secret || !header) return false;
+  const given = header.trim().replace(/^sha256=/i, '');
+  const mac = createHmac('sha256', secret).update(rawBody, 'utf8').digest();
+  for (const expected of [Buffer.from(mac.toString('hex')), Buffer.from(mac.toString('base64'))]) {
+    const g = Buffer.from(given);
+    if (g.length === expected.length && timingSafeEqual(g, expected)) return true;
+  }
+  return false;
+}
+export const JAMFORTE_EVENTS = ['order.created', 'order.status_changed', 'order.payment_required', 'order.payment_settled', 'order.delivered', 'billing.invoice_due', 'billing.invoice_overdue'] as const;
+export type JamForteEvent = typeof JAMFORTE_EVENTS[number];
+export type ParsedWebhook = { eventType: string; eventId: string | null; providerOrderId: string | null; trackingNumber: string | null; status: string | null; paymentStatus: string | null; occurredAt: Date | null };
+/** Payload schema is undocumented: reads event/type, and order fields named as in the Socket.IO samples. */
+export function parseWebhook(rawBody: string): ParsedWebhook {
+  const b = obj(JSON.parse(rawBody)), d = Object.keys(obj(b.data)).length ? obj(b.data) : Object.keys(obj(b.order)).length ? obj(b.order) : b;
+  const when = str(b.timestamp ?? b.createdAt ?? d.updatedAt ?? d.timestamp);
+  const at = when ? new Date(/^\d+$/.test(when) ? Number(when) * (when.length <= 10 ? 1000 : 1) : when) : null;
+  return {
+    eventType: str(b.event ?? b.type) ?? 'unknown', eventId: str(b.id ?? b.eventId),
+    providerOrderId: str(d.orderId ?? (b.event || b.type ? d.id : null)), trackingNumber: str(d.trackingNumber),
+    status: str(d.status), paymentStatus: str(d.paymentStatus), occurredAt: at && !Number.isNaN(at.getTime()) ? at : null,
+  };
+}

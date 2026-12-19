@@ -35,6 +35,14 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | `PAYOUT_SANDBOX` | Var | Tests/local only: in-memory payout bank. Refused when `NODE_ENV=production`. |
 | `LOGISTICS_DEFAULT_PROVIDER` | Var | Optional. Provider id (e.g. `jam-forte`) used when checkout opens a shipment. If unset, the only active provider is used. |
 | `LOGISTICS_RETENTION_PURGE` | Var | Unset by default. `true` allows an admin to purge logistics evidence past the retention period (typed confirmation, legal holds respected). Irreversible: set only with founder approval, after a snapshot, and unset again afterwards. Needs migration 026. |
+| `LOGISTICS_API_BOOKINGS` | Var | Unset by default. `true` lets admins book a courier through a provider API (JAM-Forte) from the shipment panel. Also needs the provider's API row unpaused (kill switch in Providers & pricing). Needs migration 031. Founder approval required before setting in production. |
+| `JAMFORTE_ENVIRONMENT` | Var | `sandbox` (default) or `live`. Must equal the environment stored for the provider (`logistics_provider_api.environment`); otherwise no API call is made. |
+| `JAMFORTE_BASE_URL` | Var | Optional. Default `https://dev.jamfortelogistics.com/v1` in sandbox, `https://api.jamfortelogistics.com/v1` in live (the client never doubles `/v1`). |
+| `JAMFORTE_TEST_API_KEY` | Secret | JAM-Forte test (sandbox) partner key. Server-only. |
+| `JAMFORTE_API_KEY` | Secret | JAM-Forte live partner key (`jf_live_...`). Server-only. Only read when `JAMFORTE_ENVIRONMENT=live`. |
+| `JAMFORTE_MERCHANT_ID` | Secret | JAM-Forte merchant id (sent with orders and quotes). |
+| `JAMFORTE_WEBHOOK_SECRET` | Secret | Verifies `X-Jamforte-Signature` on `POST /api/logistics/webhooks/jamforte`. Without it every webhook is refused (401). |
+| `JAMFORTE_TIMEOUT_MS` | Var | Optional, default 10000. A booking that times out is marked "outcome unknown" and never retried automatically. |
 | `ALLOW_SANDBOX_PAYMENTS` | Var | **`false`** in every Cloudflare environment. |
 | `PAYSTACK_SECRET_KEY` | Secret | Live key; requires HTTPS `APP_ORIGIN`. |
 | `PAYSTACK_WEBHOOK_SECRET` | Secret | Modern signing secret for webhook `WHK_19626a97`. |

@@ -33,3 +33,22 @@ export function adapterFor(mode: BookingMode): LogisticsProviderAdapter {
   rule(mode === 'manual', 'PROVIDER_API_UNAVAILABLE', 'API booking is not implemented for this provider yet; use manual booking.');
   return manualAdapter;
 }
+
+/**
+ * What each provider's API is known to support. Only capabilities established by the provider's
+ * own documentation are true; everything else is handled by Fendora's manual workflow
+ * (evidence uploads, delivery code, admin custody moves). GoCaby and GIG have no API documents yet.
+ */
+export type ProviderCapabilities = {
+  apiQuote: boolean; apiBooking: boolean; signedWebhooks: boolean; liveTracking: 'none' | 'socketio';
+  bookingLookup: boolean; cancellation: boolean; idempotencyKeys: boolean; deliveryPhotos: boolean; recipientSignature: boolean;
+  billing: 'none' | 'prepaid_or_postpaid'; documentation: string | null;
+};
+const NONE: ProviderCapabilities = { apiQuote: false, apiBooking: false, signedWebhooks: false, liveTracking: 'none', bookingLookup: false, cancellation: false, idempotencyKeys: false, deliveryPhotos: false, recipientSignature: false, billing: 'none', documentation: null };
+export const PROVIDER_ADAPTERS = {
+  jamforte: { ...NONE, apiQuote: true, apiBooking: true, signedWebhooks: true, liveTracking: 'socketio', billing: 'prepaid_or_postpaid', documentation: 'https://dev.jamfortelogistics.com/partner-docs/' },
+  gocaby: NONE, // agreement pending; no API documentation received
+  gig: NONE,    // onboarding documents under review; no API documentation received
+} as const satisfies Record<string, ProviderCapabilities>;
+export type ApiAdapter = keyof typeof PROVIDER_ADAPTERS;
+export const isApiAdapter = (v: unknown): v is ApiAdapter => typeof v === 'string' && v in PROVIDER_ADAPTERS;
