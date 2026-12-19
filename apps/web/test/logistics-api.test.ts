@@ -9,7 +9,7 @@ import { seal } from '../src/lib/server/security.ts';
 import { logistics } from '../src/lib/server/logistics.ts';
 import { logisticsApi, type ClientFactory } from '../src/lib/server/logistics-api.ts';
 import { logisticsResponse } from '../src/lib/server/http-logistics.ts';
-import { jamForteClient, jamForteConfigFromEnv, joinUrl, orderBody, parseWebhook, redact, verifyJamForteSignature, type Fetcher, type JamForteConfig } from '../src/lib/logistics/jamforte.ts';
+import { jamForteClient, jamForteConfigFromEnv, joinUrl, orderBody, parseProviderOrder, parseWebhook, redact, verifyJamForteSignature, type Fetcher, type JamForteConfig } from '../src/lib/logistics/jamforte.ts';
 import { PROVIDER_ADAPTERS } from '../src/lib/logistics/providers.ts';
 
 const KEY = 'ab'.repeat(32), HOOK_SECRET = 'whsec-test-only';
@@ -26,9 +26,11 @@ const happy = (over: Partial<Mock['routes']> = {}): Mock['routes'] => ({
   'GET /v1/partner/pricing': () => json(200, PRICING()),
   'GET /v1/partner/settings/notifications': () => json(200, { sendEmailToReceiver: true, sendEmailToSender: true, sendSmsToReceiver: false }),
   'GET /v1/partner/billing': () => json(200, { invoices: [] }),
-  'GET /v1/customer/wallet': () => json(200, { balance: 50000 }),
+  'GET /v1/partner/wallet': () => json(200, { balance: 50000 }),
   'POST /v1/orders/delivery-fee/quote': () => json(201, { totalDeliveryFee: 1700, distanceKm: 12.1 }),
   'POST /v1/orders': () => json(201, { id: 'jf-order-1', trackingNumber: 'TRK-1718700000-XYZ9', paymentStatus: 'PAID', status: 'PENDING' }),
+  'GET /v1/partner/orders/jf-order-1': () => json(200, { id: 'jf-order-1', trackingNumber: 'TRK-1718700000-XYZ9', status: 'IN_TRANSIT', paymentStatus: 'PAID', updatedAt: new Date().toISOString(), customerName: 'Ada', pickupPin: '1234', items: [{ productName: 'Fendora parcel FSH-00000000' }] }),
+  'GET /v1/partner/webhook': () => json(200, { enabled: false, webhookUrl: null, hasSecret: false }),
   ...over,
 });
 
@@ -72,17 +74,23 @@ test('provider errors map to codes; only write failures that may have reached th
   await assert.rejects(jamForteClient(CFG, down).quote({} as never), { code: 'PROVIDER_UNREACHABLE', uncertain: false });
 });
 
-test('webhook signatures: HMAC-SHA256 of the raw body, hex or base64, constant-time', () => {
-  const raw = JSON.stringify({ event: 'order.delivered', data: { orderId: 'jf-order-1', status: 'DELIVERED' } });
-  const mac = createHmac('sha256', HOOK_SECRET).update(raw).digest();
-  assert.equal(verifyJamForteSignature(raw, mac.toString('hex'), HOOK_SECRET), true);
-  assert.equal(verifyJamForteSignature(raw, `sha256=${mac.toString('hex')}`, HOOK_SECRET), true);
-  assert.equal(verifyJamForteSignature(raw, mac.toString('base64'), HOOK_SECRET), true);
-  assert.equal(verifyJamForteSignature(raw + ' ', mac.toString('hex'), HOOK_SECRET), false);
-  assert.equal(verifyJamForteSignature(raw, mac.toString('hex'), 'other'), false);
-  assert.equal(verifyJamForteSignature(raw, null, HOOK_SECRET), false);
-  assert.equal(verifyJamForteSignature(raw, mac.toString('hex'), undefined), false);
-  assert.deepEqual(parseWebhook(raw), { eventType: 'order.delivered', eventId: null, providerOrderId: 'jf-order-1', trackingNumber: null, status: 'DELIVERED', paymentStatus: null, occurredAt: null });
+const signHeader = (raw: string, secret = HOOK_SECRET, t = Math.floor(Date.now() / 1000)) => `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex')}`;
+test('webhook signatures: t=<seconds>,v1=<hex HMAC of "t.body">, constant-time, 5-minute replay window', () => {
+  const raw = JSON.stringify({ id: 'evt_1', event: 'order.delivered', occurredAt: '2026-12-19T14:00:00.000Z', merchantId: 'clxpartner001', data: { orderId: 'jf-order-1', trackingNumber: 'TRK-1', status: 'DELIVERED', merchantStatus: 'DELIVERED', customerPhone: '+2348000000000' } });
+  const now = Date.now(), t = Math.floor(now / 1000);
+  assert.equal(verifyJamForteSignature(raw, signHeader(raw, HOOK_SECRET, t), HOOK_SECRET, now), true);
+  assert.equal(verifyJamForteSignature(raw + ' ', signHeader(raw, HOOK_SECRET, t), HOOK_SECRET, now), false);
+  assert.equal(verifyJamForteSignature(raw, signHeader(raw, HOOK_SECRET, t), 'other', now), false);
+  assert.equal(verifyJamForteSignature(raw, signHeader(raw, HOOK_SECRET, t - 301), HOOK_SECRET, now), false); // replayed
+  assert.equal(verifyJamForteSignature(raw, signHeader(raw, HOOK_SECRET, t + 301), HOOK_SECRET, now), false);
+  assert.equal(verifyJamForteSignature(raw, createHmac('sha256', HOOK_SECRET).update(raw).digest('hex'), HOOK_SECRET, now), false); // bare body HMAC is not the format
+  assert.equal(verifyJamForteSignature(raw, `t=${t + 1},${signHeader(raw, HOOK_SECRET, t).split(',')[1]}`, HOOK_SECRET, now), false); // timestamp is signed
+  assert.equal(verifyJamForteSignature(raw, null, HOOK_SECRET, now), false);
+  assert.equal(verifyJamForteSignature(raw, signHeader(raw, HOOK_SECRET, t), undefined, now), false);
+  assert.deepEqual(parseWebhook(raw), { eventType: 'order.delivered', eventId: 'evt_1', providerOrderId: 'jf-order-1', trackingNumber: 'TRK-1', status: 'DELIVERED', paymentStatus: null, occurredAt: new Date('2026-12-19T14:00:00.000Z') });
+  // Order lookups keep only status fields and our reference: no names, phones or PINs.
+  const o = parseProviderOrder({ id: 'o1', trackingNumber: 'TRK-1', status: 'CONFIRMED', paymentStatus: 'PAID', deliveryFee: '7095', customerName: 'Ada', customerPhone: '+234', pickupPin: '1234', items: [{ productName: 'Fendora parcel FSH-0000ABCD' }] });
+  assert.equal(o.reference, 'FSH-0000ABCD'); assert.equal(o.feeKobo, 709500); assert.ok(!JSON.stringify(o).includes('Ada') && !JSON.stringify(o).includes('1234'));
 });
 
 // ---------- service with a database ----------
@@ -187,7 +195,7 @@ test('booking timeouts are uncertain: no retry, no second booking until an admin
 test('billing readiness: suspended dispatch, low prepaid wallet, changed fee, bad key and unreadable replies', () => flags({ LOGISTICS_ENABLED: 'true', LOGISTICS_API_BOOKINGS: 'true' }, async () => {
   const cases: [Partial<Mock['routes']>, string][] = [
     [{ 'GET /v1/partner/pricing': () => json(200, PRICING('POSTPAID', true)) }, 'PROVIDER_DISPATCH_SUSPENDED'],
-    [{ 'GET /v1/partner/pricing': () => json(200, PRICING('PREPAID')), 'GET /v1/customer/wallet': () => json(200, { balance: 500 }) }, 'PROVIDER_INSUFFICIENT_BALANCE'],
+    [{ 'GET /v1/partner/pricing': () => json(200, PRICING('PREPAID')), 'GET /v1/partner/wallet': () => json(200, { balance: 500 }) }, 'PROVIDER_INSUFFICIENT_BALANCE'],
     [{ 'POST /v1/orders/delivery-fee/quote': () => json(201, { totalDeliveryFee: 2500 }) }, 'QUOTE_CHANGED'],
     [{ 'GET /v1/partner/pricing': () => json(401, { message: 'Invalid x-api-key' }) }, 'BILLING_UNVERIFIED'],
     [{ 'POST /v1/orders/delivery-fee/quote': () => json(200, { price: 1700 }) }, 'PROVIDER_RESPONSE_UNRECOGNISED'],
@@ -241,36 +249,77 @@ test('surprise deliveries: receiver notifications must be off; the rider calls t
 
 test('webhooks: signature, dedupe, stale and out-of-order events, delivered never reverses, billing suspension', () => flags({ LOGISTICS_ENABLED: 'true', LOGISTICS_API_BOOKINGS: 'true', JAMFORTE_WEBHOOK_SECRET: HOOK_SECRET }, async () => {
   const { f, A, v, ready, unpause } = await setup();
-  const sign = (raw: string) => new Headers({ 'x-jamforte-signature': createHmac('sha256', HOOK_SECRET).update(raw).digest('hex') });
+  const sign = (raw: string) => new Headers({ 'x-jamforte-signature': signHeader(raw) });
+  let n = 0;
+  const hook = (event: string, data: Record<string, unknown>, occurredAt?: string) => ({ id: `evt_${++n}`, event, occurredAt, merchantId: 'clxpartner001', data });
   const send = async (body: unknown) => { const raw = JSON.stringify(body); const id = await A.acceptWebhook('jam-forte', raw, sign(raw)); return id ? A.processWebhook(id) : { outcome: 'duplicate' }; };
   const ps = async (id: string) => (await f.db.query<{ provider_status: string; provider_payment_status: string | null; provider_delivered_at: Date | null }>('SELECT provider_status,provider_payment_status,provider_delivered_at FROM shipments WHERE id=$1', [id])).rows[0];
   try {
     await unpause(); const s = await ready();
     await A.book(f.admin.secret, s.id, { version: await v(s.id) });
-    const raw = JSON.stringify({ event: 'order.status_changed', data: { orderId: 'jf-order-1', status: 'PICKED_UP', updatedAt: '2026-12-18T10:00:00Z' } });
+    const raw = JSON.stringify(hook('order.status_changed', { orderId: 'jf-order-1', status: 'IN_FULFILLMENT', merchantStatus: 'PICKED_UP', customerPhone: '+2348000000000' }, '2026-12-18T10:00:00Z'));
     await assert.rejects(A.acceptWebhook('jam-forte', raw, new Headers({ 'x-jamforte-signature': 'bad' })), { code: 'INVALID_SIGNATURE' });
     assert.equal((await send(JSON.parse(raw))).outcome, 'applied');
-    assert.equal((await send(JSON.parse(raw))).outcome, 'duplicate'); // same raw body
-    assert.equal((await ps(s.id)).provider_status, 'PICKED_UP');
-    assert.equal((await send({ event: 'order.status_changed', data: { orderId: 'jf-order-1', status: 'ASSIGNED', updatedAt: '2026-12-18T09:00:00Z' } })).outcome, 'ignored_stale');
-    assert.equal((await send({ event: 'order.payment_required', data: { orderId: 'jf-order-1', updatedAt: '2026-12-18T10:05:00Z' } })).outcome, 'applied');
+    assert.equal((await send(JSON.parse(raw))).outcome, 'duplicate'); // same event id
+    assert.equal((await ps(s.id)).provider_status, 'IN_FULFILLMENT');
+    assert.equal((await send(hook('order.rider_accepted', { orderId: 'jf-order-1', status: 'ASSIGNED' }, '2026-12-18T09:00:00Z'))).outcome, 'ignored_stale');
+    assert.equal((await send(hook('order.payment_required', { orderId: 'jf-order-1', status: 'IN_FULFILLMENT' }, '2026-12-18T10:05:00Z'))).outcome, 'applied');
     assert.equal((await ps(s.id)).provider_payment_status, 'AWAITING_PAYMENT');
-    assert.equal((await send({ event: 'order.delivered', data: { orderId: 'jf-order-1', status: 'DELIVERED', updatedAt: '2026-12-18T11:00:00Z' } })).outcome, 'applied');
+    assert.equal((await send(hook('order.delivery_pin_verified', { orderId: 'jf-order-1', status: 'DELIVERED' }, '2026-12-18T11:00:00Z'))).outcome, 'applied');
+    assert.equal((await send(hook('order.delivered', { orderId: 'jf-order-1', status: 'DELIVERED' }, '2026-12-18T11:00:01Z'))).outcome, 'ignored_duplicate_state');
     // A late "in transit" never reverses a delivery; the shipment's custody state is untouched.
-    assert.equal((await send({ event: 'order.status_changed', data: { orderId: 'jf-order-1', status: 'IN_TRANSIT', updatedAt: '2026-12-18T12:00:00Z' } })).outcome, 'ignored_stale');
+    assert.equal((await send(hook('order.status_changed', { orderId: 'jf-order-1', status: 'IN_TRANSIT' }, '2026-12-18T12:00:00Z'))).outcome, 'ignored_stale');
     const after = await ps(s.id);
     assert.equal(after.provider_status, 'DELIVERED'); assert.ok(after.provider_delivered_at);
     assert.equal((await f.db.query<{ state: string }>('SELECT state FROM shipments WHERE id=$1', [s.id])).rows[0].state, 'ready_for_pickup');
     // Unknown order mentioning an uncertain shipment's reference is flagged, not applied.
-    assert.equal((await send({ event: 'order.created', data: { orderId: 'jf-unknown', items: [{ productName: 'Fendora parcel FSH-00000000' }] } })).outcome, 'unmatched');
+    assert.equal((await send(hook('order.created', { orderId: 'jf-unknown', items: [{ productName: 'Fendora parcel FSH-00000000' }] }))).outcome, 'unmatched');
     // Billing: overdue invoice marks dispatch suspended for the provider.
-    assert.equal((await send({ event: 'billing.invoice_overdue', data: { invoiceId: 'inv-1' } })).outcome, 'billing_recorded');
+    assert.equal((await send(hook('billing.invoice_overdue', { invoiceId: 'inv-1' }))).outcome, 'billing_recorded');
     assert.equal((await A.status(f.admin.secret, 'jam-forte')).lastCheck?.dispatchSuspended, true);
     // Stored bodies are sealed.
     const bodies = (await f.db.query<{ sealed_body: string }>('SELECT sealed_body FROM logistics_webhook_events')).rows;
-    assert.ok(bodies.every(b => !b.sealed_body.includes('jf-order-1')));
+    assert.ok(bodies.every(b => !b.sealed_body.includes('jf-order-1') && !b.sealed_body.includes('+2348000000000')));
     assert.ok((await A.shipmentApi(f.admin.secret, s.id)).webhooks.length >= 4);
   } finally { await f.db.close(); }
+}));
+
+test('webhook registration, status check without webhooks, and finding an uncertain booking', () => flags({ LOGISTICS_ENABLED: 'true', LOGISTICS_API_BOOKINGS: 'true', JAMFORTE_WEBHOOK_SECRET: undefined }, async () => {
+  let registered: { webhookUrl: string; webhookSecret: string } | null = null;
+  const { f, A, v, ready, unpause, mock } = await setup(happy({
+    'PUT /v1/partner/webhook': init => { registered = JSON.parse(String(init.body)); return json(200, { enabled: true, webhookUrl: registered!.webhookUrl, hasSecret: true }); },
+    'GET /v1/partner/orders': () => json(200, { data: [{ id: 'jf-found', trackingNumber: 'TRK-F', status: 'CONFIRMED', createdAt: '2026-12-19T10:00:00Z', customerName: 'Ada', items: [{ productName: 'Fendora parcel FSH-REPLACE1' }] }], metadata: { totalPage: 1 } }),
+  }));
+  try {
+    await assert.rejects(A.registerWebhook(f.vendor.secret, 'jam-forte', { url: 'https://fendoraworld.com/api/logistics/webhooks/jamforte' }), { code: 'FORBIDDEN' });
+    await assert.rejects(A.registerWebhook(f.admin.secret, 'jam-forte', { url: 'http://localhost/api/logistics/webhooks/jamforte' }), { code: 'INVALID_INPUT' });
+    const r = await A.registerWebhook(f.admin.secret, 'jam-forte', { url: 'https://fendoraworld.com/api/logistics/webhooks/jamforte' });
+    assert.equal(r.url, 'https://fendoraworld.com/api/logistics/webhooks/jamforte'); assert.equal(JSON.stringify(r).includes('whsec_'), false);
+    const secret = registered!.webhookSecret; assert.match(secret, /^whsec_[0-9a-f]{48}$/);
+    const stored = (await f.db.query<{ webhook_secret_sealed: string }>("SELECT webhook_secret_sealed FROM logistics_provider_api WHERE provider_id='jam-forte'")).rows[0].webhook_secret_sealed;
+    assert.ok(stored && !stored.includes(secret));
+    const st = await A.status(f.admin.secret, 'jam-forte'); assert.equal(st.webhook.secret, 'stored'); assert.equal(JSON.stringify(st).includes(secret), false);
+    // The stored secret verifies JAM-Forte's signatures; a different one does not.
+    await unpause(); const s = await ready();
+    await A.book(f.admin.secret, s.id, { version: await v(s.id) });
+    const raw = JSON.stringify({ id: 'evt_reg', event: 'order.rider_accepted', occurredAt: new Date().toISOString(), data: { orderId: 'jf-order-1', status: 'ASSIGNED' } });
+    await assert.rejects(A.acceptWebhook('jam-forte', raw, new Headers({ 'x-jamforte-signature': signHeader(raw, 'whsec_wrong_secret_value') })), { code: 'INVALID_SIGNATURE' });
+    assert.ok(await A.acceptWebhook('jam-forte', raw, new Headers({ 'x-jamforte-signature': signHeader(raw, secret) })));
+    // Status check reads the provider order and records it (no custody move).
+    const chk = await A.refreshShipment(f.admin.secret, s.id);
+    assert.equal(chk.status, 'IN_TRANSIT'); assert.equal(chk.outcome, 'applied'); assert.equal(JSON.stringify(chk).includes('1234'), false);
+    assert.ok(mock.calls.some(c => c.url.endsWith('/v1/partner/orders/jf-order-1')));
+    // Uncertain attempt: search provider orders by our reference.
+    const s2 = await ready();
+    await f.db.query('UPDATE shipments SET reference=$2 WHERE id=$1', [s2.id, 'FSH-REPLACE1']);
+    const b = randomUUID();
+    await f.db.query("INSERT INTO shipment_api_bookings(id,shipment_id,provider_id,environment,status,request_digest) VALUES($1,$2,'jam-forte','sandbox','uncertain','')", [b, s2.id]);
+    const found = await A.findProviderOrders(f.admin.secret, b);
+    assert.deepEqual(found.matches.map(m => m.providerOrderId), ['jf-found']); assert.equal(JSON.stringify(found).includes('Ada'), false);
+    // A Worker secret, when set, wins and blocks re-registration from admin.
+    process.env.JAMFORTE_WEBHOOK_SECRET = HOOK_SECRET;
+    await assert.rejects(A.registerWebhook(f.admin.secret, 'jam-forte', { url: 'https://fendoraworld.com/api/logistics/webhooks/jamforte' }), { code: 'WEBHOOK_SECRET_PINNED' });
+  } finally { delete process.env.JAMFORTE_WEBHOOK_SECRET; await f.db.close(); }
 }));
 
 test('API routes are admin-only and hidden while logistics is off', () => flags({ LOGISTICS_ENABLED: undefined }, async () => {

@@ -7,16 +7,16 @@
 // allows one pending/uncertain/confirmed attempt per shipment. A timeout, network error, 5xx or an
 // unreadable reply leaves the attempt "uncertain": nothing retries it, and a new attempt is refused
 // until an admin checks JAM-Forte's dashboard and records what happened.
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor } from './catalogue.ts';
 import { fail, text } from './identity.ts';
 import { seal, unseal } from './security.ts';
-import { jamForteClient, jamForteConfigFromEnv, parseWebhook, ProviderCallError, redact, verifyJamForteSignature, type JamForteClient, type OrderRequest } from '../logistics/jamforte.ts';
+import { isDeliveredEvent, jamForteClient, jamForteConfigFromEnv, JAMFORTE_EXCEPTION_STATUSES, parseWebhook, ProviderCallError, redact, verifyJamForteSignature, type JamForteClient, type OrderRequest } from '../logistics/jamforte.ts';
 import { PROVIDER_ADAPTERS, isApiAdapter, type ApiAdapter } from '../logistics/providers.ts';
 
 export const apiBookingsEnabled = () => process.env.LOGISTICS_API_BOOKINGS === 'true';
-type ApiRow = { provider_id: string; adapter: ApiAdapter; environment: 'sandbox' | 'live'; bookings_paused: boolean; paused_reason: string | null; checked_at: Date | null; billing_mode: string | null; dispatch_suspended: boolean | null; receiver_notifications: { sendEmailToReceiver: boolean | null; sendSmsToReceiver: boolean | null } | null; account_snapshot: unknown; version: number };
+type ApiRow = { provider_id: string; adapter: ApiAdapter; environment: 'sandbox' | 'live'; bookings_paused: boolean; paused_reason: string | null; checked_at: Date | null; billing_mode: string | null; dispatch_suspended: boolean | null; receiver_notifications: { sendEmailToReceiver: boolean | null; sendSmsToReceiver: boolean | null } | null; account_snapshot: unknown; webhook_url: string | null; webhook_secret_sealed: string | null; webhook_registered_at: Date | null; version: number };
 type Point = { lat: number; lng: number; address?: string; city?: string; state?: string; contactName?: string; contactPhone?: string };
 export type ClientFactory = (adapter: ApiAdapter, environment: 'sandbox' | 'live') => JamForteClient | null;
 /** Real clients from Worker secrets. The configured environment must match the provider row (no accidental live calls). */
@@ -61,6 +61,25 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
     if (e instanceof ProviderCallError) fail(e.code === 'PROVIDER_AUTH_FAILED' ? 502 : e.status === 403 || e.code === 'PROVIDER_INSUFFICIENT_BALANCE' ? 409 : 502, e.code, e.message);
     throw e;
   };
+  type ShipmentStatusRow = { id: string; provider_status_at: Date | null; provider_delivered_at: Date | null; provider_status: string | null };
+  /**
+   * Records the provider's view on the shipment (webhook or manual refresh). Never moves Fendora's
+   * custody state and never notifies anyone. Older updates are ignored; a delivery is never undone.
+   */
+  async function applyProviderUpdate(t: Sql, s: ShipmentStatusRow, u: { status: string | null; payment: string | null; at: Date; delivered: boolean; label: string }) {
+    if (!u.delivered && s.provider_status_at && u.at < s.provider_status_at) return { outcome: 'ignored_stale', detail: 'Older than the last applied provider update.' };
+    if (u.delivered && s.provider_delivered_at) return { outcome: 'ignored_duplicate_state', detail: 'Delivery already recorded.' };
+    if (s.provider_delivered_at && !u.delivered) return { outcome: 'ignored_stale', detail: 'Provider already reported delivery; later non-delivery updates are kept for the record only.' };
+    const status = u.delivered ? 'DELIVERED' : u.status ?? s.provider_status;
+    if (status === s.provider_status && !u.payment && !u.delivered) return { outcome: 'ignored_duplicate_state', detail: 'No change.' };
+    await t.query('UPDATE shipments SET provider_status=$2,provider_payment_status=coalesce($3,provider_payment_status),provider_status_at=GREATEST(provider_status_at,$4),provider_delivered_at=CASE WHEN $5 THEN coalesce(provider_delivered_at,$4) ELSE provider_delivered_at END WHERE id=$1',
+      [s.id, status, u.payment, u.at, u.delivered]);
+    const attention = status && (JAMFORTE_EXCEPTION_STATUSES as readonly string[]).includes(status) ? ' Needs admin attention.' : '';
+    return { outcome: 'applied', detail: `${u.label}${status ? ` → ${status}` : ''}.${attention}` };
+  }
+  function webhookSecret(row: Pick<ApiRow, 'webhook_secret_sealed'>) {
+    return process.env.JAMFORTE_WEBHOOK_SECRET || (row.webhook_secret_sealed ? String(unseal(row.webhook_secret_sealed, key)) : undefined);
+  }
   /** Reads pricing model, billing plan and receiver-notification settings; stores a redacted snapshot. */
   async function checkAccount(row: ApiRow) {
     const c = client(row), errors: Record<string, string> = {};
@@ -87,6 +106,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         credentialsConfigured: clients(row.adapter, row.environment) !== null, bookingsFlag: apiBookingsEnabled(),
         bookingsPaused: row.bookings_paused, pausedReason: row.paused_reason, version: row.version,
         lastCheck: row.checked_at ? { at: row.checked_at, billingMode: row.billing_mode, dispatchSuspended: row.dispatch_suspended, receiverNotifications: row.receiver_notifications, snapshot: row.account_snapshot } : null,
+        webhook: { url: row.webhook_url, registeredAt: row.webhook_registered_at, secret: process.env.JAMFORTE_WEBHOOK_SECRET ? 'worker_secret' : row.webhook_secret_sealed ? 'stored' : null },
         openBookings: Object.fromEntries(open.map(r => [r.status, Number(r.n)])), webhooks7d: Object.fromEntries(hooks.map(r => [r.outcome, Number(r.n)])),
       };
     },
@@ -253,15 +273,64 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       await db.transaction(t => actor(t, secret, 'admin'));
       const bookings = (await db.query("SELECT b.id,b.shipment_id,s.reference,b.provider_id,b.status,b.error_code,b.created_at FROM shipment_api_bookings b JOIN shipments s ON s.id=b.shipment_id WHERE b.status IN ('pending','uncertain') ORDER BY b.created_at LIMIT 100")).rows;
       const webhooks = (await db.query("SELECT id,provider_id,event_type,outcome,detail,shipment_id,received_at FROM logistics_webhook_events WHERE outcome IN ('unmatched','failed','received') ORDER BY received_at DESC LIMIT 100")).rows;
-      return { bookings, webhooks };
+      const courier = (await db.query("SELECT id AS shipment_id,reference,provider_id,provider_status,provider_status_at,state FROM shipments WHERE provider_status = ANY($1) AND state NOT IN ('delivery_verified','returned','cancelled') ORDER BY provider_status_at DESC NULLS LAST LIMIT 100", [JAMFORTE_EXCEPTION_STATUSES as unknown as string[]])).rows;
+      return { bookings, webhooks, courier };
     },
 
+    /** Admin: point the provider's webhooks at Fendora with a fresh secret that Fendora generates and keeps sealed. */
+    async registerWebhook(secret: string | undefined, providerId: string, input: Record<string, unknown>) {
+      const by = await db.transaction(t => actor(t, secret, 'admin'));
+      const row = await db.transaction(t => apiRow(t, providerId));
+      const url = text(input.url, 'webhook URL', 10, 300);
+      if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\/api\/logistics\/webhooks\/jamforte$/i.test(url) || /localhost|127\.0\.0\.1/i.test(url)) fail(400, 'INVALID_INPUT', 'Use the public https address ending in /api/logistics/webhooks/jamforte.');
+      if (process.env.JAMFORTE_WEBHOOK_SECRET) fail(409, 'WEBHOOK_SECRET_PINNED', 'A JAMFORTE_WEBHOOK_SECRET Worker secret is set; remove it before registering from admin.');
+      const fresh = `whsec_${randomBytes(24).toString('hex')}`;
+      const res = await client(row).setWebhook(url, fresh).catch(providerFail);
+      await db.query('UPDATE logistics_provider_api SET webhook_url=$2,webhook_secret_sealed=$3,webhook_registered_at=$4,updated_by=$5,updated_at=now(),version=version+1 WHERE provider_id=$1',
+        [providerId, res.url, seal(fresh, key), new Date(now()), by]);
+      return { url: res.url, registeredAt: new Date(now()) };
+    },
+    /** Admin: the provider's current webhook configuration (never its secret). */
+    async webhookConfig(secret: string | undefined, providerId: string) {
+      await db.transaction(t => actor(t, secret, 'admin'));
+      const row = await db.transaction(t => apiRow(t, providerId));
+      return client(row).webhook().catch(providerFail);
+    },
+    /** Admin: read the order from the provider and record its status (works without webhooks). */
+    async refreshShipment(secret: string | undefined, shipmentId: string) {
+      await db.transaction(t => actor(t, secret, 'admin'));
+      const s0 = (await db.query<{ provider_id: string; provider_order_id: string | null }>('SELECT provider_id,provider_order_id FROM shipments WHERE id=$1', [shipmentId])).rows[0];
+      if (!s0) fail(404, 'NOT_FOUND', 'Shipment not found.');
+      if (!s0.provider_order_id) fail(409, 'NOT_BOOKED', 'This shipment has no provider order id yet.');
+      const row = await db.transaction(t => apiRow(t, s0.provider_id));
+      const o = await client(row).order(s0.provider_order_id).catch(providerFail);
+      return db.transaction(async t => {
+        const s = (await t.query<ShipmentStatusRow>('SELECT id,provider_status_at,provider_delivered_at,provider_status FROM shipments WHERE id=$1 FOR UPDATE', [shipmentId])).rows[0];
+        const at = o.updatedAt && !Number.isNaN(o.updatedAt.getTime()) ? o.updatedAt : new Date(now());
+        const r = await applyProviderUpdate(t, s, { status: o.status, payment: o.paymentStatus, at, delivered: o.status === 'DELIVERED', label: 'Checked with provider' });
+        return { ...r, status: o.status, paymentStatus: o.paymentStatus, trackingNumber: o.trackingNumber };
+      });
+    },
+    /** Admin: provider orders whose item name carries this attempt's shipment reference (to resolve an unknown outcome). */
+    async findProviderOrders(secret: string | undefined, bookingId: string) {
+      await db.transaction(t => actor(t, secret, 'admin'));
+      const b = (await db.query<{ provider_id: string; reference: string; status: string }>('SELECT b.provider_id,s.reference,b.status FROM shipment_api_bookings b JOIN shipments s ON s.id=b.shipment_id WHERE b.id=$1', [bookingId])).rows[0];
+      if (!b) fail(404, 'NOT_FOUND', 'Booking attempt not found.');
+      const c = client(await db.transaction(t => apiRow(t, b.provider_id)));
+      const matches: Array<{ providerOrderId: string | null; trackingNumber: string | null; status: string | null; createdAt: string | null; feeKobo: number | null }> = [];
+      for (let page = 1, pages = 1; page <= Math.min(pages, 5); page++) {
+        const r = await c.orders(page).catch(providerFail);
+        pages = r.totalPages;
+        for (const o of r.orders) if (o.reference === b.reference) matches.push({ providerOrderId: o.providerOrderId, trackingNumber: o.trackingNumber, status: o.status, createdAt: o.createdAt, feeKobo: o.feeKobo });
+      }
+      return { reference: b.reference, matches };
+    },
     /** Stores a signed webhook once. Returns the event id to process, or null for a duplicate. Throws on a bad signature. */
     async acceptWebhook(providerId: string, rawBody: string, headers: Headers) {
-      const row = (await db.query<{ adapter: string }>('SELECT adapter FROM logistics_provider_api WHERE provider_id=$1', [providerId])).rows[0];
+      const row = (await db.query<{ adapter: string; webhook_secret_sealed: string | null }>('SELECT adapter,webhook_secret_sealed FROM logistics_provider_api WHERE provider_id=$1', [providerId])).rows[0];
       if (!row || row.adapter !== 'jamforte') fail(404, 'NOT_FOUND', 'Unknown provider.');
       if (rawBody.length > 256 * 1024) fail(413, 'TOO_LARGE', 'Payload too large.');
-      if (!verifyJamForteSignature(rawBody, headers.get('x-jamforte-signature'), process.env.JAMFORTE_WEBHOOK_SECRET)) fail(401, 'INVALID_SIGNATURE', 'Webhook could not be verified.');
+      if (!verifyJamForteSignature(rawBody, headers.get('x-jamforte-signature'), webhookSecret(row), now())) fail(401, 'INVALID_SIGNATURE', 'Webhook could not be verified.');
       let parsed;
       try { parsed = parseWebhook(rawBody); } catch { fail(400, 'INVALID_JSON', 'Body is not JSON.'); }
       const dedupe = parsed.eventId ? `id:${parsed.eventId}` : `sha256:${createHash('sha256').update(rawBody).digest('hex')}`;
@@ -298,16 +367,10 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
           const hint = ref ? (await t.query<{ id: string }>("SELECT s.id FROM shipments s JOIN shipment_api_bookings b ON b.shipment_id=s.id AND b.status IN ('pending','uncertain') WHERE s.reference=$1", [ref])).rows[0] : undefined;
           return done('unmatched', hint ? `Possible match for uncertain booking on ${ref}: confirm it in the shipment panel.` : 'No shipment has this provider order.', hint?.id ?? null);
         }
-        const at = e.event_at ?? e.received_at, delivered = e.event_type === 'order.delivered';
-        if (!delivered && s.provider_status_at && at < s.provider_status_at) return done('ignored_stale', 'Older than the last applied provider update.', s.id);
-        if (delivered && s.provider_delivered_at) return done('ignored_duplicate_state', 'Delivery already recorded.', s.id);
-        if (s.provider_delivered_at && !delivered) return done('ignored_stale', 'Provider already reported delivery; later non-delivery updates are kept for the record only.', s.id);
-        const status = delivered ? (parsed.status ?? 'DELIVERED') : parsed.status ?? (e.event_type === 'order.payment_settled' ? s.provider_status : e.event_type === 'order.created' ? (s.provider_status ?? 'CREATED') : s.provider_status);
+        const at = e.event_at ?? e.received_at;
         const payment = parsed.paymentStatus ?? (e.event_type === 'order.payment_required' ? 'AWAITING_PAYMENT' : e.event_type === 'order.payment_settled' ? 'PAID' : null);
-        if (status === s.provider_status && !payment && !delivered) return done('ignored_duplicate_state', 'No change.', s.id);
-        await t.query('UPDATE shipments SET provider_status=$2,provider_payment_status=coalesce($3,provider_payment_status),provider_status_at=GREATEST(provider_status_at,$4),provider_delivered_at=CASE WHEN $5 THEN coalesce(provider_delivered_at,$4) ELSE provider_delivered_at END WHERE id=$1',
-          [s.id, status, payment, at, delivered]);
-        return done('applied', `${e.event_type}${status ? ` → ${status}` : ''}`, s.id);
+        const r = await applyProviderUpdate(t, s, { status: parsed.status, payment, at, delivered: isDeliveredEvent(e.event_type, parsed.status), label: e.event_type });
+        return done(r.outcome, r.detail, s.id);
       });
     },
   };

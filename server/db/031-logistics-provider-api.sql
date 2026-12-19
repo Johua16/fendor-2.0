@@ -3,7 +3,7 @@
 -- unpaused provider API row. Rollback: leave in place (unused) or drop the four new tables
 -- and the added shipment columns after a snapshot.
 
--- One row per provider that has an API adapter. Credentials are never stored here: they are
+-- One row per provider that has an API adapter. API keys are never stored here: they are
 -- Worker secrets named by the adapter (see docs/handoffs/jamforte-integration.md).
 CREATE TABLE logistics_provider_api(
  provider_id text PRIMARY KEY REFERENCES logistics_providers(id),
@@ -18,6 +18,11 @@ CREATE TABLE logistics_provider_api(
  dispatch_suspended boolean,
  receiver_notifications jsonb,
  account_snapshot jsonb,
+ -- Webhook registered from admin: Fendora generates the signing secret and keeps it sealed
+ -- with OUTBOX_KEY (a JAMFORTE_WEBHOOK_SECRET Worker secret, if set, takes precedence).
+ webhook_url text,
+ webhook_secret_sealed text,
+ webhook_registered_at timestamptz,
  version integer NOT NULL DEFAULT 0,
  updated_by uuid REFERENCES users(id),
  updated_at timestamptz NOT NULL DEFAULT now(),

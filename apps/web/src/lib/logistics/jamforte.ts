@@ -4,7 +4,7 @@
 //
 // Documented and used here: GET /v1/partner/pricing, POST /v1/orders/delivery-fee/quote,
 // POST /v1/orders, GET /v1/partner/billing, GET /v1/partner/settings/notifications,
-// GET /v1/customer/wallet/overview, webhook HMAC-SHA256 (X-Jamforte-Signature).
+// GET /v1/partner/wallet, /v1/partner/orders[/:id], /v1/partner/webhook, webhook HMAC (x-jamforte-signature t=,v1=).
 // NOT documented, so NOT assumed: quote request/response schema, order-create response schema,
 // webhook payload schema, order status values, order lookup, cancellation, idempotency keys,
 // delivery photos/signatures. Parsers below accept only the documented sample field names
@@ -116,7 +116,7 @@ export function quoteBody(_cfg: JamForteConfig, r: QuoteRequest) {
 }
 
 export function jamForteClient(cfg: JamForteConfig, fetcher: Fetcher = (u, i) => fetch(u, i)) {
-  async function call(method: 'GET' | 'POST', path: string, body: unknown, writes: boolean) {
+  async function call(method: 'GET' | 'POST' | 'PUT', path: string, body: unknown, writes: boolean) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), cfg.timeoutMs ?? 10000);
     let res: Response;
     try {
@@ -142,8 +142,13 @@ export function jamForteClient(cfg: JamForteConfig, fetcher: Fetcher = (u, i) =>
     pricing: async () => { const raw = await call('GET', '/v1/partner/pricing', null, false); return { raw: redact(raw), parsed: parsePricing(raw) }; },
     billing: async () => redact(await call('GET', '/v1/partner/billing', null, false)),
     notifications: async () => { const raw = await call('GET', '/v1/partner/settings/notifications', null, false); return { raw: redact(raw), parsed: parseNotifications(raw) }; },
-    // Docs prose says /customer/wallet/overview; the sandbox serves /customer/wallet and it needs a dashboard JWT (x-api-key gets 401).
-    wallet: async () => { const raw = await call('GET', '/v1/customer/wallet', null, false); return { raw: redact(raw), balanceKobo: parseWalletBalance(raw) }; },
+    // Partner routes enabled for x-api-key by JAM-Forte on 19 Dec 2026 (the /customer and /orders lookups need a dashboard JWT).
+    wallet: async () => { const raw = await call('GET', '/v1/partner/wallet', null, false); return { raw: redact(raw), balanceKobo: parseWalletBalance(raw) }; },
+    order: async (providerOrderId: string) => parseProviderOrder(await call('GET', `/v1/partner/orders/${encodeURIComponent(providerOrderId)}`, null, false)),
+    orders: async (page = 1) => { const raw = obj(await call('GET', `/v1/partner/orders?page=${page}`, null, false)); return { orders: (Array.isArray(raw.data) ? raw.data : []).map(parseProviderOrder), totalPages: Number(obj(raw.metadata).totalPage) || 1 }; },
+    webhook: async () => { const raw = obj(await call('GET', '/v1/partner/webhook', null, false)); return { enabled: raw.enabled === true, url: str(raw.webhookUrl), hasSecret: raw.hasSecret === true }; },
+    /** Sets the URL and a secret Fendora generated (the docs allow passing webhookSecret), so no secret is ever read back. */
+    setWebhook: async (url: string, webhookSecret: string) => { const raw = obj(await call('PUT', '/v1/partner/webhook', { webhookUrl: url, webhookSecret }, false)); return { url: str(raw.webhookUrl) ?? url }; },
     quote: async (r: QuoteRequest) => { const raw = await call('POST', '/v1/orders/delivery-fee/quote', quoteBody(cfg, r), false); return { raw: redact(raw), feeKobo: parseQuoteFee(raw) }; },
     /** Never retried: a failure with uncertain=true must be reconciled by an admin. */
     createOrder: async (r: OrderRequest) => { const raw = await call('POST', '/v1/orders', orderBody(cfg, r), true); return { raw: redact(raw), order: parseCreatedOrder(raw) }; },
@@ -152,27 +157,45 @@ export function jamForteClient(cfg: JamForteConfig, fetcher: Fetcher = (u, i) =>
 export type JamForteClient = ReturnType<typeof jamForteClient>;
 
 /** X-Jamforte-Signature = HMAC-SHA256(raw body, webhookSecret). Encoding is not documented: hex or base64, optional "sha256=" prefix. */
-export function verifyJamForteSignature(rawBody: string, header: string | null, secret: string | undefined) {
+/**
+ * Documented 19 Dec 2026 ("Webhooks & HMAC Verification"): header
+ * x-jamforte-signature: t=<unix_seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">.
+ * Signatures older or newer than toleranceSec are refused (replay protection).
+ */
+export function verifyJamForteSignature(rawBody: string, header: string | null, secret: string | undefined, nowMs = Date.now(), toleranceSec = 300) {
   if (!secret || !header) return false;
-  const given = header.trim().replace(/^sha256=/i, '');
-  const mac = createHmac('sha256', secret).update(rawBody, 'utf8').digest();
-  for (const expected of [Buffer.from(mac.toString('hex')), Buffer.from(mac.toString('base64'))]) {
-    const g = Buffer.from(given);
-    if (g.length === expected.length && timingSafeEqual(g, expected)) return true;
-  }
-  return false;
+  const parts = Object.fromEntries(header.split(',').map(p => p.trim().split('=')).filter(kv => kv.length === 2).map(([k, v]) => [k.trim(), v.trim()]));
+  const t = parts.t, given = parts.v1;
+  if (!t || !/^\d{9,11}$/.test(t) || !given || !/^[0-9a-f]{64}$/i.test(given)) return false;
+  if (Math.abs(nowMs / 1000 - Number(t)) > toleranceSec) return false;
+  const expected = Buffer.from(createHmac('sha256', secret).update(`${t}.${rawBody}`, 'utf8').digest('hex'));
+  const g = Buffer.from(given.toLowerCase());
+  return g.length === expected.length && timingSafeEqual(g, expected);
 }
-export const JAMFORTE_EVENTS = ['order.created', 'order.status_changed', 'order.payment_required', 'order.payment_settled', 'order.delivered', 'billing.invoice_due', 'billing.invoice_overdue'] as const;
+export const JAMFORTE_EVENTS = ['order.created', 'order.status_changed', 'order.rider_accepted', 'order.pickup_pin_verified', 'order.delivered', 'order.delivery_pin_verified', 'order.cancelled', 'order.failed', 'order.returned',
+  'order.payment_required', 'order.payment_settled', 'billing.invoice_due', 'billing.invoice_overdue'] as const;
+/** Canonical statuses that end the courier's job without a delivery: an admin must act. */
+export const JAMFORTE_EXCEPTION_STATUSES = ['CANCELLED', 'FAILED', 'RETURNED'] as const;
+export const isDeliveredEvent = (event: string, status: string | null) => event === 'order.delivered' || event === 'order.delivery_pin_verified' || status === 'DELIVERED';
 export type JamForteEvent = typeof JAMFORTE_EVENTS[number];
 export type ParsedWebhook = { eventType: string; eventId: string | null; providerOrderId: string | null; trackingNumber: string | null; status: string | null; paymentStatus: string | null; occurredAt: Date | null };
-/** Payload schema is undocumented: reads event/type, and order fields named as in the Socket.IO samples. */
+/** Documented payload: { id, event, occurredAt, merchantId, data: { orderId, trackingNumber, status, merchantStatus, ... } }. */
 export function parseWebhook(rawBody: string): ParsedWebhook {
-  const b = obj(JSON.parse(rawBody)), d = Object.keys(obj(b.data)).length ? obj(b.data) : Object.keys(obj(b.order)).length ? obj(b.order) : b;
-  const when = str(b.timestamp ?? b.createdAt ?? d.updatedAt ?? d.timestamp);
-  const at = when ? new Date(/^\d+$/.test(when) ? Number(when) * (when.length <= 10 ? 1000 : 1) : when) : null;
+  const b = obj(JSON.parse(rawBody)), d = obj(b.data);
+  const when = str(b.occurredAt), at = when ? new Date(when) : null;
   return {
-    eventType: str(b.event ?? b.type) ?? 'unknown', eventId: str(b.id ?? b.eventId),
-    providerOrderId: str(d.orderId ?? (b.event || b.type ? d.id : null)), trackingNumber: str(d.trackingNumber),
+    eventType: str(b.event) ?? 'unknown', eventId: str(b.id),
+    providerOrderId: str(d.orderId), trackingNumber: str(d.trackingNumber),
     status: str(d.status), paymentStatus: str(d.paymentStatus), occurredAt: at && !Number.isNaN(at.getTime()) ? at : null,
+  };
+}
+/** GET /v1/partner/orders/:id (and list entries): only the fields Fendora keeps. No names, phones or PINs. */
+export function parseProviderOrder(body: unknown) {
+  const o = obj(body), items = Array.isArray(o.items) ? o.items.map(obj) : [];
+  const updated = str(o.updatedAt), delivered = str(o.deliveryPinVerifiedAt);
+  return {
+    providerOrderId: str(o.id), trackingNumber: str(o.trackingNumber), status: str(o.status), paymentStatus: str(o.paymentStatus),
+    updatedAt: updated ? new Date(updated) : null, deliveredAt: delivered ? new Date(delivered) : null, createdAt: str(o.createdAt),
+    feeKobo: nairaToKobo(o.deliveryFee), reference: items.map(i => /FSH-[0-9A-Z]{8}/.exec(String(i.productName ?? ''))?.[0]).find(Boolean) ?? null,
   };
 }
