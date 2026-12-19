@@ -141,12 +141,25 @@ Regression runs: `logistics.test.ts`, `checkout`, `online-payments` and `orders`
 5. Ask JAM-Forte for the missing schemas below. Compare one real quote reply and one real order reply with the parsers in `jamforte.ts`, and adjust the parsers if the field names differ.
 6. With founder approval, set `LOGISTICS_API_BOOKINGS=true`, type `sandbox` to allow bookings, and book one TEST shipment. Then pause again.
 
+## 5a. Sandbox results, 19 Dec 2026
+
+Run from the build container against `https://dev.jamfortelogistics.com/v1` with the test key:
+
+- `GET /partner/pricing`: works. Merchant "Fendora-dev"; no custom pricing (inherited default: base ₦1,000, ₦250/km). Billing POSTPAID, WEEKLY, 3 grace days, dispatch not suspended.
+- `GET /partner/notifications`: receiver email ON, sender email ON, receiver SMS OFF. Fendora never sends a recipient email, so receiver email reaches nobody; ask JAM-Forte to turn it off anyway.
+- `GET /partner/billing`: works (no invoices).
+- `POST /partner/quote` Kubwa to Wuse 2, 2 kg: HTTP 201, distance 25.4 km, `totalDeliveryFee` ₦7,095 (distance pricing). The contract Zone 2 rate is ₦4,000, so every booking is refused with QUOTE_CHANGED until JAM-Forte loads the contract rates on the account.
+- `POST /orders`: one TEST order created (tracking TRK-1797678478368-5023, recipient "TEST Fendora sandbox - do not dispatch"). Undocumented requirements found: `merchantName` and `merchantPhone` (pickup contact) are required; `paymentType` accepts only PREPAID or COD. The reply includes `pickupPin`, `deliveryPin` and proof photo fields; these are redacted from stored excerpts.
+- Webhooks: not tested (no webhook secret yet).
+
 ## 6. Missing documentation and credentials checklist
 
-- [ ] Test API key, live API key, merchant id, webhook secret
-- [ ] Sandbox host: the same as live, or separate?
-- [ ] Quote request and response schema (fields, units, expiry)
-- [ ] Order-create response schema (order id, tracking number, status, payment status)
+- [x] Test API key (received 19 Dec, kept out of the repo). Still needed: live API key, webhook secret. Merchant id read from the sandbox pricing reply.
+- [x] Sandbox host: separate, `https://dev.jamfortelogistics.com/v1` (live is `api.`)
+- [x] Quote reply: `totalDeliveryFee` in naira (seen in sandbox). Expiry still unknown.
+- [x] Order-create reply: `id`, `trackingNumber`, `status`, `paymentStatus` (seen in sandbox)
+- [ ] Order lookup with the API key: `GET /v1/orders/:id`, `/track` and `/orders` return 401 (they need a dashboard login token)
+- [ ] Wallet balance with the API key: `/v1/customer/wallet` returns 401 (login token only)
 - [ ] Order status values and their meaning
 - [ ] Webhook payload schema, event id, timestamp, retry policy, signature encoding (hex or base64)
 - [ ] Order lookup endpoint (to reconcile unknown outcomes), cancellation endpoint

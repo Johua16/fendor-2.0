@@ -17,7 +17,7 @@ import { PROVIDER_ADAPTERS, isApiAdapter, type ApiAdapter } from '../logistics/p
 
 export const apiBookingsEnabled = () => process.env.LOGISTICS_API_BOOKINGS === 'true';
 type ApiRow = { provider_id: string; adapter: ApiAdapter; environment: 'sandbox' | 'live'; bookings_paused: boolean; paused_reason: string | null; checked_at: Date | null; billing_mode: string | null; dispatch_suspended: boolean | null; receiver_notifications: { sendEmailToReceiver: boolean | null; sendSmsToReceiver: boolean | null } | null; account_snapshot: unknown; version: number };
-type Point = { lat: number; lng: number; address?: string; city?: string; state?: string };
+type Point = { lat: number; lng: number; address?: string; city?: string; state?: string; contactName?: string; contactPhone?: string };
 export type ClientFactory = (adapter: ApiAdapter, environment: 'sandbox' | 'live') => JamForteClient | null;
 /** Real clients from Worker secrets. The configured environment must match the provider row (no accidental live calls). */
 export const envClients: ClientFactory = (adapter, environment) => {
@@ -31,7 +31,12 @@ const point = (v: unknown, name: string, withAddress: boolean): Point => {
   // Nigeria's bounding box: catches swapped or mistyped coordinates.
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 4 || lat > 14 || lng < 2.5 || lng > 15) fail(400, 'INVALID_INPUT', `Check the ${name} coordinates (Nigeria, decimal degrees).`);
   const out: Point = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
-  if (withAddress) { out.address = text(p.address, `${name} address`, 5, 200); out.city = text(p.city ?? 'Abuja', `${name} city`, 2, 60); out.state = text(p.state ?? 'FCT', `${name} state`, 2, 60); }
+  if (withAddress) { out.address = text(p.address, `${name} address`, 5, 200); out.city = text(p.city ?? 'Abuja', `${name} city`, 2, 60); out.state = text(p.state ?? 'FCT', `${name} state`, 2, 60);
+    // The courier needs a pickup contact (JAM-Forte merchantName/merchantPhone).
+    out.contactName = text(p.contactName, `${name} contact name`, 2, 80);
+    const phone = String(p.contactPhone ?? '').replace(/[\s-]/g, '');
+    if (!/^\+?\d{10,15}$/.test(phone)) fail(400, 'INVALID_INPUT', `Check the ${name} contact phone.`);
+    out.contactPhone = phone; }
   return out;
 };
 
@@ -119,7 +124,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       if (!s) fail(404, 'NOT_FOUND', 'Shipment not found.');
       if (!s.pickup_point || !s.delivery_point || !s.weight_grams) fail(409, 'ROUTE_POINTS_REQUIRED', 'Record pickup and delivery coordinates and the parcel weight first.');
       const row = await db.transaction(t => apiRow(t, s.provider_id));
-      const q = await client(row).quote({ pickupLat: s.pickup_point.lat, pickupLng: s.pickup_point.lng, deliveryLat: s.delivery_point.lat, deliveryLng: s.delivery_point.lng, quantity: 1, weightKg: s.weight_grams / 1000, itemName: `Fendora parcel ${s.reference}` }).catch(providerFail);
+      const q = await client(row).quote({ pickupLat: s.pickup_point.lat, pickupLng: s.pickup_point.lng, deliveryLat: s.delivery_point.lat, deliveryLng: s.delivery_point.lng, quantity: 1, weightKg: s.weight_grams / 1000, itemName: `Fendora parcel ${s.reference}`, pickupState: s.pickup_point.state ?? 'FCT', deliveryState: 'FCT' }).catch(providerFail);
       return { feeKobo: q.feeKobo, recognised: q.feeKobo !== null, reply: q.feeKobo === null ? q.raw : undefined, acceptedProviderCostKobo: s.provider_cost === null ? null : Number(s.provider_cost) };
     },
     /**
@@ -146,7 +151,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         if (!s.declared_value_confirmed_at) fail(409, 'DECLARED_VALUE_UNCONFIRMED', 'Confirm the declared value first.');
         if (s.risk_class === 'blocked' || (s.risk_class === 'review' && !s.risk_approved_at)) fail(409, 'RISK_REVIEW_REQUIRED', 'This parcel needs an approved risk review first.');
         if (s.booking_reference) fail(409, 'ALREADY_BOOKED', 'This shipment already has a provider booking.');
-        if (!s.pickup_point?.address || !s.delivery_point || !s.weight_grams) fail(409, 'ROUTE_POINTS_REQUIRED', 'Record pickup and delivery coordinates and the parcel weight first.');
+        if (!s.pickup_point?.address || !s.pickup_point.contactName || !s.pickup_point.contactPhone || !s.delivery_point || !s.weight_grams) fail(409, 'ROUTE_POINTS_REQUIRED', 'Record the pickup address and contact, both sets of coordinates and the parcel weight first.');
         const open = (await t.query<{ status: string }>("SELECT status FROM shipment_api_bookings WHERE shipment_id=$1 AND status IN ('pending','uncertain','confirmed')", [s.id])).rows[0];
         if (open) fail(409, open.status === 'confirmed' ? 'ALREADY_BOOKED' : 'BOOKING_UNRESOLVED', open.status === 'confirmed' ? 'This shipment is already booked.' : 'A previous booking attempt has an unknown outcome. Check the provider dashboard and resolve it first.');
         const delivery = (await t.query<{ private_details: string }>('SELECT private_details FROM order_deliveries WHERE order_id=$1', [s.order_id])).rows[0];
@@ -175,10 +180,11 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       if (!account.pricing) return refuse('BILLING_UNVERIFIED', 'Could not read the provider account billing plan.');
       if (account.pricing.dispatchSuspended) return refuse('PROVIDER_DISPATCH_SUSPENDED', 'The provider has suspended dispatch (overdue invoice).');
       if (!account.pricing.billingMode) return refuse('BILLING_UNVERIFIED', 'The provider account has no billing mode.');
-      if (s.delivery_mode === 'surprise' && !(account.notifications?.sendSmsToReceiver === false && account.notifications?.sendEmailToReceiver !== true))
-        return refuse('RECEIVER_NOTIFICATIONS_ON', 'Turn off receiver SMS/email in the provider settings before booking a surprise delivery.');
+      // Receiver email can't reach anyone (Fendora never sends customerEmail); receiver SMS would go to the phone we give.
+      if (s.delivery_mode === 'surprise' && account.notifications?.sendSmsToReceiver !== false)
+        return refuse('RECEIVER_NOTIFICATIONS_ON', 'Turn off receiver SMS in the provider settings before booking a surprise delivery.');
       // 2. Fresh provider fee; never above what the provider accepted for this shipment.
-      const quoteInput = { pickupLat: s.pickup_point!.lat, pickupLng: s.pickup_point!.lng, deliveryLat: s.delivery_point!.lat, deliveryLng: s.delivery_point!.lng, quantity: 1, weightKg: s.weight_grams! / 1000, itemName: `Fendora parcel ${s.reference}` };
+      const quoteInput = { pickupLat: s.pickup_point!.lat, pickupLng: s.pickup_point!.lng, deliveryLat: s.delivery_point!.lat, deliveryLng: s.delivery_point!.lng, quantity: 1, weightKg: s.weight_grams! / 1000, itemName: `Fendora parcel ${s.reference}`, pickupState: s.pickup_point!.state ?? 'FCT', deliveryState: plan.state ?? 'FCT' };
       let fee: number | null;
       try { fee = (await client(row).quote(quoteInput)).feeKobo; } catch (e) { return refuse(e instanceof ProviderCallError ? e.code : 'PROVIDER_ERROR', 'The provider quote could not be fetched.', 502); }
       if (fee === null) return refuse('PROVIDER_RESPONSE_UNRECOGNISED', 'The provider quote reply was not recognised.', 502);
@@ -190,7 +196,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         recipientName: plan.recipientName!, recipientPhone: callPhone,
         pickupAddress: s.pickup_point!.address!, pickupCity: s.pickup_point!.city ?? 'Abuja', pickupState: s.pickup_point!.state ?? 'FCT', pickupLat: s.pickup_point!.lat, pickupLng: s.pickup_point!.lng,
         deliveryAddress: plan.address!, deliveryCity: plan.city ?? 'Abuja', deliveryState: plan.state ?? 'FCT', deliveryLat: s.delivery_point!.lat, deliveryLng: s.delivery_point!.lng,
-        paymentType: account.pricing.billingMode, deliveryFeeKobo: fee, itemName: `Fendora parcel ${s.reference}`, quantity: 1, weightKg: s.weight_grams! / 1000,
+        pickupContactName: s.pickup_point!.contactName!, pickupContactPhone: s.pickup_point!.contactPhone!, deliveryFeeKobo: fee, itemName: `Fendora parcel ${s.reference}`, quantity: 1, weightKg: s.weight_grams! / 1000,
       };
       await db.query('UPDATE shipment_api_bookings SET request_digest=$2,quoted_fee_kobo=$3 WHERE id=$1', [id, createHash('sha256').update(JSON.stringify(redact(request))).digest('hex'), fee]);
       try {

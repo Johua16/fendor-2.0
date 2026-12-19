@@ -37,7 +37,7 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | `LOGISTICS_RETENTION_PURGE` | Var | Unset by default. `true` allows an admin to purge logistics evidence past the retention period (typed confirmation, legal holds respected). Irreversible: set only with founder approval, after a snapshot, and unset again afterwards. Needs migration 026. |
 | `LOGISTICS_API_BOOKINGS` | Var | Unset by default. `true` lets admins book a courier through a provider API (JAM-Forte) from the shipment panel. Also needs the provider's API row unpaused (kill switch in Providers & pricing). Needs migration 031. Founder approval required before setting in production. |
 | `JAMFORTE_ENVIRONMENT` | Var | `sandbox` (default) or `live`. Must equal the environment stored for the provider (`logistics_provider_api.environment`); otherwise no API call is made. |
-| `JAMFORTE_BASE_URL` | Var | Optional. Default `https://api.jamfortelogistics.com/v1` (the client never doubles `/v1`). |
+| `JAMFORTE_BASE_URL` | Var | Optional. Default `https://dev.jamfortelogistics.com/v1` in sandbox, `https://api.jamfortelogistics.com/v1` in live (the client never doubles `/v1`). |
 | `JAMFORTE_TEST_API_KEY` | Secret | JAM-Forte test (sandbox) partner key. Server-only. |
 | `JAMFORTE_API_KEY` | Secret | JAM-Forte live partner key (`jf_live_...`). Server-only. Only read when `JAMFORTE_ENVIRONMENT=live`. |
 | `JAMFORTE_MERCHANT_ID` | Secret | JAM-Forte merchant id (sent with orders and quotes). |

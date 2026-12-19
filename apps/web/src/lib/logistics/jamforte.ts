@@ -21,7 +21,7 @@ export class ProviderCallError extends Error {
   constructor(code: string, message: string, status: number | null, uncertain: boolean, excerpt?: unknown) { super(message); this.code = code; this.status = status; this.uncertain = uncertain; this.excerpt = excerpt; }
 }
 
-const DEFAULT_BASE = 'https://api.jamfortelogistics.com';
+const DEFAULT_BASE = 'https://api.jamfortelogistics.com', SANDBOX_BASE = 'https://dev.jamfortelogistics.com';
 /** The documented base already ends in /v1 and every documented path starts with /v1: keep one. */
 export function joinUrl(baseUrl: string, path: string) {
   const base = (baseUrl || DEFAULT_BASE).trim().replace(/\/+$/, '').replace(/\/v1$/i, '');
@@ -35,11 +35,12 @@ export function jamForteConfigFromEnv(env: Record<string, string | undefined> = 
   const apiKey = (environment === 'live' ? env.JAMFORTE_API_KEY : env.JAMFORTE_TEST_API_KEY)?.trim();
   const merchantId = env.JAMFORTE_MERCHANT_ID?.trim();
   if (!apiKey || !merchantId) return null;
-  return { baseUrl: env.JAMFORTE_BASE_URL?.trim() || `${DEFAULT_BASE}/v1`, apiKey, merchantId, environment, timeoutMs: Number(env.JAMFORTE_TIMEOUT_MS) || 10000 };
+  // Sandbox host confirmed 19 Dec 2026: https://dev.jamfortelogistics.com/v1 (api.* is live).
+  return { baseUrl: env.JAMFORTE_BASE_URL?.trim() || (environment === 'live' ? `${DEFAULT_BASE}/v1` : `${SANDBOX_BASE}/v1`), apiKey, merchantId, environment, timeoutMs: Number(env.JAMFORTE_TIMEOUT_MS) || 10000 };
 }
 
-const SECRET_KEYS = /^(apikey|api_key|x-api-key|authorization|token|webhooksecret|secret|password)$/i;
-const PERSONAL_KEYS = /^(customername|customerphone|customeremail|phone|email|name|address|deliveryaddress|pickupaddress)$/i;
+const SECRET_KEYS = /^(apikey|api_key|x-api-key|authorization|token|webhooksecret|secret|password|pickuppin|deliverypin|pin|otp)$/i;
+const PERSONAL_KEYS = /^(customername|customerphone|customeremail|phone|email|name|address|deliveryaddress|pickupaddress|merchantname|merchantphone|recipientname|recipientphone|pickupimage|deliveryimage|pickupverificationphotos|deliveryverificationphotos)$/i;
 /** Removes credentials (always) and personal details (for logs and stored excerpts). */
 export function redact(value: unknown, depth = 0): unknown {
   if (depth > 6) return '[depth]';
@@ -71,10 +72,10 @@ export function parseNotifications(body: unknown): ReceiverNotifications {
   const flag = (v: unknown) => typeof v === 'boolean' ? v : null;
   return { sendEmailToReceiver: flag(b.sendEmailToReceiver), sendSmsToReceiver: flag(b.sendSmsToReceiver), sendEmailToSender: flag(b.sendEmailToSender) };
 }
-/** Fee from a quote reply. Undocumented schema: only the documented order field name is accepted. */
+/** Fee from a quote reply. Sandbox (19 Dec 2026) returns totalDeliveryFee in naira, with distanceKm and a fee breakdown. */
 export function parseQuoteFee(body: unknown): number | null {
   const b = obj(body), data = obj(b.data);
-  return nairaToKobo(b.deliveryFee ?? data.deliveryFee);
+  return nairaToKobo(b.totalDeliveryFee ?? data.totalDeliveryFee);
 }
 export type CreatedOrder = { providerOrderId: string | null; trackingNumber: string | null; paymentStatus: string | null; status: string | null };
 /** Order-create reply. Undocumented schema: reads the names used elsewhere in the docs (Socket.IO/webhook samples). */
@@ -90,22 +91,28 @@ export function parseWalletBalance(body: unknown): number | null {
 export type OrderRequest = {
   recipientName: string; recipientPhone: string; pickupAddress: string; pickupCity: string; pickupState: string; pickupLat: number; pickupLng: number;
   deliveryAddress: string; deliveryCity: string; deliveryState: string; deliveryLat: number; deliveryLng: number;
-  paymentType: 'PREPAID' | 'POSTPAID'; deliveryFeeKobo: number; itemName: string; quantity: number; weightKg: number;
+  pickupContactName: string; pickupContactPhone: string; deliveryFeeKobo: number; itemName: string; quantity: number; weightKg: number;
 };
 /** The documented POST /v1/orders body. No customerEmail: it would make JAM-Forte email the recipient. */
 export function orderBody(cfg: JamForteConfig, r: OrderRequest) {
   return {
     apiKey: cfg.apiKey, merchantId: cfg.merchantId,
+    // merchantName/merchantPhone are required by the API (sandbox 400s without them): the pickup contact.
+    merchantName: r.pickupContactName, merchantPhone: r.pickupContactPhone,
     customerName: r.recipientName, customerPhone: r.recipientPhone,
     pickupAddress: r.pickupAddress, pickupCity: r.pickupCity, pickupState: r.pickupState, pickupLat: r.pickupLat, pickupLng: r.pickupLng,
     deliveryAddress: r.deliveryAddress, deliveryCity: r.deliveryCity, deliveryState: r.deliveryState, deliveryLat: r.deliveryLat, deliveryLng: r.deliveryLng,
-    orderType: 'DELIVERY', paymentType: r.paymentType, deliveryFee: r.deliveryFeeKobo / 100,
+    // The API accepts only PREPAID or COD. Fendora never uses COD (the recipient never pays the rider);
+    // the account's PREPAID/POSTPAID billing plan decides how JAM-Forte charges Fendora.
+    orderType: 'DELIVERY', paymentType: 'PREPAID', deliveryFee: r.deliveryFeeKobo / 100,
     items: [{ productName: r.itemName, quantity: r.quantity, weight: r.weightKg }],
   };
 }
 /** Quote body: undocumented beyond "pickup/delivery coordinates and item weights"; mirrors the order fields. */
-export function quoteBody(cfg: JamForteConfig, r: Pick<OrderRequest, 'pickupLat' | 'pickupLng' | 'deliveryLat' | 'deliveryLng' | 'quantity' | 'weightKg' | 'itemName'>) {
-  return { merchantId: cfg.merchantId, pickupLat: r.pickupLat, pickupLng: r.pickupLng, deliveryLat: r.deliveryLat, deliveryLng: r.deliveryLng, items: [{ productName: r.itemName, quantity: r.quantity, weight: r.weightKg }] };
+export type QuoteRequest = Pick<OrderRequest, 'pickupLat' | 'pickupLng' | 'deliveryLat' | 'deliveryLng' | 'quantity' | 'weightKg' | 'itemName' | 'pickupState' | 'deliveryState'> & { declaredValueKobo?: number };
+export function quoteBody(_cfg: JamForteConfig, r: QuoteRequest) {
+  // Shape of the docs' interactive sandbox sample (serviceType PARTNER, countryCode, states). Confirmed against the sandbox 19 Dec 2026.
+  return { pickupLat: r.pickupLat, pickupLng: r.pickupLng, deliveryLat: r.deliveryLat, deliveryLng: r.deliveryLng, serviceType: 'PARTNER', countryCode: 'NG', pickupState: r.pickupState, deliveryState: r.deliveryState, items: [{ productName: r.itemName, quantity: r.quantity, weight: r.weightKg, ...(r.declaredValueKobo ? { declaredValue: r.declaredValueKobo / 100 } : {}) }] };
 }
 
 export function jamForteClient(cfg: JamForteConfig, fetcher: Fetcher = (u, i) => fetch(u, i)) {
@@ -124,7 +131,7 @@ export function jamForteClient(cfg: JamForteConfig, fetcher: Fetcher = (u, i) =>
     const text = await res.text().catch(() => '');
     try { parsed = text ? JSON.parse(text) : null; } catch { parsed = { unparsed: text.slice(0, 200) }; }
     if (res.ok) return parsed;
-    const message = str(obj(parsed).message) ?? str(obj(parsed).error) ?? `HTTP ${res.status}`;
+    const raw = obj(parsed).message, message = (Array.isArray(raw) ? raw.filter(x => typeof x === 'string').join('; ') : str(raw)) || str(obj(parsed).error) || `HTTP ${res.status}`;
     const code = res.status === 401 ? 'PROVIDER_AUTH_FAILED' : res.status === 402 ? 'PROVIDER_PAYMENT_REQUIRED' : res.status === 403 ? 'PROVIDER_DISPATCH_SUSPENDED'
       : res.status === 400 && /balance|insufficient|fund/i.test(message) ? 'PROVIDER_INSUFFICIENT_BALANCE' : res.status === 400 ? 'PROVIDER_REJECTED' : res.status === 410 ? 'PROVIDER_ENDPOINT_GONE' : 'PROVIDER_ERROR';
     // A 5xx on a write may still have created the order.
@@ -135,8 +142,9 @@ export function jamForteClient(cfg: JamForteConfig, fetcher: Fetcher = (u, i) =>
     pricing: async () => { const raw = await call('GET', '/v1/partner/pricing', null, false); return { raw: redact(raw), parsed: parsePricing(raw) }; },
     billing: async () => redact(await call('GET', '/v1/partner/billing', null, false)),
     notifications: async () => { const raw = await call('GET', '/v1/partner/settings/notifications', null, false); return { raw: redact(raw), parsed: parseNotifications(raw) }; },
-    wallet: async () => { const raw = await call('GET', '/v1/customer/wallet/overview', null, false); return { raw: redact(raw), balanceKobo: parseWalletBalance(raw) }; },
-    quote: async (r: Parameters<typeof quoteBody>[1]) => { const raw = await call('POST', '/v1/orders/delivery-fee/quote', quoteBody(cfg, r), false); return { raw: redact(raw), feeKobo: parseQuoteFee(raw) }; },
+    // Docs prose says /customer/wallet/overview; the sandbox serves /customer/wallet and it needs a dashboard JWT (x-api-key gets 401).
+    wallet: async () => { const raw = await call('GET', '/v1/customer/wallet', null, false); return { raw: redact(raw), balanceKobo: parseWalletBalance(raw) }; },
+    quote: async (r: QuoteRequest) => { const raw = await call('POST', '/v1/orders/delivery-fee/quote', quoteBody(cfg, r), false); return { raw: redact(raw), feeKobo: parseQuoteFee(raw) }; },
     /** Never retried: a failure with uncertain=true must be reconciled by an admin. */
     createOrder: async (r: OrderRequest) => { const raw = await call('POST', '/v1/orders', orderBody(cfg, r), true); return { raw: redact(raw), order: parseCreatedOrder(raw) }; },
   };

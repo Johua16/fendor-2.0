@@ -12,7 +12,7 @@ type Booking = { id: string; environment: string; status: string; quoted_fee_kob
 type ShipmentApi = {
   apiAvailable: boolean; bookingsFlag: boolean;
   provider: { orderId: string | null; trackingNumber: string | null; status: string | null; paymentStatus: string | null; statusAt: string | null; deliveredAt: string | null };
-  pickupPoint: { lat: number; lng: number; address?: string } | null; deliveryPoint: { lat: number; lng: number } | null;
+  pickupPoint: { lat: number; lng: number; address?: string; contactName?: string; contactPhone?: string } | null; deliveryPoint: { lat: number; lng: number } | null;
   bookings: Booking[]; webhooks: { id: string; event_type: string; outcome: string; detail: string | null; received_at: string }[];
 };
 const naira = (k: number | string | null | undefined) => k === null || k === undefined ? '—' : `₦${(Number(k) / 100).toLocaleString('en-NG')}`;
@@ -73,8 +73,9 @@ export function CourierApi({ shipmentId, version, onChange }: { shipmentId: stri
         <button className={styles.primary} value="confirmed" disabled={busy}>It was created</button><button className={styles.secondary} value="not_created" disabled={busy}>It was not created</button>
       </form></div>}
     <div className={styles.actions}>
-      <details className={styles.action}><summary>Route coordinates</summary><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); void run(`shipments/${shipmentId}/points`, { version, pickup: { lat: Number(f.get('plat')), lng: Number(f.get('plng')), address: f.get('paddr') }, delivery: { lat: Number(f.get('dlat')), lng: Number(f.get('dlng')) } }, () => 'Coordinates saved.'); }}>
+      <details className={styles.action}><summary>Route coordinates</summary><form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); void run(`shipments/${shipmentId}/points`, { version, pickup: { lat: Number(f.get('plat')), lng: Number(f.get('plng')), address: f.get('paddr'), contactName: f.get('pname'), contactPhone: f.get('pphone') }, delivery: { lat: Number(f.get('dlat')), lng: Number(f.get('dlng')) } }, () => 'Coordinates saved.'); }}>
         <label>Pickup address<input name="paddr" required minLength={5} defaultValue={d.pickupPoint?.address} /></label>
+        <div className={styles.two}><label>Pickup contact name<input name="pname" required minLength={2} defaultValue={d.pickupPoint?.contactName} /></label><label>Pickup contact phone<input name="pphone" required inputMode="tel" defaultValue={d.pickupPoint?.contactPhone} /></label></div>
         <div className={styles.two}><label>Pickup latitude<input name="plat" required inputMode="decimal" defaultValue={d.pickupPoint?.lat} /></label><label>Pickup longitude<input name="plng" required inputMode="decimal" defaultValue={d.pickupPoint?.lng} /></label></div>
         <div className={styles.two}><label>Delivery latitude<input name="dlat" required inputMode="decimal" defaultValue={d.deliveryPoint?.lat} /></label><label>Delivery longitude<input name="dlng" required inputMode="decimal" defaultValue={d.deliveryPoint?.lng} /></label></div>
         <button className={styles.primary} disabled={busy}>Save coordinates</button></form></details>

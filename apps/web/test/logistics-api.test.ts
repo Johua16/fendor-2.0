@@ -24,10 +24,10 @@ function mockFetch(routes: Mock['routes']): { fetcher: Fetcher; calls: Mock['cal
 }
 const happy = (over: Partial<Mock['routes']> = {}): Mock['routes'] => ({
   'GET /v1/partner/pricing': () => json(200, PRICING()),
-  'GET /v1/partner/settings/notifications': () => json(200, { sendEmailToReceiver: false, sendEmailToSender: true, sendSmsToReceiver: false }),
+  'GET /v1/partner/settings/notifications': () => json(200, { sendEmailToReceiver: true, sendEmailToSender: true, sendSmsToReceiver: false }),
   'GET /v1/partner/billing': () => json(200, { invoices: [] }),
-  'GET /v1/customer/wallet/overview': () => json(200, { balance: 50000 }),
-  'POST /v1/orders/delivery-fee/quote': () => json(200, { deliveryFee: 1700 }),
+  'GET /v1/customer/wallet': () => json(200, { balance: 50000 }),
+  'POST /v1/orders/delivery-fee/quote': () => json(201, { totalDeliveryFee: 1700, distanceKm: 12.1 }),
   'POST /v1/orders': () => json(201, { id: 'jf-order-1', trackingNumber: 'TRK-1718700000-XYZ9', paymentStatus: 'PAID', status: 'PENDING' }),
   ...over,
 });
@@ -45,10 +45,14 @@ test('URL joining never doubles /v1 and config picks the key for its environment
 });
 
 test('order body follows the documented example, sends no recipient email, and logs are redacted', async () => {
-  const body = orderBody(CFG, { recipientName: 'Ada', recipientPhone: '+2348000000000', pickupAddress: 'Shop 4, Kubwa', pickupCity: 'Abuja', pickupState: 'FCT', pickupLat: 9.15, pickupLng: 7.33, deliveryAddress: 'Wuse 2', deliveryCity: 'Abuja', deliveryState: 'FCT', deliveryLat: 9.08, deliveryLng: 7.47, paymentType: 'POSTPAID', deliveryFeeKobo: 170000, itemName: 'Fendora parcel FSH-0000AAAA', quantity: 1, weightKg: 2 });
+  const body = orderBody(CFG, { recipientName: 'Ada', recipientPhone: '+2348000000000', pickupAddress: 'Shop 4, Kubwa', pickupCity: 'Abuja', pickupState: 'FCT', pickupLat: 9.15, pickupLng: 7.33, deliveryAddress: 'Wuse 2', deliveryCity: 'Abuja', deliveryState: 'FCT', deliveryLat: 9.08, deliveryLng: 7.47, pickupContactName: 'Kemi Gifts', pickupContactPhone: '+2348099999999', deliveryFeeKobo: 170000, itemName: 'Fendora parcel FSH-0000AAAA', quantity: 1, weightKg: 2 });
   assert.equal(body.deliveryFee, 1700); assert.equal(body.orderType, 'DELIVERY'); assert.equal('customerEmail' in body, false);
+  assert.equal(body.paymentType, 'PREPAID'); assert.equal(body.merchantName, 'Kemi Gifts'); assert.equal(body.merchantPhone, '+2348099999999');
   const r = JSON.stringify(redact(body));
-  assert.ok(!r.includes('jf_test_abc123') && !r.includes('+2348000000000') && !r.includes('Ada'));
+  assert.ok(!r.includes('jf_test_abc123') && !r.includes('+2348000000000') && !r.includes('Ada') && !r.includes('+2348099999999'));
+  // The sandbox order reply carries pickup/delivery PINs and proof photos: never kept in logs.
+  const reply = JSON.stringify(redact({ id: 'o1', pickupPin: '1234', deliveryPin: '5678', pickupImage: 'https://x/p.jpg', trackingNumber: 'TRK-1' }));
+  assert.ok(!reply.includes('1234') && !reply.includes('5678') && !reply.includes('p.jpg') && reply.includes('TRK-1'));
   const { fetcher, calls } = mockFetch(happy());
   await jamForteClient(CFG, fetcher).pricing();
   assert.equal((calls[0].init.headers as Record<string, string>)['x-api-key'], 'jf_test_abc123');
@@ -111,7 +115,7 @@ async function setup(routes: Mock['routes'] = happy()) {
     await L.verifyRoute(f.admin.secret, s.id, { version: await v(s.id), originChecked: true, destinationChecked: true });
     const q = await L.issueQuote(f.admin.secret, s.id, { version: await v(s.id), zoneCode: '1A' });
     await L.recordProviderAcceptance(f.admin.secret, s.id, { version: q.version, quoteId: q.quote.id, providerReference: 'JAM-WA-1', declaredValueAccepted: true, windowStart: new Date().toISOString(), windowEnd: new Date(Date.now() + 3600000).toISOString(), termsOverrideReason: 'Contract signed 16 Dec' });
-    await A.setPoints(f.admin.secret, s.id, { version: await v(s.id), pickup: { lat: 9.1555, lng: 7.3311, address: 'Shop 4, Kubwa market' }, delivery: { lat: 9.0765, lng: 7.4983 } });
+    await A.setPoints(f.admin.secret, s.id, { version: await v(s.id), pickup: { lat: 9.1555, lng: 7.3311, address: 'Shop 4, Kubwa market', contactName: 'Kemi Gifts', contactPhone: '+234 809 999 9999' }, delivery: { lat: 9.0765, lng: 7.4983 } });
     return { orderId: o.id, id: s.id, reference };
   }
   const unpause = async () => { const row = (await f.db.query<{ version: number }>("SELECT version FROM logistics_provider_api WHERE provider_id='jam-forte'")).rows[0]; return A.setPaused(f.admin.secret, 'jam-forte', { paused: false, version: row.version, environment: 'sandbox' }); };
@@ -137,7 +141,7 @@ test('sandbox booking: flags, kill switch, gating, one booking only, audit and v
     const r = await A.book(f.admin.secret, s.id, { version: await v(s.id) });
     assert.deepEqual(r, { bookingId: r.bookingId, status: 'confirmed', providerOrderId: 'jf-order-1', trackingNumber: 'TRK-1718700000-XYZ9', paymentStatus: 'PAID' });
     const sent = JSON.parse(String(mock.calls.find(c => c.init.method === 'POST' && c.url.endsWith('/v1/orders'))!.init.body));
-    assert.equal(sent.items[0].productName, `Fendora parcel ${s.reference}`); assert.equal(sent.paymentType, 'POSTPAID'); assert.equal(sent.deliveryFee, 1700); assert.equal(sent.customerEmail, undefined);
+    assert.equal(sent.items[0].productName, `Fendora parcel ${s.reference}`); assert.equal(sent.paymentType, 'PREPAID'); assert.equal(sent.merchantPhone, '+2348099999999'); assert.equal(sent.deliveryFee, 1700); assert.equal(sent.customerEmail, undefined);
     // Second attempt refused; the order is created once.
     await assert.rejects(A.book(f.admin.secret, s.id, { version: await v(s.id) }), { code: 'ALREADY_BOOKED' });
     assert.equal(mock.calls.filter(c => c.init.method === 'POST' && c.url.endsWith('/v1/orders')).length, 1);
@@ -183,8 +187,8 @@ test('booking timeouts are uncertain: no retry, no second booking until an admin
 test('billing readiness: suspended dispatch, low prepaid wallet, changed fee, bad key and unreadable replies', () => flags({ LOGISTICS_ENABLED: 'true', LOGISTICS_API_BOOKINGS: 'true' }, async () => {
   const cases: [Partial<Mock['routes']>, string][] = [
     [{ 'GET /v1/partner/pricing': () => json(200, PRICING('POSTPAID', true)) }, 'PROVIDER_DISPATCH_SUSPENDED'],
-    [{ 'GET /v1/partner/pricing': () => json(200, PRICING('PREPAID')), 'GET /v1/customer/wallet/overview': () => json(200, { balance: 500 }) }, 'PROVIDER_INSUFFICIENT_BALANCE'],
-    [{ 'POST /v1/orders/delivery-fee/quote': () => json(200, { deliveryFee: 2500 }) }, 'QUOTE_CHANGED'],
+    [{ 'GET /v1/partner/pricing': () => json(200, PRICING('PREPAID')), 'GET /v1/customer/wallet': () => json(200, { balance: 500 }) }, 'PROVIDER_INSUFFICIENT_BALANCE'],
+    [{ 'POST /v1/orders/delivery-fee/quote': () => json(201, { totalDeliveryFee: 2500 }) }, 'QUOTE_CHANGED'],
     [{ 'GET /v1/partner/pricing': () => json(401, { message: 'Invalid x-api-key' }) }, 'BILLING_UNVERIFIED'],
     [{ 'POST /v1/orders/delivery-fee/quote': () => json(200, { price: 1700 }) }, 'PROVIDER_RESPONSE_UNRECOGNISED'],
     [{ 'POST /v1/orders/delivery-fee/quote': () => json(503, {}) }, 'PROVIDER_ERROR'],
@@ -217,7 +221,7 @@ test('billing readiness: suspended dispatch, low prepaid wallet, changed fee, ba
 }));
 
 test('surprise deliveries: receiver notifications must be off; the rider calls the sender', () => flags({ LOGISTICS_ENABLED: 'true', LOGISTICS_API_BOOKINGS: 'true' }, async () => {
-  const { f, A, v, ready, unpause, mock } = await setup(happy({ 'GET /v1/partner/settings/notifications': () => json(200, { sendEmailToReceiver: false, sendSmsToReceiver: true }) }));
+  const { f, A, v, ready, unpause, mock } = await setup(happy({ 'GET /v1/partner/settings/notifications': () => json(200, { sendEmailToReceiver: true, sendSmsToReceiver: true }) }));
   try {
     await unpause();
     const s = await ready({ deliveryMode: 'surprise', contactBeforeArrival: 'sender', senderPhone: '+447700900123' });
