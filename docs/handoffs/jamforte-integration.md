@@ -152,14 +152,24 @@ Run from the build container against `https://dev.jamfortelogistics.com/v1` with
 - `POST /orders`: one TEST order created (tracking TRK-1797678478368-5023, recipient "TEST Fendora sandbox - do not dispatch"). Undocumented requirements found: `merchantName` and `merchantPhone` (pickup contact) are required; `paymentType` accepts only PREPAID or COD. The reply includes `pickupPin`, `deliveryPin` and proof photo fields; these are redacted from stored excerpts.
 - Webhooks: not tested (no webhook secret yet).
 
+## 5b. JAM-Forte update, 19 Dec 2026 (afternoon)
+
+- **Webhooks.** Registered from admin (Providers & pricing, JAM-Forte, "Register webhook"). Fendora generates the signing secret, sends it with `PUT /v1/partner/webhook` (the docs allow passing `webhookSecret`), and stores it sealed with OUTBOX_KEY in `logistics_provider_api.webhook_secret_sealed`. Nobody handles the secret by hand. A `JAMFORTE_WEBHOOK_SECRET` Worker secret, if set, takes precedence and blocks re-registration.
+- **Signature check.** `t=<unix>,v1=<hex>` over `<t>.<raw body>`, constant-time, refused outside a 5-minute window (replay protection). Dedupe on the event `id`.
+- **Events.** `order.delivered` and `order.delivery_pin_verified` (or status DELIVERED) record the provider's delivery; CANCELLED, FAILED and RETURNED are flagged for an admin (also listed in `GET api-exceptions` under `courier`). Custody state never moves from a webhook.
+- **Without webhooks.** "Check status with courier" on a booked shipment reads `GET /v1/partner/orders/:id` and records the status. "Search provider orders" on an uncertain attempt lists `GET /v1/partner/orders` and matches our FSH reference in the item name.
+- **Wallet.** `GET /v1/partner/wallet` (`availableBalance`), used only for PREPAID accounts.
+
 ## 6. Missing documentation and credentials checklist
 
 - [x] Test API key (received 19 Dec, kept out of the repo). Still needed: live API key, webhook secret. Merchant id read from the sandbox pricing reply.
 - [x] Sandbox host: separate, `https://dev.jamfortelogistics.com/v1` (live is `api.`)
 - [x] Quote reply: `totalDeliveryFee` in naira (seen in sandbox). Expiry still unknown.
 - [x] Order-create reply: `id`, `trackingNumber`, `status`, `paymentStatus` (seen in sandbox)
-- [ ] Order lookup with the API key: `GET /v1/orders/:id`, `/track` and `/orders` return 401 (they need a dashboard login token)
-- [ ] Wallet balance with the API key: `/v1/customer/wallet` returns 401 (login token only)
+- [x] Order lookup with the API key: JAM-Forte enabled `GET /v1/partner/orders`, `/v1/partner/orders/:id`, `/:id/track` on 19 Dec (tested in sandbox)
+- [x] Wallet balance with the API key: `GET /v1/partner/wallet` (tested in sandbox)
+- [x] Webhook format (19 Dec docs): `x-jamforte-signature: t=<unix>,v1=<hex HMAC-SHA256 of "t.raw_body">`; payload `{id, event, occurredAt, merchantId, data:{orderId, trackingNumber, status, merchantStatus, ...}}`
+- [ ] Contract zone rates loaded on the account (JAM-Forte says still being finalised)
 - [ ] Order status values and their meaning
 - [ ] Webhook payload schema, event id, timestamp, retry policy, signature encoding (hex or base64)
 - [ ] Order lookup endpoint (to reconcile unknown outcomes), cancellation endpoint

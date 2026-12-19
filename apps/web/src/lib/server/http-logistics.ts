@@ -48,6 +48,10 @@ import { logisticsApi } from './logistics-api.ts';
 //         POST /api/admin/logistics/shipments/:id/provider-quote    {} live provider fee (read-only)
 //         POST /api/admin/logistics/shipments/:id/api-booking       {version}
 //         POST /api/admin/logistics/api-bookings/:id/resolve        {outcome:'confirmed'|'not_created',providerOrderId?,trackingNumber?,note}
+//         GET  /api/admin/logistics/api-bookings/:id/provider-orders provider orders carrying this shipment's reference
+//         POST /api/admin/logistics/shipments/:id/provider-refresh  {} reads the order from the provider, records its status
+//         GET  /api/admin/logistics/providers/:id/api/webhook       provider's webhook config (never the secret)
+//         POST /api/admin/logistics/providers/:id/api/webhook       {url} registers with a Fendora-generated secret (sealed)
 //  Provider webhooks: POST /api/logistics/webhooks/:provider (app/api/logistics/webhooks/[provider]/route.ts)
 //  Any    GET  /api/logistics/status                             {enabled} (no database access)
 //  Customer GET /api/logistics/orders/:orderId                 own order: progress + delivery code once a rider is booked
@@ -107,9 +111,13 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
     if (p.length === 3 && p[0] === 'providers' && p[2] === 'api') return json(await api.status(secret, p[1]));
     if (p.length === 1 && p[0] === 'api-exceptions') return json(await api.exceptions(secret));
     if (p.length === 3 && p[0] === 'shipments' && p[2] === 'api') return json(await api.shipmentApi(secret, p[1]));
+    if (p.length === 3 && p[0] === 'api-bookings' && p[2] === 'provider-orders') return json(await api.findProviderOrders(secret, p[1]));
+    if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'webhook') return json(await api.webhookConfig(secret, p[1]));
   } else if (req.method === 'POST') {
     if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'check') { await fields([]); return json(await api.checkAccount(secret, p[1])); }
     if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'paused') return json(await api.setPaused(secret, p[1], await fields(['paused', 'reason', 'version', 'environment'])));
+    if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'webhook') return json(await api.registerWebhook(secret, p[1], await fields(['url'])));
+    if (p.length === 3 && p[0] === 'shipments' && p[2] === 'provider-refresh') { await fields([]); return json(await api.refreshShipment(secret, p[1])); }
     if (p.length === 3 && p[0] === 'shipments' && p[2] === 'points') return json(await api.setPoints(secret, p[1], await fields(['version', 'pickup', 'delivery'])));
     if (p.length === 3 && p[0] === 'shipments' && p[2] === 'provider-quote') { await fields([]); return json(await api.providerQuote(secret, p[1])); }
     if (p.length === 3 && p[0] === 'shipments' && p[2] === 'api-booking') return json(await api.book(secret, p[1], await fields(['version'])));
