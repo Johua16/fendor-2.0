@@ -1,0 +1,10 @@
+{
+ "lesson": "C10",
+ "language": "en",
+ "strings": {
+  "C10.T1": "Take down only for rule breaks",
+  "C10.T2": "Always add a note",
+  "C10.T3": "You can read only reported chats",
+  "C10.T4": "Dismiss · Close · Reopen"
+ }
+}

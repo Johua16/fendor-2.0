@@ -1,0 +1,16 @@
+{
+ "lesson": "C01",
+ "language": "en",
+ "strings": {
+  "C01.T1": "Fendora Operations",
+  "C01.T2": "Staff only — do not share",
+  "C01.T3": "Priority queues: start here every day",
+  "C01.T4": "System health",
+  "C01.T5": "Two-person rules",
+  "C01.T6": "You can't approve your own work",
+  "C01.T7": "Delivery verifier ≠ person who marked delivered",
+  "C01.T8": "Cannot be undone from the console",
+  "C01.T9": "Read twice. Check the source. Then act.",
+  "C01.T10": "Never share screenshots with customer details"
+ }
+}

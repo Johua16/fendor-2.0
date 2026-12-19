@@ -1,0 +1,21 @@
+{
+  "_note": "DEMONSTRATION VALUES ONLY (founder decision 18 Dec 2026). Every price graphic shows the 'Demo prices' badge while demo=true. Amounts in kobo.",
+  "demo": true,
+  "currency": "NGN",
+  "products": {
+    "red-rose-celebration-bouquet": { "label": "Red Rose Celebration Bouquet (demo)", "amountKobo": 3500000, "compareAtKobo": 4000000 },
+    "lavender-calm-candle-set": { "label": "Lavender Calm Candle Set (demo)", "amountKobo": 1800000 },
+    "chocolate-celebration-cake": { "label": "Chocolate Celebration Cake (demo)", "amountKobo": 2800000 },
+    "abuja-family-hamper": { "label": "Abuja Family Hamper (demo)", "amountKobo": 6500000, "compareAtKobo": 7200000 }
+  },
+  "packaging": {
+    "none": { "label": "No packaging", "amountKobo": 0 },
+    "gift-wrap": { "label": "Gift wrap", "amountKobo": 200000 },
+    "premium-box": { "label": "Premium gift box", "amountKobo": 450000 }
+  },
+  "deliveryAreas": {
+    "wuse": { "label": "Wuse, Abuja", "amountKobo": 500000 },
+    "maitama": { "label": "Maitama, Abuja", "amountKobo": 600000 }
+  },
+  "promo": { "code": "BLOOM10", "percentOff": 10, "appliesTo": "products only", "oncePerCustomer": true }
+}

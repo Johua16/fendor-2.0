@@ -1,0 +1,44 @@
+1
+00:00:00,000 --> 00:00:03,629
+Open Customer care.
+
+2
+00:00:03,629 --> 00:00:13,753
+You'll see your notifications and your
+support cases.
+
+3
+00:00:13,753 --> 00:00:21,584
+To ask for help, fill in How can we help.
+
+4
+00:00:21,584 --> 00:00:34,000
+Choose the related order if there is one;
+it makes things faster.
+
+5
+00:00:34,000 --> 00:00:47,327
+The Help centre and our policies explain
+the rules for refunds,
+
+6
+00:00:47,327 --> 00:00:56,000
+returns and your privacy, in plain words.
+
+7
+00:00:56,000 --> 00:01:00,767
+Chat with vendors inside Fendora.
+
+8
+00:01:00,767 --> 00:01:10,156
+Phone numbers are blocked to keep payment
+and delivery protected.
+
+9
+00:01:10,156 --> 00:01:22,000
+If anyone asks you to pay outside Fendora,
+or makes you uncomfortable, tap Report.
+
+10
+00:01:22,000 --> 00:01:30,000
+We're here to help.

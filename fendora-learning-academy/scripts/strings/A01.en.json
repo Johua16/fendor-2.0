@@ -1,0 +1,20 @@
+{
+ "lesson": "A01",
+ "language": "en",
+ "strings": {
+  "A01.T1": "Fendora",
+  "A01.T2": "Gifts home, confirmed before you pay",
+  "A01.T3": "You",
+  "A01.T4": "The vendor",
+  "A01.T5": "Fendora",
+  "A01.T6": "Delivery",
+  "A01.T7": "Step 1: the vendor confirms",
+  "A01.T8": "Step 2: you see the full total",
+  "A01.T9": "Step 3: you pay",
+  "A01.T10": "Approved vendors prepare the gift",
+  "A01.T11": "Fendora checks payment and coordinates delivery",
+  "A01.T12": "You follow every step",
+  "A01.T13": "Delivering across Abuja",
+  "A01.T14": "Next: Create your account"
+ }
+}

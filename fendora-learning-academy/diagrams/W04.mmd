@@ -1,0 +1,22 @@
+sequenceDiagram
+  actor C as Customer
+  participant F as Fendora
+  actor V as Vendor
+  actor A as Admin
+  participant P as Paystack
+  C->>F: Send availability request (product, qty)
+  F-->>V: Notification: confirm or decline (deadline 60 min)
+  V->>F: Confirm availability (stock reserved 60 min)
+  F-->>C: "Your product is available"
+  C->>F: Gift + recipient + delivery area
+  C->>F: Packaging (+promo) → Calculate total → Accept quote
+  C->>P: Pay (redirect)
+  P-->>F: Callback + signed webhook
+  F->>P: Verify reference, amount, NGN
+  F-->>C: Order confirmed
+  F-->>V: Payment verified: start preparation
+  V->>F: Start preparation → Mark ready
+  A->>F: Dispatch (operator + tracking)
+  A->>F: Delivered (proof image)
+  F-->>C: Delivered → rate and review
+  A->>F: Second admin verifies delivery (payout ledger, flagged)

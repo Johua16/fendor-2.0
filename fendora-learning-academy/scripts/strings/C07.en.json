@@ -1,0 +1,13 @@
+{
+ "lesson": "C07",
+ "language": "en",
+ "strings": {
+  "C07.T1": "Cancel before dispatch · Return",
+  "C07.T2": "Approve or reject with a clear note",
+  "C07.T3": "1. Send the refund in Paystack or the bank",
+  "C07.T4": "2. Record it in Fendora",
+  "C07.T5": "Returns: item back first",
+  "C07.T6": "Close only when the balance is zero",
+  "C07.T7": "Each step is permanent and audited"
+ }
+}

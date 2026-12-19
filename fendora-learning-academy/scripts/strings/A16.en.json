@@ -1,0 +1,12 @@
+{
+ "lesson": "A16",
+ "language": "en",
+ "strings": {
+  "A16.T1": "Delivery day",
+  "A16.T2": "The rider is identified at pickup",
+  "A16.T3": "The sealed parcel is photographed",
+  "A16.T4": "Your 6-digit delivery code",
+  "A16.T5": "Share it only with your recipient",
+  "A16.T6": "Timing is coordinated, not guaranteed"
+ }
+}

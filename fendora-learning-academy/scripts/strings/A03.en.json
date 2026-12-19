@@ -1,0 +1,15 @@
+{
+ "lesson": "A03",
+ "language": "en",
+ "strings": {
+  "A03.T1": "Find the right gift",
+  "A03.T2": "Category",
+  "A03.T3": "Price",
+  "A03.T4": "Rating",
+  "A03.T5": "Sort",
+  "A03.T6": "Search for a gift",
+  "A03.T7": "Shop by vendor",
+  "A03.T8": "Read the vendor's story",
+  "A03.T9": "Next: Read a product page"
+ }
+}

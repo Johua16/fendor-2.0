@@ -1,0 +1,3 @@
+flowchart LR
+  A[checking / reserved / awaiting_payment / unavailable] -->|Customer Cancel request| B[cancelled]
+  P[Paid order] -.->|not allowed: REMEDY_REQUIRED| X[Use cancellation/return review]

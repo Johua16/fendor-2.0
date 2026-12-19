@@ -1,0 +1,32 @@
+stateDiagram-v2
+  [*] --> checking_availability: customer sends request
+  checking_availability --> reserved: vendor confirms (stock held 60 min)
+  checking_availability --> unavailable: vendor declines
+  reserved --> awaiting_payment: customer accepts quote
+  reserved --> reserved: new quote / personalisation saved
+  awaiting_payment --> reserved: admin replaces quote
+  reserved --> checking_availability: hold expired
+  awaiting_payment --> checking_availability: hold expired
+  reserved --> unavailable: vendor declines
+  awaiting_payment --> unavailable: vendor declines
+  checking_availability --> cancelled: customer cancels
+  reserved --> cancelled: customer cancels
+  awaiting_payment --> cancelled: customer cancels
+  unavailable --> cancelled: customer cancels
+  awaiting_payment --> confirmed: payment verified (Paystack or 2nd admin)
+  confirmed --> preparing: vendor starts preparation
+  preparing --> ready_for_dispatch: vendor marks ready
+  ready_for_dispatch --> out_for_delivery: admin dispatch
+  out_for_delivery --> delivered: admin + proof
+  out_for_delivery --> delivery_failed: admin
+  delivery_failed --> out_for_delivery: admin re-dispatch
+  delivery_failed --> returned: admin + proof
+  out_for_delivery --> returned: admin + proof
+  delivered --> returned: admin + proof
+  confirmed --> refunded: remedy closed
+  preparing --> refunded: remedy closed
+  ready_for_dispatch --> refunded: remedy closed
+  returned --> refunded: remedy closed
+  delivered --> [*]
+  refunded --> [*]
+  cancelled --> [*]
