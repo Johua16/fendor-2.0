@@ -4,6 +4,7 @@ import { onlinePayments } from '@/lib/server/online-payments';
 import { verifyWebhook, type PaymentProvider } from '@/lib/server/payment-providers';
 import { isPayoutEvent, parsePaystackPayoutEvent, paystackSignatureValid } from '@/lib/server/payout-providers';
 import { payouts } from '@/lib/server/payouts';
+import { isPlanReference, planFlags, vendorPlans } from '@/lib/server/vendor-plans';
 import { flushPendingCommunications } from '@/lib/server/communication-runtime';
 import { after } from 'next/server';
 
@@ -36,6 +37,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
   try { event = await verifyWebhook(provider as PaymentProvider, rawBody, request.headers); }
   catch { return Response.json({ error: 'Webhook could not be verified.' }, { status: 401 }); }
   if (!event) return Response.json({ received: true });
+  // Vendor plan payments (FSUB- references) have their own ledger and never touch order payments.
+  // The handler re-verifies with Paystack before activating anything; a missed webhook is covered by the callback.
+  if (provider === 'paystack' && isPlanReference(event.reference)) {
+    if (planFlags().enabled) {
+      const { origin, outboxKey } = config(), reference = event.reference;
+      after(async () => { try { await vendorPlans(database(), origin, outboxKey).confirm(reference); await flushPendingCommunications(); } catch { console.error(JSON.stringify({ event: 'vendor_plan_webhook_failed', reference })); } });
+    }
+    return Response.json({ received: true });
+  }
   try {
     const service = onlinePayments(database(), config().origin), eventId = await service.acceptWebhook(provider as PaymentProvider, event);
     if (!eventId) return Response.json({ error: 'Webhook could not be stored.' }, { status: 503 });

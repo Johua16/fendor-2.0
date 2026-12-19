@@ -14,6 +14,7 @@ import { DisplayProduct, displayProductToCartItem, ProductArt, productMorphName 
 import { StoreShare, storeUrl } from './store-share';
 import { Icon } from '../ui/icon';
 import { ProductPhoto } from '../ui/product-photo';
+import { VerifiedBadge } from '../ui/verified-badge';
 import home from './home-page.module.css';
 import shop from './storefront-page.module.css';
 import styles from './store-pages.module.css';
@@ -204,7 +205,7 @@ export function VendorStorePage({ slug }: { slug: string }) {
             <div className={styles.identity}>
               <span className={styles.logo} aria-hidden="true">{store.logoPath ? <Image src={store.logoPath} fill sizes="112px" alt="" unoptimized /> : initials(store.name)}</span>
               <div className={styles.titleBlock}>
-                <h1>{store.name} <Icon name="shield-check" size={22} /></h1>
+                <h1>{store.name} <VerifiedBadge size="lg" explain since={since(store) ? `since ${since(store)}` : null} /></h1>
                 <p className={styles.verified}>Verified by Fendora{since(store) && <span> · since {since(store)}</span>}</p>
                 <RatingLine kind="store" id={store.slug} />
               </div>
@@ -295,7 +296,7 @@ export function StoreDirectoryPage() {
         : <div className={styles.directory}>{shown.map((store) => <Link key={store.slug} href={storeHref(store.slug)} className={styles.storeCard} style={accentStyle(store.accent)} data-reveal="">
             <span className={styles.storeBanner} style={store.bannerPath ? undefined : bannerFor(store.slug)} aria-hidden="true">{store.bannerPath && <Image src={store.bannerPath} fill sizes="(max-width: 760px) 100vw, 400px" alt="" unoptimized />}</span>
             <span className={styles.storeLogo} aria-hidden="true">{store.logoPath ? <Image src={store.logoPath} fill sizes="64px" alt="" unoptimized /> : initials(store.name)}</span>
-            <div><h2>{store.name}</h2>{store.tagline && <p className={styles.storeTagline}>{store.tagline}</p>}<p><Icon name="shield-check" size={13} /> Verified{since(store) ? ` since ${since(store)}` : ''}</p></div>
+            <div><h2>{store.name} <VerifiedBadge size="sm" /></h2>{store.tagline && <p className={styles.storeTagline}>{store.tagline}</p>}<p>Fendora-verified{since(store) ? ` since ${since(store)}` : ''}</p></div>
             <footer><span>{store.productCount} live product{store.productCount === 1 ? '' : 's'}</span><b>Visit store <Icon name="arrow-right" size={14}/></b></footer>
           </Link>)}</div>}
     </div>

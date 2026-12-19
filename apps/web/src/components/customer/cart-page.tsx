@@ -8,6 +8,7 @@ import { useCart } from '../../lib/client/use-cart';
 import { isSaved, toggleSavedItem } from '../../lib/client/saved';
 import { CategoryNav, ProductArt } from './home-page';
 import { Icon } from '../ui/icon';
+import { VerifiedBadge } from '../ui/verified-badge';
 import home from './home-page.module.css';
 import styles from './cart-page.module.css';
 import { SiteFooter, UtilityBar } from './site-chrome';
@@ -77,7 +78,7 @@ export function CartPage() {
         <div className={styles.layout}>
           <div className={styles.items}>
             {items.map((item) => <article className={styles.vendorGroup} key={item.id}>
-              <header className={styles.vendorHead}><div className={styles.vendorIdentity}><span>{item.vendor.split(' ').map((word) => word[0]).slice(0, 2).join('')}</span><div><h2>{item.vendor}</h2><small>Approved listing · Exact stock confirmation required</small></div></div><Link href="/shop">Browse products →</Link></header>
+              <header className={styles.vendorHead}><div className={styles.vendorIdentity}><span>{item.vendor.split(' ').map((word) => word[0]).slice(0, 2).join('')}</span><div><h2>{item.vendor} <VerifiedBadge size="xs" /></h2><small>Approved listing · Exact stock confirmation required</small></div></div><Link href="/shop">Browse products →</Link></header>
               <div className={styles.itemRow}>
                 <Link className={styles.visual} href={`/product/${item.productId ?? item.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')}`}>{item.imagePath ? <Image src={item.imagePath} fill sizes="150px" alt={item.name} /> : <ProductArt type={item.art} tint={item.tint} />}</Link>
                 <div className={styles.itemInfo}><div className={styles.itemTop}><div><h3>{item.name}</h3><p>{item.option}</p></div><div className={styles.itemPrice}><strong data-price="">{formatNaira(item.priceKobo * item.quantity)}</strong>{item.oldPriceKobo && <del>{formatNaira(item.oldPriceKobo * item.quantity)}</del>}</div></div>

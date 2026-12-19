@@ -3,6 +3,9 @@ import Image from 'next/image';import Link from 'next/link';import {FormEvent,Re
 import {currentUser,CurrentUser,signOut,vendorApplication,VendorApplication} from '../../lib/client/auth';
 import {createVendorProduct,getStoreStatus,getVendorProfile,saveStoreStatus,StoreStatus,listVendorOrders,listVendorProducts,OrderRequest,pauseVendorProduct,saveVendorProfile,submitVendorProduct,uploadVendorDocument,VendorProduct,vendorOrderAction} from '../../lib/client/marketplace';import styles from './vendor-workspace.module.css';
 import {Icon, type IconName} from '../ui/icon';
+import { VerifiedBadge } from '../ui/verified-badge';
+import { VendorPlans } from './vendor-plans';
+import { vendorPlansView } from '../../lib/client/plans';
 import {VendorProductEditor} from './vendor-product-editor';import {ProductImagesField,productImagePayload} from './product-images-field';
 import productStyles from './vendor-product-table.module.css';
 import { storeHref, storeSlug } from '../../lib/store-slug';
@@ -16,10 +19,12 @@ import { BottomNav, type BottomNavItem } from '../ui/bottom-nav';
 import { ParcelPreparation, PickupAreaForm } from './parcel-preparation';
 import { logisticsEnabled, pickupArea } from '../../lib/client/logistics';
 import { GettingPaid, VendorEarnings } from './vendor-earnings';
-export type VendorView='overview'|'sales'|'store'|'products'|'promotions'|'new-product'|'orders'|'messages'|'customers'|'analytics'|'payments'|'settings';
+export type VendorView='overview'|'sales'|'store'|'products'|'promotions'|'new-product'|'orders'|'messages'|'customers'|'analytics'|'payments'|'plans'|'settings';
 const expiredHold=(o:OrderRequest)=>!o.orderConfirmed && (o.reservationExpired || !!o.reservationExpiresAt && new Date(o.reservationExpiresAt).getTime()<=Date.now()) && ['reserved','awaiting_payment','checking_availability'].includes(o.state);
 const needsAvailability=(o:OrderRequest)=>!o.financialHold&&!o.fundsRecorded&&(o.state==='checking_availability'||expiredHold(o));
 const nav:[VendorView,string,IconName][]=[['overview','Overview','home'],['store','My store','store'],['products','Products','package'],['promotions','Promotions','tag'],['orders','Orders','receipt'],['messages','Messages','message-circle'],['customers','Customers','users'],['sales','Sales','chart'],['payments','Payments & Revenue','wallet'],['settings','Settings','settings']];
+// Plans appear in the menu only once plan checkout is switched on (founder approval).
+const planNav:[VendorView,string,IconName]=['plans','Plans','star'];
 const href=(view:VendorView)=>view==='overview'?'/vendor':view==='new-product'?'/vendor/products/new':`/vendor/${view}`;
 const money=(kobo:number)=>new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN',maximumFractionDigits:0}).format(kobo/100);
 export function VendorWorkspace({view,chatId}:{view:VendorView;chatId?:string}){
@@ -36,13 +41,15 @@ export function VendorWorkspace({view,chatId}:{view:VendorView;chatId?:string}){
   }catch(e){if(!silent)setError(e instanceof Error?e.message:'Could not load the vendor workspace.');}
   finally{setLoading(false);}
  };
- useEffect(()=>{void load();},[]);
+ const [plansOn,setPlansOn]=useState(false);
+ useEffect(()=>{void load();vendorPlansView().then(v=>setPlansOn(v.enabled)).catch(()=>setPlansOn(false));},[]);
+ const menu=plansOn?[...nav.slice(0,-1),planNav,nav[nav.length-1]]:nav;
  useLiveRefresh(()=>load(true));
  const unread=useChatUnread('vendor');
  if(loading)return <div className={styles.loading}><i/><b>Loading your store…</b></div>;
  if(error)return <div className={styles.loading}><b>We could not open your vendor workspace.</b><p>{error}</p><Link href="/login?next=/vendor">Sign in again</Link></div>;
  const name=app?.business_name||user?.fullName||'Your store';
- return <div className={styles.shell}><aside><div className={styles.store}><span>{name[0]?.toUpperCase()}</span><div><b>{name}</b><small>Fendora Verified Vendor</small></div></div><nav>{nav.map(([key,label,icon])=><Link key={key} className={(view===key||(view==='new-product'&&key==='products')||(view==='analytics'&&key==='sales'))?styles.active:''} href={href(key)}><i><Icon name={icon}/></i>{label}{key==='messages'&&unread>0&&<b className={styles.navCount} aria-label={`${unread} unread`}>{unread>99?'99+':unread}</b>}</Link>)}</nav>{app?.status==='approved'&&user&&<Link className={styles.publicStore} href={storeHref(storeSlug(app.business_name,user.id))} target="_blank" rel="noopener"><Icon name="arrow-right"/> View your public store</Link>}<div className={styles.bottom}><Link href="/support"><Icon name="circle-help"/> Help & Support</Link><LogoutButton/></div></aside><section className={styles.workspace}><header><label><Icon name="search"/><input placeholder="Search orders, products, customers…" aria-label="Search vendor workspace"/></label><div><Link href="/vendor/messages" className={styles.inboxButton} aria-label={unread?`Messages: ${unread} unread`:'Messages: no unread messages'}><Icon name="message-circle" size={19}/>{unread>0&&<b>{unread>99?'99+':unread}</b>}</Link><span>NGN (₦)</span><b>{name}</b><i>{name[0]?.toUpperCase()}</i><LogoutButton/></div></header><main>{view!=='messages'&&unread>0&&<UnreadBar count={unread}/>}{view==='store'&&app&&user&&<StoreCustomiser name={name} slug={storeSlug(app.business_name,user.id)} products={products}/>} {view==='overview'&&<Overview name={name} products={products} orders={orders} storeSlug={app?.status==='approved'&&user?storeSlug(app.business_name,user.id):null}/>} {view==='products'&&<Products products={products} refresh={load}/>} {view==='new-product'&&<NewProduct/>} {view==='promotions'&&<PromotionsManager scope="vendor"/>} {view==='orders'&&<Orders orders={orders} refresh={load}/>} {view==='messages'&&<ChatInbox role="vendor" initialId={chatId}/>} {view==='customers'&&<Customers orders={orders}/>} {(view==='sales'||view==='analytics')&&<VendorSales/>} {view==='payments'&&<VendorEarnings fallback={<Payments orders={orders}/>}/>} {view==='settings'&&<Settings user={user!} app={app}/>}</main></section><MobileNav active={view} attention={orders.filter(needsAvailability).length} unread={unread} publicStore={app?.status==='approved'&&user?storeHref(storeSlug(app.business_name,user.id)):null}/></div>;
+ return <div className={styles.shell}><aside><div className={styles.store}><span>{name[0]?.toUpperCase()}</span><div><b>{name}</b><small>{app?.status==='approved'?<>Fendora-verified vendor <VerifiedBadge size="xs" /></>:'Vendor application'}</small></div></div><nav>{menu.map(([key,label,icon])=><Link key={key} className={(view===key||(view==='new-product'&&key==='products')||(view==='analytics'&&key==='sales'))?styles.active:''} href={href(key)}><i><Icon name={icon}/></i>{label}{key==='messages'&&unread>0&&<b className={styles.navCount} aria-label={`${unread} unread`}>{unread>99?'99+':unread}</b>}</Link>)}</nav>{app?.status==='approved'&&user&&<Link className={styles.publicStore} href={storeHref(storeSlug(app.business_name,user.id))} target="_blank" rel="noopener"><Icon name="arrow-right"/> View your public store</Link>}<div className={styles.bottom}><Link href="/support"><Icon name="circle-help"/> Help & Support</Link><LogoutButton/></div></aside><section className={styles.workspace}><header><label><Icon name="search"/><input placeholder="Search orders, products, customers…" aria-label="Search vendor workspace"/></label><div><Link href="/vendor/messages" className={styles.inboxButton} aria-label={unread?`Messages: ${unread} unread`:'Messages: no unread messages'}><Icon name="message-circle" size={19}/>{unread>0&&<b>{unread>99?'99+':unread}</b>}</Link><span>NGN (₦)</span><b>{name}</b><i>{name[0]?.toUpperCase()}</i><LogoutButton/></div></header><main>{view!=='messages'&&unread>0&&<UnreadBar count={unread}/>}{view==='store'&&app&&user&&<StoreCustomiser name={name} slug={storeSlug(app.business_name,user.id)} products={products}/>} {view==='overview'&&<Overview name={name} products={products} orders={orders} storeSlug={app?.status==='approved'&&user?storeSlug(app.business_name,user.id):null}/>} {view==='products'&&<Products products={products} refresh={load}/>} {view==='new-product'&&<NewProduct/>} {view==='promotions'&&<PromotionsManager scope="vendor"/>} {view==='orders'&&<Orders orders={orders} refresh={load}/>} {view==='messages'&&<ChatInbox role="vendor" initialId={chatId}/>} {view==='customers'&&<Customers orders={orders}/>} {(view==='sales'||view==='analytics')&&<VendorSales/>} {view==='payments'&&<VendorEarnings fallback={<Payments orders={orders}/>}/>} {view==='plans'&&<VendorPlans/>} {view==='settings'&&<Settings user={user!} app={app}/>}</main></section><MobileNav menu={menu} active={view} attention={orders.filter(needsAvailability).length} unread={unread} publicStore={app?.status==='approved'&&user?storeHref(storeSlug(app.business_name,user.id)):null}/></div>;
 }
 function LogoutButton(){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -79,8 +86,8 @@ function Settings({user,app}:{user:CurrentUser;app:VendorApplication|null}){
 function Panel({title,link,children}:{title:string;link?:string;children:ReactNode}){return <section className={styles.panel}><div><h2>{title}</h2>{link&&<Link href={link}>View all <Icon name="arrow-right" size={15}/></Link>}</div>{children}</section>}
 function Empty({text}:{text:string}){return <div className={styles.empty}><span><Icon name="package" size={28}/></span><p>{text}</p></div>}
 const shortLabels:Partial<Record<VendorView,string>>={store:'Store',payments:'Payments'};
-function MobileNav({active,attention,unread,publicStore}:{active:VendorView;attention:number;unread:number;publicStore:string|null}){
- const items:BottomNavItem[]=nav.map(([key,label,icon])=>({key,label,short:shortLabels[key],href:href(key),icon,badge:key==='orders'?attention:key==='messages'?unread:undefined}));
+function MobileNav({menu,active,attention,unread,publicStore}:{menu:[VendorView,string,IconName][];active:VendorView;attention:number;unread:number;publicStore:string|null}){
+ const items:BottomNavItem[]=menu.map(([key,label,icon])=>({key,label,short:shortLabels[key],href:href(key),icon,badge:key==='orders'?attention:key==='messages'?unread:undefined}));
  const current=active==='new-product'?'products':active==='analytics'?'sales':active;
  const [busy,setBusy]=useState(false);
  async function logout(){setBusy(true);try{await signOut();window.location.assign('/login');}catch{setBusy(false);}}

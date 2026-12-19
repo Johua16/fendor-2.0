@@ -1,0 +1,14 @@
+.badge{display:inline-grid;place-items:center;flex:none;vertical-align:-.15em;line-height:0}
+.button{border:0;padding:2px;margin:-2px;background:transparent;border-radius:50%;cursor:pointer}
+.button:focus-visible{outline:2px solid var(--c-fd7a49);outline-offset:2px}
+/* The tick stays white in both themes (rgb() keeps it out of the generated palette). */
+.seal{display:block;filter:drop-shadow(0 1px 1px var(--c-a63b0c33))}
+.sealFill{fill:var(--c-fd7a49);stroke:var(--c-a63b0c);stroke-width:.8}
+.sealTick{fill:none;stroke:rgb(255 255 255);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.card{position:fixed;inset:0;margin:auto;height:fit-content;letter-spacing:normal;text-transform:none;white-space:normal;max-width:min(92vw,340px);padding:18px 20px;border:1px solid var(--c-eee4e0);border-radius:var(--radius-md);background:var(--c-ffffff);color:var(--c-19120f);box-shadow:0 18px 48px var(--c-2f262333);font-size:13px;line-height:1.6;text-align:left;font-weight:400}
+.card::backdrop{background:var(--c-19120f33)}
+.card p{margin:0 0 8px}
+.cardTitle{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px}
+.card ul{margin:0 0 12px;padding-left:18px;color:var(--c-5f5551)}
+.card a{color:var(--c-a63b0c);font-weight:700;text-decoration:none}
+.card a:hover{text-decoration:underline}
