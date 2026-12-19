@@ -94,7 +94,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
     return { pricing: pricing?.parsed ?? null, notifications: notifications?.parsed ?? null, walletBalanceKobo: wallet?.balanceKobo ?? null, errors };
   }
 
-  return {
+  const service = {
     /** Admin: integration status, capabilities and last account check. Never returns credentials. */
     async status(secret: string | undefined, providerId: string) {
       await db.transaction(t => actor(t, secret, 'admin'));
@@ -227,6 +227,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
           return { bookingId: id, status: 'uncertain' as const, message: 'The provider replied but no order id or tracking number was recognised. Check the provider dashboard and resolve this attempt.' };
         }
         await finish('confirmed', { fee, providerOrderId, tracking: trackingNumber, payment: paymentStatus, excerpt: created.raw });
+        await service.replayUnmatched(s.provider_id, providerOrderId, trackingNumber);
         return { bookingId: id, status: 'confirmed' as const, providerOrderId, trackingNumber, paymentStatus };
       } catch (e) {
         if (e instanceof ProviderCallError && !e.uncertain) { await finish('failed', { code: e.code, http: e.status, excerpt: e.excerpt, fee }); providerFail(e); }
@@ -236,9 +237,9 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
     },
     /** Admin records the real outcome of an uncertain attempt after checking the provider's dashboard. */
     async resolveBooking(secret: string | undefined, bookingId: string, input: Record<string, unknown>) {
-      return db.transaction(async t => {
+      const r = await db.transaction(async t => {
         const by = await actor(t, secret, 'admin');
-        const b = (await t.query<{ id: string; shipment_id: string; status: string }>('SELECT id,shipment_id,status FROM shipment_api_bookings WHERE id=$1 FOR UPDATE', [bookingId])).rows[0];
+        const b = (await t.query<{ id: string; shipment_id: string; provider_id: string; status: string }>('SELECT id,shipment_id,provider_id,status FROM shipment_api_bookings WHERE id=$1 FOR UPDATE', [bookingId])).rows[0];
         if (!b) fail(404, 'NOT_FOUND', 'Booking attempt not found.');
         if (b.status !== 'uncertain' && b.status !== 'pending') fail(409, 'ALREADY_RESOLVED', 'This attempt is already resolved.');
         const note = text(input.note, 'note', 5, 500);
@@ -255,8 +256,10 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         await t.query("UPDATE shipment_api_bookings SET status='confirmed',provider_order_id=$2,tracking_number=$3,resolved_by=$4,resolution_note=$5,resolved_at=now() WHERE id=$1", [b.id, orderId, tracking, by, note]);
         await t.query('UPDATE shipments SET provider_order_id=$2,tracking_number=$3,booking_reference=coalesce(booking_reference,$2,$3),booked_at=coalesce(booked_at,now()) WHERE id=$1', [b.shipment_id, orderId, tracking]);
         await audit(t, b.shipment_id, by, 'api_booking_confirmed_by_admin', note);
-        return { status: 'confirmed' };
+        return { status: 'confirmed', link: { providerId: b.provider_id, orderId, tracking } };
       });
+      if (r.status === 'confirmed' && 'link' in r && r.link) { await service.replayUnmatched(r.link.providerId, r.link.orderId, r.link.tracking); return { status: 'confirmed' }; }
+      return r;
     },
     /** Admin: API bookings and provider webhooks for one shipment. */
     async shipmentApi(secret: string | undefined, shipmentId: string) {
@@ -373,5 +376,19 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         return done(r.outcome, r.detail, s.id);
       });
     },
+    /**
+     * JAM-Forte can send order.created before our booking call returns, so the event is stored as
+     * "unmatched". Once the booking is linked, re-run those events. Never throws.
+     */
+    async replayUnmatched(providerId: string, providerOrderId: string | null, trackingNumber: string | null) {
+      if (!providerOrderId && !trackingNumber) return 0;
+      try {
+        const ids = (await db.query<{ id: string }>("UPDATE logistics_webhook_events SET outcome='received',detail=NULL WHERE provider_id=$1 AND outcome='unmatched' AND ((provider_order_id IS NOT NULL AND provider_order_id=$2) OR (tracking_number IS NOT NULL AND tracking_number=$3)) RETURNING id",
+          [providerId, providerOrderId, trackingNumber])).rows;
+        for (const { id } of ids) await service.processWebhook(id);
+        return ids.length;
+      } catch { return 0; }
+    },
   };
+  return service;
 }

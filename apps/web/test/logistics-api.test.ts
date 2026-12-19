@@ -322,6 +322,20 @@ test('webhook registration, status check without webhooks, and finding an uncert
   } finally { delete process.env.JAMFORTE_WEBHOOK_SECRET; await f.db.close(); }
 }));
 
+test('an order.created webhook that beats the booking reply is matched once the booking is saved', () => flags({ LOGISTICS_ENABLED: 'true', LOGISTICS_API_BOOKINGS: 'true', JAMFORTE_WEBHOOK_SECRET: HOOK_SECRET }, async () => {
+  const { f, A, v, ready, unpause } = await setup();
+  try {
+    await unpause(); const s = await ready();
+    const raw = JSON.stringify({ id: 'evt_early', event: 'order.created', occurredAt: new Date().toISOString(), data: { orderId: 'jf-order-1', trackingNumber: 'TRK-1718700000-XYZ9', status: 'CONFIRMED' } });
+    const id = await A.acceptWebhook('jam-forte', raw, new Headers({ 'x-jamforte-signature': signHeader(raw) }));
+    assert.equal((await A.processWebhook(id!)).outcome, 'unmatched');
+    await A.book(f.admin.secret, s.id, { version: await v(s.id) });
+    const ev = (await f.db.query<{ outcome: string; shipment_id: string | null }>('SELECT outcome,shipment_id FROM logistics_webhook_events WHERE id=$1', [id])).rows[0];
+    assert.equal(ev.outcome, 'applied'); assert.equal(ev.shipment_id, s.id);
+    assert.equal((await f.db.query<{ provider_status: string }>('SELECT provider_status FROM shipments WHERE id=$1', [s.id])).rows[0].provider_status, 'CONFIRMED');
+  } finally { await f.db.close(); }
+}));
+
 test('API routes are admin-only and hidden while logistics is off', () => flags({ LOGISTICS_ENABLED: undefined }, async () => {
   const { f } = await setup();
   try {
