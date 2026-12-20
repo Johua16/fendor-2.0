@@ -38,6 +38,8 @@ export async function produceNotifications(db:Database,key:string,origin:string,
    const deadline=new Date(row.availability_deadline).getTime();
    if(deadline<=now.getTime()) {
     if(!row.escalated_at){for(const admin of admins)await notify(tx,admin.user_id,`deadline:${row.id}:${deadline}`,'Vendor response overdue',`Request ${row.id} needs operator follow-up. Do not promise availability without confirmation.`,key,origin,true,'/admin/orders');
+     // Tell the vendor too: they are the only one who can confirm or decline the stock.
+     await notify(tx,row.vendor_id,`deadline:${row.id}:${deadline}`,'Response deadline passed',`Assigned request ${row.id} is waiting for you. Open Orders now and confirm or decline the stock.`,key,origin,true,'/vendor/orders');
      await notify(tx,row.customer_id,`deadline:${row.id}:${deadline}`,'Fendora is checking availability',`Request ${row.id} is taking longer than expected. Fendora has been alerted; you may review or cancel the pending request.`,key,origin);
      await tx.query('UPDATE order_requests SET escalated_at=$2,reminder_sent=true WHERE id=$1',[row.id,now]);}
    } else if(!row.reminder_sent && deadline-now.getTime()<=5*60000) {

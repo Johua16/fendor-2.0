@@ -23,5 +23,5 @@ export async function fixture() {
   let clock=Date.now();const api=orders(db,{reservationMinutes:30,responseMinutes:30,now:()=>clock});
   const input=()=>({clientRequestId:randomUUID(),productVariantId:variantId,quantity:1});
   async function seedDelivery(id:string) {const zone=randomUUID();await db.query("INSERT INTO delivery_zones(id,name,state,city) VALUES($1,'Central','FCT','Abuja')",[zone]);await db.query("INSERT INTO order_deliveries(order_id,zone_id,private_details,delivery_date) VALUES($1,$2,$3,current_date+1)",[id,zone,seal({recipientName:'Recipient',phone:'+2348012345678',address:'Private address, Abuja'},'ab'.repeat(32))]);}
-  return {seedDelivery,db,api,customer,other,vendor,outsider,admin,productId,variantId,input,advance:()=>{clock+=31*60000;}};
+  return {seedDelivery,db,api,customer,other,vendor,outsider,admin,productId,variantId,input,advance:()=>{clock+=31*60000;},now:()=>clock};
 }

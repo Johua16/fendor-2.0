@@ -36,13 +36,19 @@ export function orders(db:Database,options:{now?:()=>number;reservationMinutes?:
     if(!row || (scope==='customer'&&row.customer_id!==by)||(scope==='vendor'&&row.vendor_id!==by)) fail(404,'NOT_FOUND','Order request not found.');
     return row;
   }
+  function responseDeadline() {
+    const minutes=Number(options.responseMinutes??process.env.VENDOR_RESPONSE_MINUTES);
+    return new Date(now()+(Number.isInteger(minutes)&&minutes>=1&&minutes<=1440?minutes:60)*60000);
+  }
   async function expireVariant(variantId:string) {
     return db.transaction(async tx=>{
       await tx.query('SELECT id FROM product_variants WHERE id=$1 FOR UPDATE',[variantId]);
       const expired=(await tx.query<Stored>('SELECT * FROM order_requests WHERE product_variant_id=$1 AND stock_held AND reservation_expires_at<=$2 ORDER BY id FOR UPDATE',[variantId,new Date(now())])).rows;
       for(const row of expired) {
         await tx.query('UPDATE product_variants SET reserved_quantity=reserved_quantity-$2 WHERE id=$1',[variantId,row.quantity]);
-        await tx.query("UPDATE order_requests SET stock_held=false,state='checking_availability',reservation_expires_at=NULL,total_kobo=NULL,accepted_total_kobo=NULL,quote_id=NULL,accepted_quote_id=NULL,availability_deadline=now(),reminder_sent=false,escalated_at=NULL,version=version+1 WHERE id=$1",[row.id]);
+        // The vendor gets a fresh response window to reconfirm. Setting the deadline to "now" made every
+        // unpaid hold that lapsed raise an instant "Vendor response overdue" alert to all admins.
+        await tx.query("UPDATE order_requests SET stock_held=false,state='checking_availability',reservation_expires_at=NULL,total_kobo=NULL,accepted_total_kobo=NULL,quote_id=NULL,accepted_quote_id=NULL,availability_deadline=$2,reminder_sent=false,escalated_at=NULL,version=version+1 WHERE id=$1",[row.id,responseDeadline()]);
         await event(tx,row,null,'checking_availability','reservation_expired');
       }
       return expired.length;
