@@ -411,7 +411,7 @@ async function withFlags<T>(flags: Record<string, string | undefined>, fn: () =>
   try { return await fn(); } finally { for (const [k, v] of Object.entries(previous)) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
 }
 
-test('checkout gate: payment waits for a provider-confirmed delivery price', () => withFlags({ LOGISTICS_ENABLED: 'true', LOGISTICS_CHECKOUT_GATE: 'true' }, async () => {
+test('checkout gate: payment waits for a provider-confirmed delivery price', () => withFlags({ LOGISTICS_ENABLED: 'true', LOGISTICS_CHECKOUT_GATE: 'true', APP_ORIGIN: 'http://localhost:3000' }, async () => {
   const { f, L, reservedOrder, advance, now } = await setup();
   try {
     const p = checkout(f.db, now), ship = fulfilment(f.db, KEY);
@@ -421,6 +421,9 @@ test('checkout gate: payment waits for a provider-confirmed delivery price', () 
     await assert.rejects(L.ensureCheckoutShipment(f.other.secret, order.id), { code: 'NOT_FOUND' });
     assert.deepEqual(await L.ensureCheckoutShipment(f.customer.secret, order.id), { opened: true });
     assert.deepEqual(await L.ensureCheckoutShipment(f.customer.secret, order.id), { opened: false });
+    // Fendora's admins are told once that a delivery price is waiting.
+    assert.equal((await f.db.query("SELECT id FROM notifications WHERE title='Delivery price needed'")).rows.length, (await f.db.query("SELECT user_id FROM user_roles WHERE role='admin'")).rows.length);
+    assert.ok((await f.db.query("SELECT id FROM notifications WHERE title='Delivery price needed'")).rows.length > 0);
     // No flat zone fee is used: the customer cannot get a total until the courier price is confirmed.
     await assert.rejects(quote(), { code: 'LOGISTICS_QUOTE_PENDING' });
     const id = (await f.db.query<{ id: string }>('SELECT id FROM shipments WHERE order_id=$1', [order.id])).rows[0].id;
