@@ -84,3 +84,20 @@ test('HTTP guards, suspended vendors, missing policy and product changes',async(
     assert.equal((await call(`orders/${order.id}/verify-payment`,{version:0})).status,404);
   } finally {if(previousResponseMinutes===undefined)delete process.env.VENDOR_RESPONSE_MINUTES;else process.env.VENDOR_RESPONSE_MINUTES=previousResponseMinutes;await db.close();}
 });
+test('a lapsed unpaid hold gives the vendor a fresh response window instead of an instant overdue alert',async()=>{
+  const {produceNotifications}=await import('../src/lib/server/notifications.ts');
+  const f=await fixture();const key='ab'.repeat(32),origin='http://localhost:3000';
+  try {
+    const order=await f.api.create(f.customer.secret,f.input());
+    await f.api.change(f.vendor.secret,order.id,{version:0},'reserve');
+    f.advance();assert.equal(await f.api.expireBatch(),1);
+    const row=(await f.db.query<{availability_deadline:Date}>('SELECT availability_deadline FROM order_requests WHERE id=$1',[order.id])).rows[0];
+    assert.equal(new Date(row.availability_deadline).getTime(),f.now()+30*60000);
+    await produceNotifications(f.db,key,origin,new Date(f.now()));
+    assert.equal((await f.db.query("SELECT id FROM notifications WHERE title='Vendor response overdue'")).rows.length,0);
+    // If the vendor still does not answer, the alert fires once and the vendor is told as well.
+    await produceNotifications(f.db,key,origin,new Date(f.now()+31*60000));
+    assert.equal((await f.db.query("SELECT id FROM notifications WHERE title='Vendor response overdue'")).rows.length,1);
+    assert.equal((await f.db.query("SELECT id FROM notifications WHERE title='Response deadline passed' AND user_id=$1",[f.vendor.id])).rows.length,1);
+  } finally {await f.db.close();}
+});

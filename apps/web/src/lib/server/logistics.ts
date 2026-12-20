@@ -6,6 +6,7 @@ import type { Database, Sql } from './database.ts';
 import { actor, uuid } from './catalogue.ts';
 import { fail, text } from './identity.ts';
 import { seal, unseal } from './security.ts';
+import { notifyAdmins } from './notifications.ts';
 import { LogisticsRuleError, rule } from '../logistics/errors.ts';
 import { assertTransition, isShipmentState, PRE_PAYMENT_STATES, RIDER_ENGAGED_STATES, type ShipmentState, type TransitionFacts } from '../logistics/states.ts';
 import { parseTerms, termValue, unconfirmedTerms, type ProviderTerms } from '../logistics/terms.ts';
@@ -353,6 +354,10 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const providerId = preferred && active.includes(preferred) ? preferred : active.length === 1 ? active[0] : null;
         if (!providerId) fail(503, 'LOGISTICS_UNAVAILABLE', 'Delivery booking is not available right now. Contact Fendora support.');
         await createShipment(t, o, providerId, null, 'system', 'Opened at checkout; awaiting a provider-confirmed delivery price.', key);
+        // The customer cannot pay, and the vendor's stock hold keeps running, until Fendora quotes delivery.
+        // Without this alert nobody at Fendora was told a quote was waiting.
+        const origin = process.env.APP_ORIGIN;
+        if (origin && /^[a-f0-9]{64}$/i.test(key)) await notifyAdmins(t, `shipment-quote:${orderId}`, 'Delivery price needed', `Order ${orderId}: the vendor confirmed stock and the customer is waiting to pay. Quote delivery in Logistics now, before the stock hold runs out.`, key, origin, '/admin/logistics');
         return { opened: true };
       });
     },
