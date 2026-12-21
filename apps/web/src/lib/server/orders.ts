@@ -26,6 +26,7 @@ export function orders(db:Database,options:{now?:()=>number;reservationMinutes?:
     const base={id:row.id,productVariantId:row.product_variant_id,quantity:row.quantity,state:row.state,version:row.version,product:row.product_snapshot,
       reservationExpiresAt:row.reservation_expires_at, reservationExpired:row.stock_held && !!row.reservation_expires_at && new Date(row.reservation_expires_at).getTime()<=now(),financialHold:row.financial_hold,fundsRecorded:row.funds_recorded===true,orderConfirmed:row.payment_verified&&!['refunded','cancelled','returned'].includes(row.state)};
     // Vendors only need the item/quantity to answer availability; personalisation stays with Fendor.
+    if(scope==='admin') return {...base,giftDetails:row.gift_details,quoteId:row.quote_id??null,acceptedQuoteId:row.accepted_quote_id??null,totalKobo:row.total_kobo==null?null:Number(row.total_kobo),archivedAt:row.archived_at??null,archiveNote:row.archive_note??null};
     return scope==='vendor'?base:{...base,giftDetails:row.gift_details,quoteId:row.quote_id??null,acceptedQuoteId:row.accepted_quote_id??null,totalKobo:row.total_kobo==null?null:Number(row.total_kobo)};
   }
   async function event(tx:Sql,row:Stored,by:string|null,to:string,type:string) {
@@ -92,14 +93,34 @@ export function orders(db:Database,options:{now?:()=>number;reservationMinutes?:
       uuid(id);return db.transaction(async tx=>present(await owned(tx,id,await actor(tx,secret,scope),scope),scope));
     },
     async list(secret:string|undefined,scope:Scope,query:URLSearchParams) {
-      if([...query.keys()].some(k=>!['after','limit'].includes(k)||query.getAll(k).length!==1)) fail(400,'INVALID_INPUT','Invalid query.');
+      if([...query.keys()].some(k=>!['after','limit',...(scope==='admin'?['archived']:[])].includes(k)||query.getAll(k).length!==1)) fail(400,'INVALID_INPUT','Invalid query.');
+      const archived=query.get('archived');if(archived!==null&&!['0','1'].includes(archived)) fail(400,'INVALID_INPUT','Invalid archived filter.');
+      // Admins see active orders by default; ?archived=1 lists the ones hidden with "Archive".
+      const archiveFilter=scope==='admin'?(archived==='1'?' AND archived_at IS NOT NULL':' AND archived_at IS NULL'):'';
       const after=query.get('after');if(after) uuid(after);
       const raw=query.get('limit')??'20';if(!/^\d+$/.test(raw)) fail(400,'INVALID_INPUT','Invalid limit.');
       const limit=number(Number(raw),'limit',1,50);
       return db.transaction(async tx=>{
         const by=await actor(tx,secret,scope);
-        const rows=(await tx.query<Stored>(`SELECT *,EXISTS(SELECT 1 FROM payment_records p WHERE p.order_id=order_requests.id AND p.status<>$$discrepancy$$) AS funds_recorded FROM order_requests WHERE ($1::uuid IS NULL OR id>$1) ${scope==='admin'?'':`AND ${scope==='customer'?'customer_id':'vendor_id'}=$3`} ORDER BY id LIMIT $2`,scope==='admin'?[after,limit+1]:[after,limit+1,by])).rows;
+        const rows=(await tx.query<Stored>(`SELECT *,EXISTS(SELECT 1 FROM payment_records p WHERE p.order_id=order_requests.id AND p.status<>$$discrepancy$$) AS funds_recorded FROM order_requests WHERE ($1::uuid IS NULL OR id>$1)${archiveFilter} ${scope==='admin'?'':`AND ${scope==='customer'?'customer_id':'vendor_id'}=$3`} ORDER BY id LIMIT $2`,scope==='admin'?[after,limit+1]:[after,limit+1,by])).rows;
         return {orders:rows.slice(0,limit).map(row=>present(row,scope)),nextCursor:rows.length>limit?rows[limit-1].id:null};
+      });
+    },
+    // Archive hides an order from the admin Orders list only. Nothing is deleted: payments, refunds,
+    // ledger and delivery records stay, and the customer and vendor still see the order.
+    async archive(secret:string|undefined,id:string,input:Record<string,unknown>,action:'archive'|'unarchive') {
+      uuid(id);if(Object.keys(input).some(k=>k!=='note')) fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
+      const note=text(input.note,'note',10,500);
+      return db.transaction(async tx=>{
+        const by=await actor(tx,secret,'admin');
+        const row=await owned(tx,id,by,'admin',true);
+        if(action==='archive'&&row.archived_at) fail(409,'ALREADY_ARCHIVED','This order is already archived.');
+        if(action==='unarchive'&&!row.archived_at) fail(409,'NOT_ARCHIVED','This order is not archived.');
+        if(action==='archive') await tx.query('UPDATE order_requests SET archived_at=now(),archived_by=$2,archive_note=$3 WHERE id=$1',[id,by,note]);
+        else await tx.query('UPDATE order_requests SET archived_at=NULL,archived_by=NULL,archive_note=NULL WHERE id=$1',[id]);
+        await tx.query('INSERT INTO operation_audit(id,actor_id,subject_id,action,note) VALUES($1,$2,$3,$4,$5)',[randomUUID(),by,id,action==='archive'?'order_archived':'order_unarchived',note]);
+        const saved=await owned(tx,id,by,'admin');
+        return {...present(saved,'admin'),archivedAt:(saved.archived_at as Date|null)??null,archiveNote:(saved.archive_note as string|null)??null};
       });
     },
     async change(secret:string|undefined,id:string,input:Record<string,unknown>,action:'personalise'|'cancel'|'reserve'|'decline') {
