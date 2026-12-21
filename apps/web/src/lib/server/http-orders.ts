@@ -18,6 +18,7 @@ export async function orderResponse(req:Request,path:string[],db:Database,secret
     if(rest.length===0) return Response.json(await service.list(secret,scope,new URL(req.url).searchParams),{headers});
     if(rest.length===1) return Response.json({order:await service.detail(secret,rest[0],scope)},{headers});
   } else if(req.method==='POST') {
+    if(scope==='admin' && rest.length===2 && ['archive','unarchive'].includes(rest[1])) return Response.json({order:await service.archive(secret,rest[0],await body(req),rest[1] as 'archive'|'unarchive')},{headers});
     if(scope==='admin' && rest.length===2 && ['record-refund','close-refunded'].includes(rest[1])) {
       const input=await body(req);
       const allowed=rest[1]==='record-refund'?['version','paymentId','bankReference','amountKobo','note','bankRefundChecked','payoutAcknowledged']:['version','note'];

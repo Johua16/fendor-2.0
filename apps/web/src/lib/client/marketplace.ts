@@ -43,6 +43,8 @@ export type OrderRequest = {
   quoteId?: string | null;
   acceptedQuoteId?: string | null;
   totalKobo?: number | null;
+  archivedAt?: string | null;
+  archiveNote?: string | null;
 };
 
 export type CheckoutSummary = {

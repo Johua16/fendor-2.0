@@ -101,3 +101,24 @@ test('a lapsed unpaid hold gives the vendor a fresh response window instead of a
     assert.equal((await f.db.query("SELECT id FROM notifications WHERE title='Response deadline passed' AND user_id=$1",[f.vendor.id])).rows.length,1);
   } finally {await f.db.close();}
 });
+test('admin archive hides an order from the admin list only, keeps it, and can be undone',async()=>{
+ const f=await fixture();try{
+  const o=await f.api.create(f.customer.secret,f.input());
+  await assert.rejects(f.api.archive(f.customer.secret,o.id,{note:'Pre-launch test order'},'archive'));
+  await assert.rejects(f.api.archive(f.admin.secret,o.id,{note:'short'},'archive'),{code:'INVALID_INPUT'});
+  await assert.rejects(f.api.archive(f.admin.secret,o.id,{note:'Pre-launch test order',extra:1},'archive'),{code:'UNKNOWN_FIELD'});
+  const archived=await f.api.archive(f.admin.secret,o.id,{note:'Pre-launch test order'},'archive');
+  assert.ok(archived.archivedAt);assert.equal(archived.archiveNote,'Pre-launch test order');
+  await assert.rejects(f.api.archive(f.admin.secret,o.id,{note:'Pre-launch test order'},'archive'),{code:'ALREADY_ARCHIVED'});
+  assert.equal((await f.api.list(f.admin.secret,'admin',new URLSearchParams())).orders.length,0);
+  assert.deepEqual((await f.api.list(f.admin.secret,'admin',new URLSearchParams('archived=1'))).orders.map(x=>x.id),[o.id]);
+  assert.equal((await f.api.list(f.customer.secret,'customer',new URLSearchParams())).orders.length,1);
+  assert.equal((await f.api.list(f.vendor.secret,'vendor',new URLSearchParams())).orders.length,1);
+  await assert.rejects(f.api.list(f.customer.secret,'customer',new URLSearchParams('archived=1')),{code:'INVALID_INPUT'});
+  assert.equal((await f.db.query("SELECT count(*)::int AS n FROM operation_audit WHERE subject_id=$1 AND action='order_archived'",[o.id])).rows[0].n,1);
+  const restored=await f.api.archive(f.admin.secret,o.id,{note:'Restored after review'},'unarchive');
+  assert.equal(restored.archivedAt,null);
+  assert.equal((await f.api.list(f.admin.secret,'admin',new URLSearchParams())).orders.length,1);
+  await assert.rejects(f.api.archive(f.admin.secret,o.id,{note:'Restored after review'},'unarchive'),{code:'NOT_ARCHIVED'});
+ }finally{await f.db.close();}
+});

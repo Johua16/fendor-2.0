@@ -13,7 +13,8 @@ export const listApplications=()=>request<{applications:AdminApplication[]}>('/a
 export const reviewApplication=(id:string,decision:'approved'|'rejected'|'changes_requested'|'suspended',note:string)=>request(`/api/admin/vendor-applications/${id}/review`,{decision,note});
 export const listAdminProducts=()=>request<{products:VendorProduct[];nextCursor:string|null}>('/api/admin/products?limit=50');
 export const reviewProduct=(id:string,version:number,decision:'approved'|'rejected'|'paused',note:string)=>request(`/api/admin/products/${id}/review`,{version,decision,note});
-export const listAdminOrders=()=>request<{orders:OrderRequest[];nextCursor:string|null}>('/api/admin/orders?limit=50');
+export const listAdminOrders=(archived=false)=>request<{orders:OrderRequest[];nextCursor:string|null}>(`/api/admin/orders?limit=50${archived?'&archived=1':''}`);
+export const archiveAdminOrder=(id:string,action:'archive'|'unarchive',note:string)=>request<{order:OrderRequest}>(`/api/admin/orders/${id}/${action}`,{note});
 export const getAdminCheckout=(id:string)=>request<Record<string,unknown>>(`/api/admin/orders/${id}/checkout`);
 export const adminOrderAction=(id:string,action:string,body:Record<string,unknown>)=>request(`/api/admin/orders/${id}/${action}`,body);
 export const listAdminSupport=()=>request<{cases:SupportCase[];nextCursor:string|null}>('/api/admin/support');

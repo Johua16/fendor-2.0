@@ -32,7 +32,7 @@ export async function produceNotifications(db:Database,key:string,origin:string,
    if(adminMessages[e.event_type])await notifyAdmins(tx,`order:${e.id}`,'Fendora operations update',`Order ${e.order_id}: ${adminMessages[e.event_type]}`,key,origin,'/admin/orders');
    await tx.query('UPDATE order_events SET notified_at=$2 WHERE id=$1',[e.id,now]);
   }
-  const pending=(await tx.query<{id:string;vendor_id:string;customer_id:string;availability_deadline:Date;reminder_sent:boolean;escalated_at:Date|null}>(`SELECT id,vendor_id,customer_id,availability_deadline,reminder_sent,escalated_at FROM order_requests WHERE state='checking_availability' AND availability_deadline IS NOT NULL AND (NOT reminder_sent OR escalated_at IS NULL) ORDER BY availability_deadline LIMIT 100 FOR UPDATE SKIP LOCKED`)).rows;
+  const pending=(await tx.query<{id:string;vendor_id:string;customer_id:string;availability_deadline:Date;reminder_sent:boolean;escalated_at:Date|null}>(`SELECT id,vendor_id,customer_id,availability_deadline,reminder_sent,escalated_at FROM order_requests WHERE state='checking_availability' AND archived_at IS NULL AND availability_deadline IS NOT NULL AND (NOT reminder_sent OR escalated_at IS NULL) ORDER BY availability_deadline LIMIT 100 FOR UPDATE SKIP LOCKED`)).rows;
   const admins=(await tx.query<{user_id:string}>("SELECT user_id FROM user_roles WHERE role='admin'")).rows;
   for(const row of pending) {
    const deadline=new Date(row.availability_deadline).getTime();
