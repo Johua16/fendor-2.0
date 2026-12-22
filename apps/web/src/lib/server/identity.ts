@@ -180,7 +180,16 @@ export function identity(db: Database, config: Config) {
     },
     async applications(secret?: string) {
       admin(await session(db, secret));
-      return (await db.query('SELECT id,business_name,business_location,country,registration_number,account_type,review_note,status,created_at FROM vendor_applications ORDER BY created_at DESC LIMIT 100')).rows;
+      // The pickup address stays sealed: this only says whether one is saved. The sign-up phone is included
+      // only for approved vendors without one, so Fendora can call them for it.
+      return (await db.query(`SELECT a.id,a.user_id,a.business_name,a.business_location,a.country,a.registration_number,a.account_type,a.review_note,a.status,a.created_at,
+          (p.user_id IS NOT NULL) AS pickup_saved,area.area AS pickup_area,
+          (SELECT count(*)::int FROM products pr WHERE pr.vendor_user_id=a.user_id AND pr.status='approved') AS live_products,
+          CASE WHEN a.status='approved' AND p.user_id IS NULL THEN u.phone_e164 END AS contact_phone
+        FROM vendor_applications a JOIN users u ON u.id=a.user_id
+        LEFT JOIN vendor_profiles p ON p.user_id=a.user_id
+        LEFT JOIN vendor_pickup_areas area ON area.vendor_user_id=a.user_id
+        ORDER BY a.created_at DESC LIMIT 100`)).rows;
     },
     async review(secret: string | undefined, id: string, input: Record<string, unknown>) {
       if (!/^[0-9a-f-]{36}$/i.test(id)) fail(400, 'INVALID_INPUT', 'Invalid application ID.');
