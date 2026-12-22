@@ -42,7 +42,7 @@ test('URL joining never doubles /v1 and config picks the key for its environment
   assert.equal(jamForteConfigFromEnv({ JAMFORTE_TEST_API_KEY: 'k', JAMFORTE_MERCHANT_ID: 'm' })?.environment, 'sandbox');
   assert.equal(jamForteConfigFromEnv({ JAMFORTE_ENVIRONMENT: 'live', JAMFORTE_TEST_API_KEY: 'k', JAMFORTE_MERCHANT_ID: 'm' }), null); // live never falls back to the test key
   assert.equal(jamForteConfigFromEnv({ JAMFORTE_ENVIRONMENT: 'live', JAMFORTE_API_KEY: 'jf_live_x', JAMFORTE_MERCHANT_ID: 'm' })?.apiKey, 'jf_live_x');
-  assert.equal(PROVIDER_ADAPTERS.gocaby.apiBooking, false); assert.equal(PROVIDER_ADAPTERS.gig.apiBooking, false);
+  assert.equal(PROVIDER_ADAPTERS.gig.apiBooking, false);
   assert.equal(PROVIDER_ADAPTERS.jamforte.idempotencyKeys, false);
 });
 

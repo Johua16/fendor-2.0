@@ -175,8 +175,9 @@ export function DeliverySteps({ order, details, events }: { order: OrderRequest;
 function CourierCard({ shipment }: { shipment: CustomerShipment }) {
   const surprise = shipment.deliveryMode === 'surprise';
   const window = shipment.windowStart && shipment.windowEnd ? `${new Date(shipment.windowStart).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })} – ${new Date(shipment.windowEnd).toLocaleTimeString('en-NG', { timeStyle: 'short' })}` : null;
-  return <div className={styles.deliveryCard}><small>COURIER · {shipment.reference}</small><b>{COURIER_TEXT[shipment.state] ?? 'Delivery in progress'}</b>{window && <span>Delivery window: {window}</span>}
+  return <div className={styles.deliveryCard}><small>COURIER · {shipment.reference}</small><b>{COURIER_TEXT[shipment.state] ?? 'Delivery in progress'}</b>{shipment.courier && <span>{shipment.courier.name}{shipment.courier.status ? `: ${shipment.courier.status}` : ''}</span>}{window && <span>Delivery window: {window}</span>}
     {shipment.deliveryCode && <div className={styles.code}><span>Delivery code</span><strong aria-label={`Delivery code ${shipment.deliveryCode.split('').join(' ')}`}>{shipment.deliveryCode}</strong><p>{surprise ? 'The rider will call you before arriving. Give this code only when the gift has been handed over.' : 'Share this code with the recipient. They give it to the rider only when they have the gift in hand.'}</p></div>}
+    {shipment.courierPin && <div className={styles.code}><span>{shipment.courier?.name ?? 'Courier'} PIN</span><strong aria-label={`Courier PIN ${shipment.courierPin.split('').join(' ')}`}>{shipment.courierPin}</strong><p>{shipment.deliveryCode ? 'The rider’s app asks for this as well as the Fendora code. ' : 'The rider’s app asks for this. '}Give it only when the gift has been handed over.</p></div>}
     {shipment.codeConfirmed && <span>✓ The recipient confirmed delivery with the code.</span>}</div>;
 }
 const COURIER_TEXT: Record<string, string> = {

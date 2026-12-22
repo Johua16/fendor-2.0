@@ -77,6 +77,13 @@ made by phone or WhatsApp and recorded here. Enable, pilot and rollback steps ar
 
 ## When something goes wrong
 
+- **A courier booking has an unknown outcome.** Do not book again. In the shipment panel use *Search
+  provider orders*, then record whether it was created.
+- **GoCaby cancelled a booking.** Admins get a notification. Use *Cancel this booking* to release it,
+  then *Compare couriers*.
+- **Cancel says "not confirmed".** The booking still stands. Try again in a minute, then call GoCaby.
+- **Weekly:** Providers & pricing → GoCaby → *Compare bookings with courier*, and settle each line.
+
 - **Checkout problems with the gate on.** Delete `LOGISTICS_CHECKOUT_GATE`. Checkout returns to
   area prices immediately.
 - **Logistics screens or APIs misbehaving.** Set `LOGISTICS_ENABLED=false`. Orders and payments

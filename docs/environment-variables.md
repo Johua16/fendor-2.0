@@ -33,7 +33,7 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | `PAYOUT_FOUR_EYES` | Var | Default on. `false` lets one person both create and approve a payout, and mark delivered and verify delivery (only if Fendora has a single operator). |
 | `PAYOUT_RELEASE_HOURS` | Var | Hours after verified delivery before earnings become payable. Default `48` (founder decision pending). |
 | `PAYOUT_SANDBOX` | Var | Tests/local only: in-memory payout bank. Refused when `NODE_ENV=production`. |
-| `LOGISTICS_DEFAULT_PROVIDER` | Var | Optional. Provider id (e.g. `jam-forte`) used when checkout opens a shipment. If unset, the only active provider is used. |
+| `LOGISTICS_DEFAULT_PROVIDER` | Var | Optional. Provider id (e.g. `jam-forte`) used when checkout opens a shipment. If unset, the only active provider is used, or the only one with a rate card. |
 | `LOGISTICS_RETENTION_PURGE` | Var | Unset by default. `true` allows an admin to purge logistics evidence past the retention period (typed confirmation, legal holds respected). Irreversible: set only with founder approval, after a snapshot, and unset again afterwards. Needs migration 026. |
 | `LOGISTICS_API_BOOKINGS` | Var | Unset by default. `true` lets admins book a courier through a provider API (JAM-Forte) from the shipment panel. Also needs the provider's API row unpaused (kill switch in Providers & pricing). Needs migration 031. Founder approval required before setting in production. |
 | `JAMFORTE_ENVIRONMENT` | Var | `sandbox` (default) or `live`. Must equal the environment stored for the provider (`logistics_provider_api.environment`); otherwise no API call is made. |
@@ -43,6 +43,13 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | `JAMFORTE_MERCHANT_ID` | Secret | JAM-Forte merchant id (sent with orders and quotes). |
 | `JAMFORTE_WEBHOOK_SECRET` | Secret | Verifies `X-Jamforte-Signature` on `POST /api/logistics/webhooks/jamforte`. Without it every webhook is refused (401). |
 | `JAMFORTE_TIMEOUT_MS` | Var | Optional, default 10000. A booking that times out is marked "outcome unknown" and never retried automatically. |
+| `GOCABY_BOOKINGS` | Var | Unset by default. `true`, together with `LOGISTICS_API_BOOKINGS=true`, lets admins book GoCaby by API. Separate because `LOGISTICS_API_BOOKINGS` is already set in production for JAM-Forte. Needs migration 033 and founder approval. |
+| `GOCABY_ENVIRONMENT` | Var | `sandbox` (default) or `live`. Must equal `logistics_provider_api.environment` for `gocaby`; otherwise no API call is made. |
+| `GOCABY_TEST_VENDOR_ID` | Secret | Vendor ID for GoCaby's sandbox. Server-only. |
+| `GOCABY_VENDOR_ID` | Secret | Fendora's production Vendor ID, sent as `x-auth-user`. Server-only, read only when `GOCABY_ENVIRONMENT=live`. Treat it as a password. |
+| `GOCABY_WEBHOOK_TOKEN` | Secret | 32 or more random characters. GoCaby's webhook address is `/api/logistics/webhooks/gocaby?token=<this>`. Without it every GoCaby webhook is refused (401); the 5-minute worker still syncs statuses. |
+| `GOCABY_TIMEOUT_MS` | Var | Optional, default 10000. |
+| `LOGISTICS_NEARBY_VENDORS` | Var | Unset by default. `true` shows "Where is this going?" on product pages with similar gifts from closer vendors (approximate distances; no vendor address or area). Needs `LOGISTICS_ENABLED=true`. |
 | `ALLOW_SANDBOX_PAYMENTS` | Var | **`false`** in every Cloudflare environment. |
 | `PAYSTACK_SECRET_KEY` | Secret | Live key; requires HTTPS `APP_ORIGIN`. |
 | `PAYSTACK_WEBHOOK_SECRET` | Secret | Modern signing secret for webhook `WHK_19626a97`. |

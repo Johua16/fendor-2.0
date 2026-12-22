@@ -7,18 +7,22 @@ async function request<T>(path: string, body?: Record<string, unknown>): Promise
   if (!response.ok) throw new LogisticsError(response.status, value.error?.code ?? 'REQUEST_FAILED', value.error?.message ?? 'Fendora could not complete this request.');
   return value;
 }
-let statusPromise: Promise<boolean> | null = null;
+let statusPromise: Promise<{ enabled: boolean; nearbyVendors: boolean }> | null = null;
 /** One cheap request per page load; no database access on the server. */
-export function logisticsEnabled(): Promise<boolean> {
-  statusPromise ??= request<{ enabled: boolean }>('/api/logistics/status').then(r => r.enabled === true).catch(() => false);
+export function logisticsEnabled(): Promise<boolean> { return logisticsStatus().then(s => s.enabled); }
+function logisticsStatus() {
+  statusPromise ??= request<{ enabled: boolean; nearbyVendors?: boolean }>('/api/logistics/status').then(r => ({ enabled: r.enabled === true, nearbyVendors: r.nearbyVendors === true })).catch(() => ({ enabled: false, nearbyVendors: false }));
   return statusPromise;
 }
+export const nearbyVendorsEnabled = () => logisticsStatus().then(s => s.nearbyVendors);
+export type NearbyVendors = { distanceKm: number | null; closer: { id: string; title: string; priceKobo: number; vendor: { name: string }; distanceKm: number }[] };
+export const nearbyVendors = (productId: string, zoneId: string) => request<NearbyVendors>(`/api/logistics/nearby?productId=${encodeURIComponent(productId)}&zoneId=${encodeURIComponent(zoneId)}`);
 export type PreparationTaskView = { code: string; label: string; help: string; done: boolean; entry: { data: Record<string, unknown>; uploadIds: string[]; createdAt: string } | null };
 export type VendorShipment = {
   id: string; reference: string; state: string; version: number; windowStart: string | null; windowEnd: string | null;
   weightGrams: number | null; dimensionsMm: [number, number, number] | null; bookingReference: string | null;
   rider: { name: string; idReference: string } | null; preparation: PreparationTaskView[]; preparationComplete: boolean;
-  deliveryMode?: string; discreet?: boolean;
+  deliveryMode?: string; discreet?: boolean; courier?: { name: string; status: string | null } | null;
 };
 export const vendorShipment = (orderId: string) => request<VendorShipment>(`/api/vendor/logistics/orders/${orderId}`);
 export const vendorShipmentTransition = (id: string, version: number, to: 'preparing_parcel' | 'ready_for_pickup') => request<{ version: number; state: string }>(`/api/vendor/logistics/shipments/${id}/transition`, { version, to });
@@ -59,8 +63,12 @@ export type ShipmentQuote = { id: string; providerId: string; zoneCode: string |
 export type ShipmentEvent = { id: string; version: number; actorRole: string; type: string; from: string; to: string; custodian: string | null; note: string; evidenceUploadIds: string[]; occurredAt: string };
 export type ShipmentRecipient = { name: string | null; phone: string | null; address: string | null; landmark: string | null; instructions: string | null; area: string | null; deliveryMode: string; preferredTime: string | null; contactBeforeArrival: 'recipient' | 'sender'; senderPhone: string | null; photoConsent: boolean };
 export type ShipmentDetail = { shipment: AdminShipment; quotes: ShipmentQuote[]; events: ShipmentEvent[]; preparation: PreparationTaskView[]; preparationComplete: boolean; riskCleared: boolean; recipient: ShipmentRecipient; deliveryCode: { issued: boolean; verified: boolean; attemptsLeft: number } };
-export type CustomerShipment = { reference: string; state: string; deliveryMode: string; windowStart: string | null; windowEnd: string | null; deliveryCode: string | null; codeConfirmed: boolean; collectedAt: string | null; deliveredAt: string | null; verifiedAt: string | null };
+export type CustomerShipment = { courier?: { name: string; status: string | null } | null; courierPin?: string | null; reference: string; state: string; deliveryMode: string; windowStart: string | null; windowEnd: string | null; deliveryCode: string | null; codeConfirmed: boolean; collectedAt: string | null; deliveredAt: string | null; verifiedAt: string | null };
 export const customerShipment = (orderId: string) => request<{ shipment: CustomerShipment | null }>(`/api/logistics/orders/${encodeURIComponent(orderId)}`);
+export type CourierOffer = { providerId: string; name: string; costKobo: number | null; costSource: 'live_estimate' | 'rate_card' | 'none'; approximate: boolean; durationMinutes: number | null; distanceKm: number | null; blockers: string[]; warnings: string[]; record: { verified: number; failed: number; incidents: number }; billingReady: boolean; booking: 'api' | 'manual'; eligible: boolean; score: number | null };
+export type CourierComparison = { id: string; offers: CourierOffer[]; recommendedProviderId: string | null; reasons: string[]; createdAt: string; expired: boolean; selectedProviderId: string | null; selectedAt: string | null; selectionReason: string | null };
+export type CombinableShipment = { id: string; reference: string; vendor: string | null; originArea: string | null; hasPoints: boolean };
+export type RouteComparison = { provider: string; environment: string; approximate: boolean; separate: { totalKobo: number; longestMinutes: number | null; legs: { reference: string; from: string; feeKobo: number | null; durationMinutes: number | null }[] }; combined: { totalKobo: number; durationMinutes: number | null; pickupOrder: { reference: string; from: string }[] }; savingKobo: number; cheaper: 'combined' | 'separate' | 'same'; bookable: false; note: string };
 export type ProviderSummary = { providerId: string; total: number; verified: number; failed: number; incidents: number; active: number; averageTransitMinutes: number | null; deliveryRevenueKobo: number; providerCostKobo: number; deliveryMarginKobo: number };
 export type ShipmentCharge = { id: string; kind: string; amountKobo: number; basis: Record<string, unknown>; providerReference: string | null; reason: string; evidenceUploadIds: string[]; status: 'proposed' | 'approved' | 'rejected'; payer: string | null; decisionNote: string | null; createdAt: string };
 export type IncidentEntry = { id: string; ledger: 'customer_refund' | 'provider_claim' | 'vendor_recovery'; entry: string; amountKobo: number; reference: string | null; note: string; createdAt: string };
