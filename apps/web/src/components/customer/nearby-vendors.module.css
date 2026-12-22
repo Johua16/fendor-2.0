@@ -1,0 +1,8 @@
+.card{border:1px solid var(--c-eae1dd);border-radius:14px;background:var(--c-ffffff);color:var(--c-2f2623);padding:16px;margin-top:16px;font-size:13px}
+.card label{display:flex;flex-direction:column;gap:6px;font-weight:800}
+.card select{border:1px solid var(--c-dcd0cb);border-radius:9px;padding:10px;background:var(--c-ffffff);color:inherit;font:inherit;font-weight:500}
+.card p{margin:12px 0 0;color:var(--c-6f625d)}
+.card ul{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.card li{display:flex;flex-direction:column;gap:2px}
+.card a{color:var(--c-b84824);font-weight:800}
+.card span{color:var(--c-6f625d);font-size:12px}

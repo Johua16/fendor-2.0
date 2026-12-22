@@ -84,3 +84,13 @@ button.row:hover,.row[data-selected=true]{background:var(--c-fff5f0)}
 .finance{margin-top:8px}.money{border:1px solid var(--c-eee5e1);border-radius:10px;padding:10px 12px;margin-bottom:8px;display:flex;flex-direction:column;gap:4px}.money[data-status=proposed]{border-color:var(--c-e5c9bc);background:var(--c-fff5f0)}.money p{margin:0}.money em{font-style:normal;font-size:10px;font-weight:800;text-transform:uppercase;color:var(--c-a83d1b)}.money small{color:var(--c-6f625d)}.money a{font-size:12px}
 .incident{border:1px solid var(--c-eee5e1);border-radius:12px;padding:12px 14px;margin:8px 0}.incident>p{margin:4px 0}.ledgers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.ledgers div{border:1px solid var(--c-eee5e1);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:2px}.ledgers small{font-size:11px;color:var(--c-6f625d)}.ledgers span{font-size:11px;color:var(--c-776a64)}
 @media(max-width:640px){.ledgers{grid-template-columns:1fr}}
+.offers{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:12px 0}
+.offer{display:flex;flex-direction:column;gap:5px;border:1px solid var(--c-eae1dd);border-radius:12px;padding:12px 14px;background:var(--c-fdf9f7);font-size:12px}
+.offer[data-recommended=true]{border-color:var(--c-ed6e3e);box-shadow:0 0 0 2px var(--c-ed6e3e35)}
+.offer p{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0;font-size:14px}
+.offer em{font-style:normal;font-size:11px;font-weight:700;background:var(--c-fff0e9);border-radius:20px;padding:3px 8px}
+.offer strong{font-size:20px}
+.offer small{color:var(--c-6f625d)}
+.offer ul{margin:4px 0 0;padding-left:16px;color:var(--c-a83d1b);font-weight:700}
+.offer[data-blocked=true] strong{color:var(--c-776a64)}
+.action form .secondary{margin-left:0;align-self:flex-start}

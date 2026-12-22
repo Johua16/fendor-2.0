@@ -8,7 +8,7 @@ import { reviewResponse } from './http-reviews.ts';
 import { logisticsResponse } from './http-logistics.ts';
 import { payoutsResponse } from './http-payouts.ts';
 import { requestMeta } from './policy-acceptance.ts';
-import { logisticsEnabled } from './logistics.ts';
+import { logisticsStatus } from './logistics.ts';
 import { database, type Database } from './database.ts';
 import { config } from './config.ts';
 import { identity, ApiError, fail } from './identity.ts';
@@ -23,7 +23,7 @@ type IdentitySettings = Omit<ReturnType<typeof config>, 'reviewMode'> & { review
 export async function handleIdentity(req: Request, path: string[], dependencies?: {db: Database; settings: IdentitySettings}) {
   const headers = new Headers({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   // Feature-flag probe used by the UI: answered before any database pool exists.
-  if (req.method === 'GET' && path.length === 2 && path[0] === 'logistics' && path[1] === 'status') return Response.json({ enabled: logisticsEnabled() }, { headers });
+  if (req.method === 'GET' && path.length === 2 && path[0] === 'logistics' && path[1] === 'status') return Response.json(logisticsStatus(), { headers });
   const ownedDatabase = dependencies ? undefined : database();
   try {
     const settings = dependencies?.settings ?? config();

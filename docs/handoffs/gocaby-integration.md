@@ -1,0 +1,111 @@
+# GoCaby ("GoApp") integration: handover (22 Dec 2026)
+
+GoCaby is a second courier inside the existing logistics engine, beside JAM-Forte. **Nothing is
+deployed, migration 033 is not applied, and no live call has been made.** Guide:
+https://claude.ai/artifact/JjUtyU2NMLeBYpWUcxfevf
+
+## 1. What is where
+
+| Piece | File |
+| --- | --- |
+| API client, reply parsing, status rules | `apps/web/src/lib/logistics/gocaby.ts` |
+| Capabilities and the go-live checklist items | `apps/web/src/lib/logistics/providers.ts` |
+| Booking, cancel, webhook, sync, reconciliation (shared with JAM-Forte) | `apps/web/src/lib/server/logistics-api.ts` |
+| Ranking rules (pure) | `apps/web/src/lib/logistics/compare.ts` |
+| Comparison, choice, combined route, closer vendors | `apps/web/src/lib/server/logistics-compare.ts` |
+| Approximate Abuja area centres | `apps/web/src/lib/logistics/areas.ts` |
+| Guards against two couriers, live-price quotes | `apps/web/src/lib/server/logistics.ts` |
+| Admin screens | `components/admin/courier-choice.tsx`, `logistics-api-panel.tsx` |
+| Migration (additive) | `server/db/033-gocaby-provider.sql` |
+| Tests | `apps/web/test/gocaby.test.ts` |
+
+Routes are listed at the top of `apps/web/src/lib/server/http-logistics.ts`.
+
+## 2. Rules
+
+- **Several locks before a live booking.** Provider active, bookings unpaused (typing the environment),
+  `LOGISTICS_API_BOOKINGS` and `GOCABY_BOOKINGS` both `true`, `GOCABY_ENVIRONMENT` equal to the
+  database row, and all five "Before live bookings" items recorded with evidence. A sandbox GoCaby
+  cannot be activated while `PUBLIC_CHECKOUT_ENABLED=true`.
+- **One courier at a time.** The attempt row is saved before GoCaby is called, and a unique index
+  allows one open attempt per shipment. A timeout becomes "outcome unknown" and is never retried.
+  Changing courier, or recording a rider under another reference, is refused while a booking is open.
+- **Webhooks are hints.** GoCaby does not sign them. A webhook only makes Fendora read the status from
+  GoCaby, and that answer is recorded. The status in the webhook body is never used.
+- **Missed webhooks recover.** The 5-minute worker rereads active shipments every 10 minutes.
+- **A courier status never completes a delivery.** Custody, delivery verification and vendor earnings
+  still need Fendora's own evidence, so "DELIVERED" from GoCaby cannot release a payout.
+- **Cancelling** works only before a rider is assigned, and counts only once tracking says cancelled.
+- **Prices.** Customer quotes use GoCaby's live price for the exact recorded points, at most 30 minutes
+  old. Area-centre prices are labelled indicative and cannot be quoted. A booking is refused if the
+  price has risen above the accepted cost.
+- **Privacy.** The Vendor ID is never returned, logged or stored. GoCaby's PIN is sealed and shown only
+  to the paying customer once a rider is recorded. The direction note never mentions a surprise.
+- **Combined trips** are compared only; the result always says `bookable: false`. Scheduled booking is
+  not offered.
+
+## 3. How couriers are ranked
+
+Couriers with a blocker are excluded: inactive, paused, suspended, restricted category, overweight or
+oversize, no price, unfinished live checks, a surprise without confirmed receiver messages, or no
+Nigerian number. The rest score on cost (50%), time (20%), delivery record with Fendora (20%, new
+couriers start at 80%) and agreed billing (10%). Weights are in `compare.ts`. An admin can pick any
+eligible courier; overriding needs a reason, and it is kept in the shipment history.
+
+## 4. What the sandbox showed (22 Dec 2026, made-up data)
+
+| Finding | Effect |
+| --- | --- |
+| Every route costs ₦1,600 for "1 km, 17 min", even Abuja to Lagos | Sandbox prices and coverage prove nothing |
+| Multi-stop estimate works with `stops: [{location:{...}}]`, not the plain form; ₦1,600 per leg | No saving visible in the sandbox |
+| Security review points raised privately with the founder (not listed here: this repository is public) | Must be settled with GoCaby before live use |
+| New shipments are `paymentMethod: "CASH"` | Riders might ask the recipient for cash |
+| `FRAGILE` and `DOCUMENT` are refused (400) though documented | Sent as `OTHERS` with a note |
+| Foreign receiver numbers are refused (400) | Cannot serve surprises whose sender is abroad |
+| Cancelled shows as `CANCEL`; unknown code gives 400, not 404 | Handled |
+| The list leaves some shipments out | Reconciliation looks missing ones up by tracking number |
+| Times have no zone (UTC); an undocumented `idempotencyKey` field exists | Read as UTC; not relied on |
+| The API gives a driver id, not a name or phone | An admin records the rider by hand |
+
+All test shipments were cancelled.
+
+## 5. Needed from GoCaby (partnerships@gocaby.com)
+
+1. Production Vendor ID (they ask for vendor name, phone, location and webhook address).
+2. Written confirmation that Abuja and its satellite towns are covered, with real prices.
+3. Billing: how Fendora pays, and that riders never collect cash.
+4. Weight, size and declared-value limits; loss and damage compensation; waiting and cancellation fees.
+5. What is sent to the receiver's number, and when.
+6. Answers to the security points sent privately by the founder.
+7. Webhook signing, idempotency keys, rider name and phone in the API.
+8. Whether a multi-stop or scheduled shipment can be booked, and how.
+9. Why `FRAGILE`, `DOCUMENT` and foreign numbers are refused.
+
+Do not go live before 1, 2, 3, 5 and 6.
+
+## 6. Activation (each step needs founder approval)
+
+1. Merge, take an RDS snapshot, apply 033, then deploy. Apply it **before** deploying: this build's
+   evidence purge and courier sync use its columns. No flag changes, so behaviour is unchanged.
+2. Agree the terms, then publish them in Providers & pricing (they are placeholders now).
+3. Set the Worker secrets `GOCABY_VENDOR_ID` and `GOCABY_WEBHOOK_TOKEN`; set `GOCABY_ENVIRONMENT=live`.
+   Give GoCaby the webhook address with the token.
+4. `UPDATE logistics_provider_api SET environment='live' WHERE provider_id='gocaby'` (one row).
+5. Admin: *Check account*, then record the readiness items with their evidence.
+6. With the founder's written approval for one test parcel, record that approval under the
+   "controlled live test" item (bookings stay refused without it). Set `GOCABY_BOOKINGS=true`,
+   activate GoCaby and allow bookings by typing `live`.
+7. Book one low-value parcel between two Fendora-controlled addresses, then **pause again**. Check
+   the price charged, messages received, PIN, webhook and reconciliation. Resume only if all are right.
+
+## 7. Turning it off
+
+Pause new bookings in Providers & pricing (instant; existing parcels are still tracked), or unset
+`GOCABY_BOOKINGS`. Roll code back with `wrangler rollback`; leave migration 033 in place.
+
+## 8. Not verified
+
+- Real prices, coverage and rider behaviour: the sandbox does not simulate them.
+- A webhook from GoCaby itself: none has been received, so the shape comes from the guide.
+- The booking and cancel calls were tried against the sandbox by hand. The finished client was then
+  run there for tracking and error handling only; its other calls are tested against recorded shapes.

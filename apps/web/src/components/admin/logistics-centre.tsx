@@ -6,6 +6,7 @@ import { uploadAdminProof } from '../../lib/client/admin';
 import { allowedNext, SHIPMENT_STATE_LABELS, type ShipmentState } from '../../lib/logistics/states';
 import styles from './logistics-centre.module.css';
 import { CourierApi, ProviderApiCard } from './logistics-api-panel';
+import { CourierChoice } from './courier-choice';
 
 type Tab = 'shipments' | 'pricing' | 'invoices' | 'performance' | 'retention';
 const BUCKETS: [string, string][] = [['active', 'Active'], ['pending_quotes', 'Pending quotes'], ['awaiting_pickup', 'Awaiting pickup'], ['in_delivery', 'In delivery'], ['exceptions', 'Exceptions'], ['high_value', 'High value'], ['verified', 'Verified'], ['all', 'All']];
@@ -118,13 +119,13 @@ function ShipmentPanel({ id, providers, onChange, onClose }: { id: string; provi
         <label className={styles.check}><input type="checkbox" name="dest" defaultChecked={!s.destinationVerified} /> Recipient address and landmark confirmed</label>
         <label>Note<input name="note" placeholder="Called vendor; landmark checked" /></label>
       </Action>}
-      {canQuote && <Action title={late ? 'Provider quote (price to customer unchanged)' : 'Issue delivery quote'} busy={busy} onSubmit={f => act('quote', clean({ zoneCode: f.get('zone') || undefined, adjustmentKobo: f.get('adj') ? toKobo(f.get('adj')) : undefined, adjustmentReason: f.get('reason') || undefined }), 'Quote issued. Confirm it with the provider.')}>
+      {canQuote && provider?.activeRateCard && <Action title={late ? 'Provider quote (price to customer unchanged)' : 'Issue delivery quote'} busy={busy} onSubmit={f => act('quote', clean({ zoneCode: f.get('zone') || undefined, adjustmentKobo: f.get('adj') ? toKobo(f.get('adj')) : undefined, adjustmentReason: f.get('reason') || undefined }), 'Quote issued. Confirm it with the provider.')}>
         <label>Zone<select name="zone" defaultValue=""><option value="">Suggest from delivery area</option>{provider?.activeRateCard?.zones.map(z => <option key={z.code} value={z.code}>{z.name} · {naira(z.feeKobo)}</option>)}</select></label>
         <label>Adjustment (₦, optional)<input name="adj" type="number" step="0.01" /></label>
         <label>Adjustment reason<input name="reason" placeholder="Required with an adjustment" /></label>
       </Action>}
       {canAccept && <Action title={`Provider accepted quote ${naira(latest.totalKobo)}`} busy={busy} onSubmit={f => act('provider-acceptance', clean({ quoteId: latest.id, providerReference: f.get('ref'), declaredValueAccepted: f.get('dv') === 'on', windowStart: new Date(String(f.get('start'))).toISOString(), windowEnd: new Date(String(f.get('end'))).toISOString(), termsOverrideReason: f.get('override') || undefined }), 'Provider acceptance recorded.')}>
-        <p className={styles.hint}>Expires {when(latest.expiresAt)}. Zone {String(latest.breakdown.zoneCode ?? '—')} ({String(latest.breakdown.zoneSource ?? 'admin')}).</p>
+        <p className={styles.hint}>Expires {when(latest.expiresAt)}. {latest.breakdown.zoneSource === 'live_estimate' ? 'From the courier’s live price.' : `Zone ${String(latest.breakdown.zoneCode ?? '—')} (${String(latest.breakdown.zoneSource ?? 'admin')}).`}</p>
         <label>Provider reference (WhatsApp/phone note)<input name="ref" required minLength={3} /></label>
         <label className={styles.check}><input type="checkbox" name="dv" required /> Provider accepted the declared value of {naira(s.declaredValueKobo)}</label>
         <div className={styles.two}><label>Window start<input name="start" type="datetime-local" required /></label><label>Window end<input name="end" type="datetime-local" required /></label></div>
@@ -157,6 +158,7 @@ function ShipmentPanel({ id, providers, onChange, onClose }: { id: string; provi
       </Action>
       <MoveShipment state={s.state} busy={busy} codeVerified={d.deliveryCode.verified} photoConsent={d.recipient.photoConsent} onMove={(body, done) => act('transition', body, done)} />
     </div>
+    <CourierChoice shipment={s} canQuote={canQuote} onChange={async () => { await load(); await onChange(); }} />
     <CourierApi shipmentId={id} version={s.version} onChange={async () => { await load(); await onChange(); }} />
     <Finance shipmentId={id} onChange={load} />
     <h3>Vendor preparation {d.preparationComplete ? '· complete' : '· incomplete'}</h3>

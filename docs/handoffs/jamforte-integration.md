@@ -178,7 +178,8 @@ Run from the build container against `https://dev.jamfortelogistics.com/v1` with
 - [ ] Rate limits
 - [ ] PREPAID or POSTPAID for Fendora (Fendora prefers postpaid), settlement cycle, grace days. The contract says daily invoices payable in 3 days, while the API offers WEEKLY, MONTHLY or CUSTOM_DAYS: align them.
 - [ ] Approved pickup origins and definitive zone boundaries (still unconfirmed)
-- [ ] GoCaby and GIG API documents
+- [x] GoCaby API documents (see `gocaby-integration.md`)
+- [ ] GIG API documents
 
 ## 7. Security assessment
 
