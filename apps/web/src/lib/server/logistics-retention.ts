@@ -134,7 +134,7 @@ export function logisticsRetention(db: Database, key: string, now: () => number 
         const uploads = done.length ? await evidenceIds(t, done) : [];
         if (uploads.length) await t.query('UPDATE uploads SET payload=$2,bytes=$3,purged_at=now() WHERE id=ANY($1::uuid[])', [uploads, seal(PURGED_PNG, key), Buffer.from(PURGED_PNG, 'base64').length]);
         for (const id of done) {
-          await t.query('UPDATE shipments SET private_rider=NULL,delivery_code=NULL,evidence_purged_at=now() WHERE id=$1', [id]);
+          await t.query('UPDATE shipments SET private_rider=NULL,delivery_code=NULL,provider_pin_sealed=NULL,evidence_purged_at=now() WHERE id=$1', [id]);
           const s = await lockedShipment(t, id);
           await note(t, s, by, 'evidence_purged', `Evidence photos and rider details removed after the retention period${override ? ` (terms override: ${override})` : ''}.`);
         }

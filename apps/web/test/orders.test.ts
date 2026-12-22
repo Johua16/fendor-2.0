@@ -84,3 +84,41 @@ test('HTTP guards, suspended vendors, missing policy and product changes',async(
     assert.equal((await call(`orders/${order.id}/verify-payment`,{version:0})).status,404);
   } finally {if(previousResponseMinutes===undefined)delete process.env.VENDOR_RESPONSE_MINUTES;else process.env.VENDOR_RESPONSE_MINUTES=previousResponseMinutes;await db.close();}
 });
+test('a lapsed unpaid hold gives the vendor a fresh response window instead of an instant overdue alert',async()=>{
+  const {produceNotifications}=await import('../src/lib/server/notifications.ts');
+  const f=await fixture();const key='ab'.repeat(32),origin='http://localhost:3000';
+  try {
+    const order=await f.api.create(f.customer.secret,f.input());
+    await f.api.change(f.vendor.secret,order.id,{version:0},'reserve');
+    f.advance();assert.equal(await f.api.expireBatch(),1);
+    const row=(await f.db.query<{availability_deadline:Date}>('SELECT availability_deadline FROM order_requests WHERE id=$1',[order.id])).rows[0];
+    assert.equal(new Date(row.availability_deadline).getTime(),f.now()+30*60000);
+    await produceNotifications(f.db,key,origin,new Date(f.now()));
+    assert.equal((await f.db.query("SELECT id FROM notifications WHERE title='Vendor response overdue'")).rows.length,0);
+    // If the vendor still does not answer, the alert fires once and the vendor is told as well.
+    await produceNotifications(f.db,key,origin,new Date(f.now()+31*60000));
+    assert.equal((await f.db.query("SELECT id FROM notifications WHERE title='Vendor response overdue'")).rows.length,1);
+    assert.equal((await f.db.query("SELECT id FROM notifications WHERE title='Response deadline passed' AND user_id=$1",[f.vendor.id])).rows.length,1);
+  } finally {await f.db.close();}
+});
+test('admin archive hides an order from the admin list only, keeps it, and can be undone',async()=>{
+ const f=await fixture();try{
+  const o=await f.api.create(f.customer.secret,f.input());
+  await assert.rejects(f.api.archive(f.customer.secret,o.id,{note:'Pre-launch test order'},'archive'));
+  await assert.rejects(f.api.archive(f.admin.secret,o.id,{note:'short'},'archive'),{code:'INVALID_INPUT'});
+  await assert.rejects(f.api.archive(f.admin.secret,o.id,{note:'Pre-launch test order',extra:1},'archive'),{code:'UNKNOWN_FIELD'});
+  const archived=await f.api.archive(f.admin.secret,o.id,{note:'Pre-launch test order'},'archive');
+  assert.ok(archived.archivedAt);assert.equal(archived.archiveNote,'Pre-launch test order');
+  await assert.rejects(f.api.archive(f.admin.secret,o.id,{note:'Pre-launch test order'},'archive'),{code:'ALREADY_ARCHIVED'});
+  assert.equal((await f.api.list(f.admin.secret,'admin',new URLSearchParams())).orders.length,0);
+  assert.deepEqual((await f.api.list(f.admin.secret,'admin',new URLSearchParams('archived=1'))).orders.map(x=>x.id),[o.id]);
+  assert.equal((await f.api.list(f.customer.secret,'customer',new URLSearchParams())).orders.length,1);
+  assert.equal((await f.api.list(f.vendor.secret,'vendor',new URLSearchParams())).orders.length,1);
+  await assert.rejects(f.api.list(f.customer.secret,'customer',new URLSearchParams('archived=1')),{code:'INVALID_INPUT'});
+  assert.equal((await f.db.query("SELECT count(*)::int AS n FROM operation_audit WHERE subject_id=$1 AND action='order_archived'",[o.id])).rows[0].n,1);
+  const restored=await f.api.archive(f.admin.secret,o.id,{note:'Restored after review'},'unarchive');
+  assert.equal(restored.archivedAt,null);
+  assert.equal((await f.api.list(f.admin.secret,'admin',new URLSearchParams())).orders.length,1);
+  await assert.rejects(f.api.archive(f.admin.secret,o.id,{note:'Restored after review'},'unarchive'),{code:'NOT_ARCHIVED'});
+ }finally{await f.db.close();}
+});

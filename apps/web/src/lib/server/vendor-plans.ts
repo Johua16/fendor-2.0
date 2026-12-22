@@ -1,8 +1,8 @@
-// Vendor Premium plans: prepaid 1, 3 or 12 month periods paid through Paystack (migration 031).
+// Vendor Premium plans: prepaid 1, 3 or 12 month periods paid through Paystack (migration 034).
 // Fail closed, in two steps:
-//   VENDOR_PLANS_ENABLED=true           admin plan manager and grants work (031 must be applied first).
+//   VENDOR_PLANS_ENABLED=true           admin plan manager and grants work (034 must be applied first).
 //   VENDOR_PLAN_CHECKOUT_ENABLED=true   vendors see the Plans page and can pay (founder approval).
-// With the first switch off nothing reads the 031 tables, so this build deploys safely before 031.
+// With the first switch off nothing reads the 034 tables, so this build deploys safely before 034.
 // Plans never buy the verified tick and never change customer payment verification or payouts.
 import { randomUUID } from 'node:crypto';
 import type { Database, Sql } from './database.ts';

@@ -19,7 +19,7 @@ export function PlansManager() {
     {error && <div className={styles.error} role="alert">{error}</div>}
     {notice && <div className={styles.notice} role="status">{notice}</div>}
     {!view ? <p className={styles.empty}>Loading…</p> : !view.enabled
-      ? <div className={styles.callout}><b>Plans are switched off</b><p>Apply migration 031, then set <code>VENDOR_PLANS_ENABLED=true</code> to set prices and grant plans here. Vendors can pay only after <code>VENDOR_PLAN_CHECKOUT_ENABLED=true</code> is also set with the founder&apos;s approval.</p></div>
+      ? <div className={styles.callout}><b>Plans are switched off</b><p>Apply migration 034, then set <code>VENDOR_PLANS_ENABLED=true</code> to set prices and grant plans here. Vendors can pay only after <code>VENDOR_PLAN_CHECKOUT_ENABLED=true</code> is also set with the founder&apos;s approval.</p></div>
       : <>
         <div className={styles.callout}><b>{view.checkout ? 'Vendors can buy plans now' : 'Vendors cannot buy plans yet'}</b><p>{view.checkout ? 'The Plans page is in every vendor’s menu and payments go through Paystack.' : 'You can set prices and grant plans. The vendor Plans page stays hidden until VENDOR_PLAN_CHECKOUT_ENABLED=true (founder approval).'}</p></div>
         <section className={own.plans}>{view.plans.map(plan => <PlanEditor key={`${plan.code}-${plan.version}`} plan={plan} onSaved={(text) => { setNotice(text); void load(); }} />)}</section>

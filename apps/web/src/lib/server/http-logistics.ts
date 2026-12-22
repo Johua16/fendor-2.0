@@ -1,9 +1,11 @@
 import type { Database } from './database.ts';
 import { body } from './http-input.ts';
 import { fail } from './identity.ts';
-import { logistics, logisticsEnabled } from './logistics.ts';
+import { logistics, logisticsEnabled, logisticsStatus } from './logistics.ts';
 import { logisticsFinance } from './logistics-finance.ts';
 import { logisticsRetention } from './logistics-retention.ts';
+import { logisticsApi } from './logistics-api.ts';
+import { logisticsCompare } from './logistics-compare.ts';
 // Logistics routes. Return null for paths they do not own; 404 for every
 // logistics path while LOGISTICS_ENABLED is not "true" (the default).
 //  Admin  GET  /api/admin/logistics/providers
@@ -37,6 +39,30 @@ import { logisticsRetention } from './logistics-retention.ts';
 //         POST /api/admin/logistics/retention/purge                 {shipmentIds,confirm:"PURGE <n>",termsOverrideReason?} (needs LOGISTICS_RETENTION_PURGE=true)
 //         POST /api/admin/logistics/shipments/:id/hold              {reason}
 //         POST /api/admin/logistics/holds/:id/release               {reason}
+//  Provider API (JAM-Forte); bookings also need LOGISTICS_API_BOOKINGS=true and an unpaused provider:
+//         GET  /api/admin/logistics/providers/:id/api               integration status (never credentials)
+//         POST /api/admin/logistics/providers/:id/api/check         reads pricing, billing, notification settings
+//         POST /api/admin/logistics/providers/:id/api/paused        {paused,reason?,version,environment?} kill switch
+//         GET  /api/admin/logistics/api-exceptions                  uncertain bookings, unmatched/failed webhooks
+//         GET  /api/admin/logistics/shipments/:id/api               bookings + webhooks for one shipment
+//         POST /api/admin/logistics/shipments/:id/points            {version,pickup:{lat,lng,address,city?,state?},delivery:{lat,lng}}
+//         POST /api/admin/logistics/shipments/:id/provider-quote    {} live provider fee (read-only)
+//         POST /api/admin/logistics/shipments/:id/api-booking       {version}
+//         POST /api/admin/logistics/api-bookings/:id/resolve        {outcome:'confirmed'|'not_created',providerOrderId?,trackingNumber?,note}
+//         GET  /api/admin/logistics/api-bookings/:id/provider-orders provider orders carrying this shipment's reference
+//         POST /api/admin/logistics/shipments/:id/provider-refresh  {} reads the order from the provider, records its status
+//         GET  /api/admin/logistics/providers/:id/api/webhook       provider's webhook config (never the secret)
+//         POST /api/admin/logistics/providers/:id/api/webhook       {url} registers with a Fendora-generated secret (sealed)
+//         POST /api/admin/logistics/providers/:id/api/readiness     {version,item,confirmed,note} what GoCaby confirmed outside its API
+//         POST /api/admin/logistics/providers/:id/api/reconcile     {} Fendora's bookings against the courier's list (read-only)
+//         POST /api/admin/logistics/api-bookings/:id/cancel         {note,confirmedWithProvider?} frees the shipment for one new booking
+//  Choosing a courier (prices only; nothing here books):
+//         GET/POST /api/admin/logistics/shipments/:id/comparison    latest comparison / {} compare all couriers now
+//         POST /api/admin/logistics/comparisons/:id/select          {version,providerId,reason?} reason needed to override
+//         GET  /api/admin/logistics/shipments/:id/combinable        other parcels for the same recipient address
+//         POST /api/admin/logistics/route-comparison                {shipmentIds} separate trips against one multi-stop trip (estimate only)
+//  Public  GET  /api/logistics/nearby?productId=&zoneId=            closer vendors (needs LOGISTICS_NEARBY_VENDORS=true)
+//  Provider webhooks: POST /api/logistics/webhooks/:provider (app/api/logistics/webhooks/[provider]/route.ts)
 //  Any    GET  /api/logistics/status                             {enabled} (no database access)
 //  Customer GET /api/logistics/orders/:orderId                 own order: progress + delivery code once a rider is booked
 //  Vendor GET  /api/vendor/logistics/orders/:orderId
@@ -47,7 +73,7 @@ import { logisticsRetention } from './logistics-retention.ts';
 const ACTIONS: Record<string, string[]> = {
   parcel: ['version', 'declaredValueKobo', 'weightGrams', 'dimensionsMm', 'categories', 'originArea', 'deliveryMode'],
   'verify-route': ['version', 'originChecked', 'destinationChecked', 'note'],
-  quote: ['version', 'zoneCode', 'adjustmentKobo', 'adjustmentReason'],
+  quote: ['version', 'zoneCode', 'adjustmentKobo', 'adjustmentReason', 'comparisonId'],
   'risk-approval': ['version', 'note', 'providerApprovalReference', 'insuranceNote'],
   'provider-acceptance': ['version', 'quoteId', 'providerReference', 'declaredValueAccepted', 'windowStart', 'windowEnd', 'termsOverrideReason'],
   'amend-quote': ['version', 'reason', 'totalKobo', 'providerCostKobo'],
@@ -58,11 +84,16 @@ const ACTIONS: Record<string, string[]> = {
 };
 export async function logisticsResponse(req: Request, path: string[], db: Database, secret: string | undefined, headers: Headers, settings: { outboxKey: string }): Promise<Response | null> {
   const admin = path[0] === 'admin' && path[1] === 'logistics', vendor = path[0] === 'vendor' && path[1] === 'logistics';
-  if (path.length === 2 && path[0] === 'logistics' && path[1] === 'status' && req.method === 'GET') return Response.json({ enabled: logisticsEnabled() }, { headers });
+  if (path.length === 2 && path[0] === 'logistics' && path[1] === 'status' && req.method === 'GET') return Response.json(logisticsStatus(), { headers });
+  if (path.length === 2 && path[0] === 'logistics' && path[1] === 'nearby' && req.method === 'GET') {
+    if (!logisticsEnabled() || process.env.LOGISTICS_NEARBY_VENDORS !== 'true') return Response.json({ distanceKm: null, closer: [] }, { headers });
+    const q = new URL(req.url).searchParams;
+    return Response.json(await logisticsCompare(db, settings.outboxKey).nearby(q.get('productId') ?? '', q.get('zoneId') ?? ''), { headers });
+  }
   const customer = path[0] === 'logistics' && path[1] === 'orders' && path.length === 3;
   if (!admin && !vendor && !customer) return null;
   if (!logisticsEnabled()) fail(404, 'NOT_FOUND', 'Endpoint not found.');
-  const service = logistics(db, settings.outboxKey), finance = logisticsFinance(db), retention = logisticsRetention(db, settings.outboxKey), p = path.slice(2), json = (value: unknown) => Response.json(value, { headers });
+  const service = logistics(db, settings.outboxKey), finance = logisticsFinance(db), retention = logisticsRetention(db, settings.outboxKey), api = logisticsApi(db, settings.outboxKey), compare = logisticsCompare(db, settings.outboxKey), p = path.slice(2), json = (value: unknown) => Response.json(value, { headers });
   const fields = async (allowed: string[]) => {
     const input = await body(req);
     if (Object.keys(input).some(k => !allowed.includes(k))) fail(400, 'UNKNOWN_FIELD', 'Unexpected request fields.');
@@ -92,7 +123,28 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
     if (p.length === 2 && p[0] === 'invoices') return json(await finance.invoice(secret, p[1]));
     if (p.length === 1 && p[0] === 'margin') return json(await finance.margin(secret, new URL(req.url).searchParams));
     if (p.length === 1 && p[0] === 'retention') return json(await retention.preview(secret));
+    if (p.length === 3 && p[0] === 'providers' && p[2] === 'api') return json(await api.status(secret, p[1]));
+    if (p.length === 1 && p[0] === 'api-exceptions') return json(await api.exceptions(secret));
+    if (p.length === 3 && p[0] === 'shipments' && p[2] === 'api') return json(await api.shipmentApi(secret, p[1]));
+    if (p.length === 3 && p[0] === 'api-bookings' && p[2] === 'provider-orders') return json(await api.findProviderOrders(secret, p[1]));
+    if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'webhook') return json(await api.webhookConfig(secret, p[1]));
+    if (p.length === 3 && p[0] === 'shipments' && p[2] === 'comparison') return json(await compare.latest(secret, p[1]));
+    if (p.length === 3 && p[0] === 'shipments' && p[2] === 'combinable') return json(await compare.combinable(secret, p[1]));
   } else if (req.method === 'POST') {
+    if (p.length === 3 && p[0] === 'shipments' && p[2] === 'comparison') { await fields([]); return json(await compare.compare(secret, p[1])); }
+    if (p.length === 3 && p[0] === 'comparisons' && p[2] === 'select') return json(await compare.select(secret, p[1], await fields(['version', 'providerId', 'reason'])));
+    if (p.length === 1 && p[0] === 'route-comparison') return json(await compare.compareRoutes(secret, await fields(['shipmentIds'])));
+    if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'readiness') return json(await api.setReadiness(secret, p[1], await fields(['version', 'item', 'confirmed', 'note'])));
+    if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'reconcile') { await fields([]); return json(await api.reconcileBookings(secret, p[1])); }
+    if (p.length === 3 && p[0] === 'api-bookings' && p[2] === 'cancel') return json(await api.cancelBooking(secret, p[1], await fields(['note', 'confirmedWithProvider'])));
+    if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'check') { await fields([]); return json(await api.checkAccount(secret, p[1])); }
+    if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'paused') return json(await api.setPaused(secret, p[1], await fields(['paused', 'reason', 'version', 'environment'])));
+    if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'webhook') return json(await api.registerWebhook(secret, p[1], await fields(['url'])));
+    if (p.length === 3 && p[0] === 'shipments' && p[2] === 'provider-refresh') { await fields([]); return json(await api.refreshShipment(secret, p[1])); }
+    if (p.length === 3 && p[0] === 'shipments' && p[2] === 'points') return json(await api.setPoints(secret, p[1], await fields(['version', 'pickup', 'delivery'])));
+    if (p.length === 3 && p[0] === 'shipments' && p[2] === 'provider-quote') { await fields([]); return json(await api.providerQuote(secret, p[1])); }
+    if (p.length === 3 && p[0] === 'shipments' && p[2] === 'api-booking') return json(await api.book(secret, p[1], await fields(['version'])));
+    if (p.length === 3 && p[0] === 'api-bookings' && p[2] === 'resolve') return json(await api.resolveBooking(secret, p[1], await fields(['outcome', 'providerOrderId', 'trackingNumber', 'note'])));
     if (p.length === 1 && p[0] === 'providers') return json(await service.createProvider(secret, await fields(['id', 'name', 'kind'])));
     if (p.length === 3 && p[0] === 'providers') {
       if (p[2] === 'active') return json(await service.setProviderActive(secret, p[1], await fields(['active', 'version', 'reason'])));

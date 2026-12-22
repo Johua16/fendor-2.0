@@ -38,6 +38,9 @@ Daily work is in `logistics-operations.md`; readiness and open decisions in
 
 ## Roll back
 
+- **One courier only:** pause it in Providers & pricing, or unset `GOCABY_BOOKINGS` (GoCaby) or
+  `LOGISTICS_API_BOOKINGS` (all couriers). Booked parcels are still tracked.
+
 - **Gate only:** delete `LOGISTICS_CHECKOUT_GATE`. Checkout goes back to area prices at once;
   open shipments keep working and are quoted after payment.
 - **Fast:** set `LOGISTICS_ENABLED=false` (or delete the Var). All logistics routes answer

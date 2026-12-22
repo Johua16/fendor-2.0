@@ -6,15 +6,20 @@ import type { Database, Sql } from './database.ts';
 import { actor, uuid } from './catalogue.ts';
 import { fail, text } from './identity.ts';
 import { seal, unseal } from './security.ts';
+import { notifyAdmins } from './notifications.ts';
 import { LogisticsRuleError, rule } from '../logistics/errors.ts';
 import { assertTransition, isShipmentState, PRE_PAYMENT_STATES, RIDER_ENGAGED_STATES, type ShipmentState, type TransitionFacts } from '../logistics/states.ts';
 import { parseTerms, termValue, unconfirmedTerms, type ProviderTerms } from '../logistics/terms.ts';
 import { computeQuote, parseZones, zoneForArea, type RateZone } from '../logistics/pricing.ts';
 import { classifyParcel, MEASUREMENT_PENDING_REASONS } from '../logistics/risk.ts';
-import { adapterFor, type BookingMode } from '../logistics/providers.ts';
+import { adapterFor, isApiAdapter, PROVIDER_ADAPTERS, type BookingMode } from '../logistics/providers.ts';
+import { courierStatusText } from '../logistics/courier-status.ts';
+import { routeKey } from '../logistics/areas.ts';
 import { canConfirmReadiness, checklist, preparationData, type PreparationEntry } from '../logistics/preparation.ts';
 
 export function logisticsEnabled() { return process.env.LOGISTICS_ENABLED === 'true'; }
+/** What the browser may know about the feature flags. */
+export function logisticsStatus() { return { enabled: logisticsEnabled(), ...(logisticsEnabled() && process.env.LOGISTICS_NEARBY_VENDORS === 'true' ? { nearbyVendors: true } : {}) }; }
 
 type ShipmentRow = {
   id: string; order_id: string; provider_id: string; reference: string; state: ShipmentState; version: number;
@@ -29,6 +34,7 @@ type ShipmentRow = {
   collected_at: Date | null; delivered_at: Date | null; verified_at: Date | null; created_at: Date; updated_at: Date;
   delivery_code: string | null; delivery_code_issued_at: Date | null; delivery_code_attempts: number; delivery_code_verified_at: Date | null;
   evidence_purged_at?: Date | null;
+  provider_status?: string | null; provider_status_at?: Date | null; provider_pin_sealed?: string | null;
 };
 const DELIVERY_CODE_ATTEMPTS = 5;
 const CODE_VISIBLE_STATES: ReadonlySet<ShipmentState> = new Set(['rider_assigned', 'collected', 'in_transit', 'delivered_pending_verification']);
@@ -96,6 +102,15 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
     if (!row) fail(404, 'NOT_FOUND', 'Logistics provider not found.');
     if (mustBeActive && !row.active) fail(409, 'PROVIDER_INACTIVE', 'This logistics provider is not active.');
     return row;
+  }
+  /** Providers whose price comes from their own estimate (GoCaby) have no Fendora rate card. */
+  async function livePriced(t: Sql, providerId: string) {
+    const row = (await t.query<{ adapter: string; environment: string }>('SELECT adapter,environment FROM logistics_provider_api WHERE provider_id=$1', [providerId])).rows[0];
+    return row && isApiAdapter(row.adapter) && PROVIDER_ADAPTERS[row.adapter].pricing === 'live' ? { environment: row.environment } : null;
+  }
+  /** The one booking a courier may already be acting on. Unknown outcomes count: a rider may be coming. */
+  async function openApiBooking(t: Sql, shipmentId: string) {
+    return (await t.query<{ status: string; provider_order_id: string | null; tracking_number: string | null }>("SELECT status,provider_order_id,tracking_number FROM shipment_api_bookings WHERE shipment_id=$1 AND status IN ('pending','uncertain','confirmed')", [shipmentId])).rows[0];
   }
   async function lockShipment(t: Sql, id: string, version?: unknown) {
     const row = (await t.query<ShipmentRow>('SELECT * FROM shipments WHERE id=$1 FOR UPDATE', [uuid(id)])).rows[0];
@@ -165,6 +180,18 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
     // After payment the accepted price stands; before payment it must not have expired.
     return PRE_PAYMENT_STATES.has(s.state) ? new Date(q.expires_at).getTime() > now() : true;
   }
+  /** The courier's own price from a recent comparison of this exact route. Indicative (area-centre) prices never reach a customer. */
+  async function liveEstimate(t: Sql, s: ShipmentRow, comparisonId: unknown) {
+    const again = 'Compare couriers again, then quote from the new price.';
+    if (typeof comparisonId !== 'string') fail(409, 'LIVE_ESTIMATE_REQUIRED', `This courier has no fixed rates. ${again}`);
+    const c = (await t.query<{ offers: { providerId: string; costKobo: number | null; costSource: string; approximate: boolean; durationMinutes: number | null; routeKey?: string | null }[]; created_at: Date }>('SELECT offers,created_at FROM shipment_provider_comparisons WHERE id=$1 AND shipment_id=$2', [uuid(comparisonId), s.id])).rows[0];
+    const o = c?.offers.find(x => x.providerId === s.provider_id);
+    if (!c || !o || o.costKobo === null || o.costSource !== 'live_estimate' || new Date(c.created_at).getTime() + 30 * 60000 < now()) fail(409, 'LIVE_ESTIMATE_REQUIRED', `No current price from this courier. ${again}`);
+    const points = (await t.query<{ pickup_point: { lat: number; lng: number } | null; delivery_point: { lat: number; lng: number } | null }>('SELECT pickup_point,delivery_point FROM shipments WHERE id=$1', [s.id])).rows[0];
+    if (o.approximate || !points.pickup_point || !points.delivery_point) fail(409, 'ROUTE_POINTS_REQUIRED', `That price is only indicative. Record the pickup and delivery points. ${again}`);
+    if (o.routeKey !== routeKey(points.pickup_point, points.delivery_point)) fail(409, 'LIVE_ESTIMATE_REQUIRED', `The route changed since that price. ${again}`);
+    return { comparisonId, costKobo: o.costKobo, durationMinutes: o.durationMinutes };
+  }
   // Shipments opened after payment (checkout gate off) or reassigned after payment are quoted
   // and accepted before dispatch without changing state; the customer's price is not touched.
   const LATE_QUOTE_STATES: ReadonlySet<ShipmentState> = new Set(['paid', 'preparing_parcel', 'ready_for_pickup']);
@@ -225,7 +252,10 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const by = await actor(t, secret, 'admin');
         const p = await provider(t, id, false);
         if (p.version !== int(input.version, 'version')) fail(409, 'STALE_VERSION', 'Provider changed. Reload before continuing.');
-        if (input.active) { await currentTerms(t, id); if (!(await t.query("SELECT 1 FROM logistics_rate_cards WHERE provider_id=$1 AND status='active'", [id])).rows.length) fail(409, 'RATE_CARD_REQUIRED', 'Activate a rate card before activating the provider.'); }
+        const live = input.active ? await livePriced(t, id) : null;
+        // A sandbox courier never sends a rider, so it must not serve real customers.
+        if (live?.environment === 'sandbox' && process.env.PUBLIC_CHECKOUT_ENABLED === 'true') fail(409, 'SANDBOX_PROVIDER', 'This courier is still connected to its test system. Switch it to live before activating it while checkout is open.');
+        if (input.active) { await currentTerms(t, id); if (!live && !(await t.query("SELECT 1 FROM logistics_rate_cards WHERE provider_id=$1 AND status='active'", [id])).rows.length) fail(409, 'RATE_CARD_REQUIRED', 'Activate a rate card before activating the provider.'); }
         await t.query('UPDATE logistics_providers SET active=$2,version=version+1,updated_at=now() WHERE id=$1', [id, input.active]);
         await t.query('INSERT INTO operation_audit(id,actor_id,subject_id,action,note) VALUES($1,$2,NULL,$3,$4)', [randomUUID(), by, input.active ? 'logistics_provider_activated' : 'logistics_provider_deactivated', `${id}: ${reason}`]);
         return { id, active: input.active, version: p.version + 1 };
@@ -336,7 +366,7 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
     },
     /**
      * Checkout gate: when the customer asks for a total, make sure the order has a shipment so Fendora
-     * can quote it. Uses LOGISTICS_DEFAULT_PROVIDER, or the only active provider. Committed on its own
+     * can quote it. Uses LOGISTICS_DEFAULT_PROVIDER, or the only active provider, or the only one with a rate card. Committed on its own
      * so the shipment survives the "price not confirmed yet" answer that follows.
      */
     async ensureCheckoutShipment(secret: string | undefined, orderId: string) {
@@ -349,10 +379,16 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         if (existing || o.state !== 'reserved' || o.payment_verified) return { opened: false };
         if (!(await t.query('SELECT 1 FROM order_deliveries WHERE order_id=$1', [orderId])).rows.length) return { opened: false };
         const preferred = process.env.LOGISTICS_DEFAULT_PROVIDER?.trim();
-        const active = (await t.query<{ id: string }>('SELECT id FROM logistics_providers WHERE active ORDER BY id')).rows.map(r => r.id);
-        const providerId = preferred && active.includes(preferred) ? preferred : active.length === 1 ? active[0] : null;
+        const providers = (await t.query<{ id: string; carded: boolean }>("SELECT p.id,EXISTS(SELECT 1 FROM logistics_rate_cards r WHERE r.provider_id=p.id AND r.status='active') AS carded FROM logistics_providers p WHERE p.active ORDER BY p.id")).rows;
+        const active = providers.map(r => r.id), carded = providers.filter(r => r.carded);
+        // Only a starting point: an admin compares couriers and can change it before dispatch.
+        const providerId = preferred && active.includes(preferred) ? preferred : active.length === 1 ? active[0] : carded.length === 1 ? carded[0].id : null;
         if (!providerId) fail(503, 'LOGISTICS_UNAVAILABLE', 'Delivery booking is not available right now. Contact Fendora support.');
         await createShipment(t, o, providerId, null, 'system', 'Opened at checkout; awaiting a provider-confirmed delivery price.', key);
+        // The customer cannot pay, and the vendor's stock hold keeps running, until Fendora quotes delivery.
+        // Without this alert nobody at Fendora was told a quote was waiting.
+        const origin = process.env.APP_ORIGIN;
+        if (origin && /^[a-f0-9]{64}$/i.test(key)) await notifyAdmins(t, `shipment-quote:${orderId}`, 'Delivery price needed', `Order ${orderId}: the vendor confirmed stock and the customer is waiting to pay. Quote delivery in Logistics now, before the stock hold runs out.`, key, origin, '/admin/logistics');
         return { opened: true };
       });
     },
@@ -431,22 +467,23 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         await provider(t, s.provider_id);
         const { version: termsVersion, terms } = await currentTerms(t, s.provider_id);
         const card = (await t.query<{ id: string; zones: unknown; contract_status: string }>("SELECT id,zones,contract_status FROM logistics_rate_cards WHERE provider_id=$1 AND status='active'", [s.provider_id])).rows[0];
-        if (!card) fail(409, 'RATE_CARD_REQUIRED', 'This provider has no active rate card.');
-        const zones: RateZone[] = parseZones(card.zones);
-        const override = (await t.query<{ id: string; fee_kobo: string }>('SELECT id,fee_kobo FROM logistics_route_overrides WHERE rate_card_id=$1 AND lower(origin_area)=lower($2) AND destination_zone_id=$3 AND active', [card.id, s.origin_area, s.destination_zone_id])).rows[0];
+        const live = await livePriced(t, s.provider_id), estimate = live ? await liveEstimate(t, s, input.comparisonId) : null;
+        if (!live && !card) fail(409, 'RATE_CARD_REQUIRED', 'This provider has no active rate card.');
+        const zones: RateZone[] = card && !live ? parseZones(card.zones) : [];
+        const override = live ? undefined : (await t.query<{ id: string; fee_kobo: string }>('SELECT id,fee_kobo FROM logistics_route_overrides WHERE rate_card_id=$1 AND lower(origin_area)=lower($2) AND destination_zone_id=$3 AND active', [card!.id, s.origin_area, s.destination_zone_id])).rows[0];
         const mapped = (await t.query<{ zone_code: string }>('SELECT zone_code FROM logistics_zone_areas WHERE provider_id=$1 AND delivery_zone_id=$2', [s.provider_id, s.destination_zone_id])).rows[0];
         const area = (await t.query<{ name: string }>('SELECT name FROM delivery_zones WHERE id=$1', [s.destination_zone_id])).rows[0];
-        const chosen = optionalText(input.zoneCode, 'zone code', 1, 12)?.toUpperCase() ?? null, byArea = zoneForArea(zones, area?.name);
-        const zoneCode = chosen ?? mapped?.zone_code ?? byArea;
-        const zoneSource = chosen ? 'admin' : mapped ? 'zone_map' : byArea ? 'area_name' : null;
+        const chosen = live ? null : optionalText(input.zoneCode, 'zone code', 1, 12)?.toUpperCase() ?? null, byArea = zoneForArea(zones, area?.name);
+        const zoneCode = live ? null : chosen ?? mapped?.zone_code ?? byArea;
+        const zoneSource = live ? 'live_estimate' : chosen ? 'admin' : mapped ? 'zone_map' : byArea ? 'area_name' : null;
         const o = (await t.query<{ product_snapshot: { unitPriceKobo?: number }; quantity: number }>('SELECT product_snapshot,quantity FROM order_requests WHERE id=$1', [s.order_id])).rows[0];
         const giftValueKobo = typeof o?.product_snapshot?.unitPriceKobo === 'number' ? o.product_snapshot.unitPriceKobo * o.quantity : null;
-        const unconfirmed = [...unconfirmedTerms(terms), ...(card.contract_status === 'proposed' ? ['rateCard'] : [])];
-        const breakdown = { ...computeQuote({ zones, zoneCode, overrideFeeKobo: override ? Number(override.fee_kobo) : null, terms, giftValueKobo,
-          adjustmentKobo: input.adjustmentKobo === undefined ? 0 : int(input.adjustmentKobo, 'adjustment', -1e10, 1e10), adjustmentReason: optionalText(input.adjustmentReason, 'adjustment reason', 5, 500), unconfirmedTerms: unconfirmed }), zoneSource };
+        const unconfirmed = [...unconfirmedTerms(terms), ...(!live && card?.contract_status === 'proposed' ? ['rateCard'] : []), ...(live?.environment === 'sandbox' ? ['sandboxPrice'] : [])];
+        const breakdown = { ...computeQuote({ zones, zoneCode, overrideFeeKobo: estimate ? estimate.costKobo : override ? Number(override.fee_kobo) : null, terms, giftValueKobo,
+          adjustmentKobo: input.adjustmentKobo === undefined ? 0 : int(input.adjustmentKobo, 'adjustment', -1e10, 1e10), adjustmentReason: optionalText(input.adjustmentReason, 'adjustment reason', 5, 500), unconfirmedTerms: unconfirmed }), zoneSource, ...(estimate ? { source: 'live_estimate', comparisonId: estimate.comparisonId, durationMinutes: estimate.durationMinutes } : {}) };
         const quoteId = randomUUID(), expiresAt = new Date(now() + terms.quoteValidityMinutes.value * 60000);
         await t.query('INSERT INTO shipment_quotes(id,shipment_id,provider_id,rate_card_id,terms_version,route_override_id,zone_code,origin_area,destination_zone_id,breakdown,total_kobo,provider_cost_kobo,expires_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
-          [quoteId, s.id, s.provider_id, card.id, termsVersion, override?.id ?? null, breakdown.zoneCode, s.origin_area, s.destination_zone_id, JSON.stringify(breakdown), breakdown.totalKobo, breakdown.providerCostKobo, expiresAt, by]);
+          [quoteId, s.id, s.provider_id, live ? null : card!.id, termsVersion, override?.id ?? null, breakdown.zoneCode, s.origin_area, s.destination_zone_id, JSON.stringify(breakdown), breakdown.totalKobo, breakdown.providerCostKobo, expiresAt, by]);
         await t.query('UPDATE shipments SET accepted_quote_id=NULL,provider_accepted_at=NULL,provider_accepted_by=NULL,provider_acceptance_reference=NULL WHERE id=$1', [s.id]);
         if (late) return { ...(await event(t, s, by, 'admin', 'quote_issued', s.state, `Post-payment provider quote ${breakdown.totalKobo / 100} NGN; customer price unchanged.`)), quote: { id: quoteId, totalKobo: breakdown.totalKobo, expiresAt, breakdown } };
         assertTransition(s.state === 'awaiting_logistics_acceptance' ? 'awaiting_logistics_quotation' : s.state, 'awaiting_logistics_acceptance', 'admin', { quoteIssued: true });
@@ -535,6 +572,10 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const s = await lockShipment(t, id, input.version);
         if (s.provider_id === providerId) fail(409, 'SAME_PROVIDER', 'The shipment already uses this provider.');
         if (RIDER_ENGAGED_STATES.has(s.state) || ['delivery_verified', 'returned', 'cancelled'].includes(s.state)) fail(409, 'INVALID_STATE', 'Cancel the provider booking or open an incident before reassigning.');
+        // One courier at a time: an open or unexplained booking must be cancelled or resolved first.
+        const open = await openApiBooking(t, s.id);
+        if (open) fail(409, open.status === 'confirmed' ? 'BOOKING_OPEN' : 'BOOKING_UNRESOLVED', open.status === 'confirmed' ? 'Cancel the current courier booking before choosing another courier.' : 'A booking attempt has an unknown outcome. Resolve it before choosing another courier.');
+        if (s.booking_reference) fail(409, 'BOOKING_OPEN', 'This shipment has a booking reference. Cancel that booking first.');
         await provider(t, providerId);
         const { terms } = await currentTerms(t, providerId);
         const risk = parcelRisk(s, terms);
@@ -564,6 +605,10 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
           const p = await provider(t, s.provider_id);
           const booked = await adapterFor(p.booking_mode).book({ shipmentReference: s.reference, bookingReference: input.bookingReference as string, riderName: input.riderName as string, riderPhone: input.riderPhone as string, riderIdReference: input.riderIdReference as string });
           if (!booked.rider) fail(400, 'RIDER_REQUIRED', 'Record the rider’s name, phone and ID reference.');
+          // A rider can only be recorded against the API booking already made, never a second one.
+          const open = await openApiBooking(t, s.id);
+          if (open && open.status !== 'confirmed') fail(409, 'BOOKING_UNRESOLVED', 'An API booking attempt has an unknown outcome. Resolve it before recording a rider.');
+          if (open && ![open.provider_order_id, open.tracking_number, s.booking_reference].includes(booked.bookingReference)) fail(409, 'DUPLICATE_BOOKING', `This shipment is already booked as ${open.tracking_number ?? open.provider_order_id}. Use that reference, or cancel the booking first.`);
           const clash = (await t.query('SELECT id FROM shipments WHERE provider_id=$1 AND booking_reference=$2 AND id<>$3', [s.provider_id, booked.bookingReference, s.id])).rows.length;
           if (clash) fail(409, 'DUPLICATE_BOOKING', 'This provider booking reference is already used by another shipment.');
           await t.query('UPDATE shipments SET booking_reference=$2,private_rider=$3,booked_at=now() WHERE id=$1', [s.id, booked.bookingReference, seal(booked.rider, key)]);
@@ -623,10 +668,13 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
     async customerView(secret: string | undefined, orderId: string) {
       return tx(async t => {
         const by = await actor(t, secret, 'customer');
-        const s = (await t.query<ShipmentRow & { customer_id: string }>('SELECT s.*,o.customer_id FROM shipments s JOIN order_requests o ON o.id=s.order_id WHERE s.order_id=$1', [uuid(orderId)])).rows[0];
+        const s = (await t.query<ShipmentRow & { customer_id: string; provider_name: string }>('SELECT s.*,o.customer_id,p.name AS provider_name FROM shipments s JOIN order_requests o ON o.id=s.order_id JOIN logistics_providers p ON p.id=s.provider_id WHERE s.order_id=$1', [uuid(orderId)])).rows[0];
         if (!s || s.customer_id !== by) return { shipment: null };
         const showCode = !!s.delivery_code && !s.delivery_code_verified_at && CODE_VISIBLE_STATES.has(s.state);
-        return { shipment: { reference: s.reference, state: s.state, deliveryMode: s.delivery_mode, windowStart: s.window_start, windowEnd: s.window_end,
+        // The courier's own handover PIN goes to the paying customer only, while it is still needed.
+        const showPin = !!s.provider_pin_sealed && CODE_VISIBLE_STATES.has(s.state) && s.provider_status !== 'DELIVERED' && s.provider_status !== 'CANCELLED';
+        return { shipment: { courier: s.booking_reference || s.private_rider ? { name: s.provider_name, status: courierStatusText(s.provider_status, 'customer') } : null, courierPin: showPin ? (unseal(s.provider_pin_sealed!, key) as { pin: string }).pin : null,
+          reference: s.reference, state: s.state, deliveryMode: s.delivery_mode, windowStart: s.window_start, windowEnd: s.window_end,
           deliveryCode: showCode ? (unseal(s.delivery_code!, key) as { code: string }).code : null, codeConfirmed: !!s.delivery_code_verified_at,
           collectedAt: s.collected_at, deliveredAt: s.delivered_at, verifiedAt: s.verified_at } };
       });
@@ -749,13 +797,14 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
     async vendorView(secret: string | undefined, orderId: string) {
       return tx(async t => {
         const by = await actor(t, secret, 'vendor');
-        const s = (await t.query<ShipmentRow & { vendor_id: string }>('SELECT s.*,o.vendor_id FROM shipments s JOIN order_requests o ON o.id=s.order_id WHERE s.order_id=$1', [uuid(orderId)])).rows[0];
+        const s = (await t.query<ShipmentRow & { vendor_id: string; provider_name: string }>('SELECT s.*,o.vendor_id,p.name AS provider_name FROM shipments s JOIN order_requests o ON o.id=s.order_id JOIN logistics_providers p ON p.id=s.provider_id WHERE s.order_id=$1', [uuid(orderId)])).rows[0];
         if (!s || s.vendor_id !== by) fail(404, 'NOT_FOUND', 'Shipment not found.');
         const rider = s.private_rider ? unseal(s.private_rider, key) as { name: string; idReference: string } : null;
         const prep = checklist(await preparationEntries(t, s.id));
         return { preparation: prep.tasks.map(task => ({ code: task.code, label: task.label, help: task.help, done: task.done, entry: task.entry ? { data: task.entry.data, uploadIds: task.entry.uploadIds, createdAt: task.entry.createdAt } : null })), preparationComplete: prep.complete,
           id: s.id, reference: s.reference, state: s.state, version: s.version, windowStart: s.window_start, windowEnd: s.window_end,
           weightGrams: s.weight_grams, dimensionsMm: s.length_mm ? [s.length_mm, s.width_mm, s.height_mm] : null,
+          courier: s.booking_reference ? { name: s.provider_name, status: courierStatusText(s.provider_status, 'vendor') } : null,
           bookingReference: s.booking_reference, rider: rider ? { name: rider.name, idReference: rider.idReference } : null,
           // Surprise gifts: nothing on or in the parcel may reveal the sender, the price or Fendora's invoice.
           deliveryMode: s.delivery_mode, discreet: s.delivery_mode === 'surprise' };
