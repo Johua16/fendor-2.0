@@ -9,7 +9,7 @@ import { robotsHeaderFor } from '@/lib/seo';
 // Node.js-compatibility runtime.
 const OPEN_PATHS = new Set(['/review-access', '/api/review-access', '/api/health', '/api/ready',
   // Installable-app files: browsers fetch these without the review cookie.
-  '/manifest.webmanifest', '/sw.js', '/offline.html']);
+  '/manifest.webmanifest', '/sw.js', '/offline.html', '/.well-known/assetlinks.json']);
 
 export async function middleware(request: NextRequest) {
   const officialUrl = officialRedirectUrl(request.url);

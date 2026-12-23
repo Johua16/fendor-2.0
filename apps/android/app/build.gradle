@@ -1,0 +1,64 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The one place that says which site the app opens.
+def fendoraHost = 'fendoraworld.com'
+
+// Signing details come from the environment.  The key and its password are
+// never committed; see README.md.
+def keystorePath = System.getenv('FENDORA_ANDROID_KEYSTORE')
+
+android {
+    namespace 'com.fendoraworld.app'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.fendoraworld.app'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+
+        resValue 'string', 'host_name', fendoraHost
+        resValue 'string', 'launch_url', "https://${fendoraHost}/?source=android"
+        resValue 'string', 'asset_statements',
+            "[{\\\"relation\\\":[\\\"delegate_permission/common.handle_all_urls\\\"],\\\"target\\\":{\\\"namespace\\\":\\\"web\\\",\\\"site\\\":\\\"https://${fendoraHost}\\\"}}]"
+    }
+
+    signingConfigs {
+        if (keystorePath) {
+            pilot {
+                storeFile file(keystorePath)
+                storePassword System.getenv('FENDORA_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('FENDORA_ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('FENDORA_ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+        // The build we hand to testers.  It has its own id, so it can sit on a
+        // phone beside the future Play Store app and never be mistaken for it.
+        pilot {
+            initWith release
+            matchingFallbacks = ['release']
+            applicationIdSuffix '.test'
+            versionNameSuffix '-test'
+            signingConfig keystorePath ? signingConfigs.pilot : signingConfigs.debug
+        }
+    }
+
+    buildFeatures {
+        resValues true
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}

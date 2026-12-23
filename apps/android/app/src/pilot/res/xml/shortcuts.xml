@@ -1,0 +1,35 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shop"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_shop">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://fendoraworld.com/shop"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:targetPackage="com.fendoraworld.app.test" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="orders"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_orders">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://fendoraworld.com/orders"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:targetPackage="com.fendoraworld.app.test" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="cart"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_cart">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://fendoraworld.com/cart"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:targetPackage="com.fendoraworld.app.test" />
+    </shortcut>
+</shortcuts>
