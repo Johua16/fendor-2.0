@@ -19,9 +19,9 @@ import { canConfirmReadiness, checklist, preparationData, type PreparationEntry 
 
 export function logisticsEnabled() { return process.env.LOGISTICS_ENABLED === 'true'; }
 /** What the browser may know about the feature flags. */
-export function logisticsStatus() { return { enabled: logisticsEnabled(), ...(logisticsEnabled() && process.env.LOGISTICS_NEARBY_VENDORS === 'true' ? { nearbyVendors: true } : {}) }; }
+export function logisticsStatus() { return { enabled: logisticsEnabled(), ...(logisticsEnabled() && process.env.LOGISTICS_NEARBY_VENDORS === 'true' ? { nearbyVendors: true } : {}), ...(logisticsEnabled() && process.env.LOGISTICS_BUNDLES === 'true' ? { bundles: true } : {}) }; }
 
-type ShipmentRow = {
+type ShipmentRow = { bundle_id?: string | null;
   id: string; order_id: string; provider_id: string; reference: string; state: ShipmentState; version: number;
   delivery_mode: string; window_start: Date | null; window_end: Date | null;
   origin_area: string | null; origin_verified_at: Date | null; destination_zone_id: string | null; destination_verified_at: Date | null;
@@ -576,6 +576,7 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const open = await openApiBooking(t, s.id);
         if (open) fail(409, open.status === 'confirmed' ? 'BOOKING_OPEN' : 'BOOKING_UNRESOLVED', open.status === 'confirmed' ? 'Cancel the current courier booking before choosing another courier.' : 'A booking attempt has an unknown outcome. Resolve it before choosing another courier.');
         if (s.booking_reference) fail(409, 'BOOKING_OPEN', 'This shipment has a booking reference. Cancel that booking first.');
+        if (s.bundle_id) fail(409, 'IN_BUNDLE', 'This parcel is part of a combined delivery. Split the combined delivery before changing its courier.');
         await provider(t, providerId);
         const { terms } = await currentTerms(t, providerId);
         const risk = parcelRisk(s, terms);
@@ -609,9 +610,12 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
           const open = await openApiBooking(t, s.id);
           if (open && open.status !== 'confirmed') fail(409, 'BOOKING_UNRESOLVED', 'An API booking attempt has an unknown outcome. Resolve it before recording a rider.');
           if (open && ![open.provider_order_id, open.tracking_number, s.booking_reference].includes(booked.bookingReference)) fail(409, 'DUPLICATE_BOOKING', `This shipment is already booked as ${open.tracking_number ?? open.provider_order_id}. Use that reference, or cancel the booking first.`);
-          const clash = (await t.query('SELECT id FROM shipments WHERE provider_id=$1 AND booking_reference=$2 AND id<>$3', [s.provider_id, booked.bookingReference, s.id])).rows.length;
-          if (clash) fail(409, 'DUPLICATE_BOOKING', 'This provider booking reference is already used by another shipment.');
-          await t.query('UPDATE shipments SET booking_reference=$2,private_rider=$3,booked_at=now() WHERE id=$1', [s.id, booked.bookingReference, seal(booked.rider, key)]);
+          const clash = (await t.query<{ id: string; bundle_id: string | null }>('SELECT id,bundle_id FROM shipments WHERE provider_id=$1 AND (booking_reference=$2 OR booking_reference LIKE $4) AND id<>$3', [s.provider_id, booked.bookingReference, s.id, `${booked.bookingReference.replace(/[%_\\]/g, '')}+%`])).rows;
+          // Parcels of one combined delivery share the courier's trip reference: each keeps it with its own suffix.
+          const sameTrip = clash.length > 0 && !!s.bundle_id && clash.every(c => c.bundle_id === s.bundle_id);
+          if (clash.length && !sameTrip) fail(409, 'DUPLICATE_BOOKING', 'This provider booking reference is already used by another shipment.');
+          const ref = sameTrip && s.booking_reference !== booked.bookingReference ? (s.booking_reference?.startsWith(`${booked.bookingReference}+`) ? s.booking_reference : `${booked.bookingReference}+${s.reference}`) : booked.bookingReference;
+          await t.query('UPDATE shipments SET booking_reference=$2,private_rider=$3,booked_at=now() WHERE id=$1', [s.id, ref, seal(booked.rider, key)]);
           bookingRecorded = true;
         }
         // A photo of the recipient is only ever recorded when the sender said the recipient agreed.

@@ -83,13 +83,35 @@ All test shipments were cancelled.
 
 Do not go live before 1, 2, 3, 5 and 6.
 
+## 5a. GoApp update, 23 Dec 2026
+
+From GoApp's engineers (relayed by the founder) and the sandbox:
+
+- **Multi-stop**: estimate and create accept `stops: [{ location, order, finalStop, note, tellNumber }]`.
+  Fendora sends each extra vendor pickup in visiting order and the recipient as the final stop.
+  Sandbox: a two-pickup create and estimate both returned ₦4,800 (stubbed price); the test shipment
+  was cancelled. Used only for combined deliveries (`LOGISTICS_BUNDLES`).
+- **Webhook management** (`x-auth-user` + `x-auth-token-key`): `PUT /webhooks`, `POST /webhooks/test`,
+  `POST /webhooks/rotate-secret`, `GET /webhooks/deliveries`. The request and reply bodies are not
+  documented; Fendora sends `{ url }` and reads a returned secret from `signingSecret`, `secret` or
+  `webhookSecret`. If none comes back, copy it from GoApp into `GOCABY_WEBHOOK_SECRET`.
+- **Signed deliveries**: headers `X-GoApp-Event`, `X-GoApp-Delivery`, `X-GoApp-Timestamp`,
+  `X-GoApp-Signature: v1=<hex HMAC-SHA256 of "<timestamp>.<raw body>">`. Fendora verifies over the raw
+  body in constant time, allows five minutes either way, dedupes on the delivery id, stores the event
+  before replying (fast, well under 10 s), and still reads the status back from GoCaby. GoApp's test
+  event is verified and recorded only.
+- Admin > Courier API > GoCaby > *Webhook (signed)*: save the address, optionally rotate the secret,
+  send a test and list recent deliveries.
+- GoCaby stays **inactive** until the production Vendor ID and token are set and verified.
+
 ## 6. Activation (each step needs founder approval)
 
 1. Merge, take an RDS snapshot, apply 033, then deploy. Apply it **before** deploying: this build's
    evidence purge and courier sync use its columns. No flag changes, so behaviour is unchanged.
 2. Agree the terms, then publish them in Providers & pricing (they are placeholders now).
-3. Set the Worker secrets `GOCABY_VENDOR_ID` and `GOCABY_WEBHOOK_TOKEN`; set `GOCABY_ENVIRONMENT=live`.
-   Give GoCaby the webhook address with the token.
+3. Set the Worker secrets `GOCABY_VENDOR_ID`, `GOCABY_API_TOKEN` and `GOCABY_WEBHOOK_TOKEN`; set
+   `GOCABY_ENVIRONMENT=live`. Then in admin save the webhook address and rotate the secret (or set
+   `GOCABY_WEBHOOK_SECRET`), and send a test delivery.
 4. `UPDATE logistics_provider_api SET environment='live' WHERE provider_id='gocaby'` (one row).
 5. Admin: *Check account*, then record the readiness items with their evidence.
 6. With the founder's written approval for one test parcel, record that approval under the

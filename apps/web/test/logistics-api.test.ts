@@ -349,3 +349,84 @@ test('API routes are admin-only and hidden while logistics is off', () => flags(
     assert.equal(body.bookingsPaused, true); assert.equal(body.environment, 'sandbox');
   } finally { await f.db.close(); }
 }));
+
+test('JAM-Forte cancel: only in cancellable states, verified, booking freed; never trusts a missing reply', () => flags({ LOGISTICS_ENABLED: 'true', LOGISTICS_API_BOOKINGS: 'true' }, async () => {
+  let status = 'CREATED', cancelReply: 'ok' | 'timeout' | 'stale' = 'ok';
+  const order = () => json(200, { id: 'jf-order-1', trackingNumber: 'TRK-1718700000-XYZ9', status, paymentStatus: 'PAID', deliveryFee: 1700, updatedAt: new Date().toISOString() });
+  const { f, L, A, v, ready, unpause, mock } = await setup(happy({
+    'GET /v1/partner/orders/jf-order-1': order,
+    'POST /v1/partner/orders/jf-order-1/cancel': init => {
+      if (cancelReply === 'timeout') return new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+      if (cancelReply === 'ok') status = 'CANCELLED';
+      return order();
+    },
+  }));
+  try {
+    const s = await ready(); await unpause();
+    const r = await A.book(f.admin.secret, s.id, { version: await v(s.id) });
+    await assert.rejects(A.cancelBooking(f.admin.secret, r.bookingId, { note: 'short' }), { code: 'INVALID_INPUT' });
+    await assert.rejects(A.cancelBooking(f.vendor.secret, r.bookingId, { note: 'Vendor asked for a later pickup' }), { code: 'FORBIDDEN' });
+    // A rider already on it: JAM-Forte's API cannot cancel, and nothing is sent.
+    status = 'PICKED_UP';
+    await assert.rejects(A.cancelBooking(f.admin.secret, r.bookingId, { note: 'Vendor asked for a later pickup' }), { code: 'RIDER_ALREADY_ASSIGNED' });
+    assert.equal(mock.calls.filter(c => c.url.endsWith('/cancel')).length, 0);
+    // No answer and still CREATED on read-back: the booking stands.
+    status = 'CREATED'; cancelReply = 'timeout';
+    assert.equal((await A.cancelBooking(f.admin.secret, r.bookingId, { note: 'Vendor asked for a later pickup' })).status, 'unconfirmed');
+    assert.equal((await L.detail(f.admin.secret, s.id)).shipment.bookingReference, 'jf-order-1');
+    cancelReply = 'stale';
+    assert.equal((await A.cancelBooking(f.admin.secret, r.bookingId, { note: 'Vendor asked for a later pickup' })).status, 'unconfirmed');
+    cancelReply = 'ok';
+    assert.equal((await A.cancelBooking(f.admin.secret, r.bookingId, { note: 'Vendor asked for a later pickup' })).status, 'cancelled');
+    const d = await L.detail(f.admin.secret, s.id);
+    assert.equal(d.shipment.bookingReference, null); assert.ok(d.events.some(e => e.type === 'api_booking_cancelled'));
+    assert.equal((await f.db.query<{ status: string }>('SELECT status FROM shipment_api_bookings WHERE id=$1', [r.bookingId])).rows[0].status, 'cancelled');
+    await assert.rejects(A.cancelBooking(f.admin.secret, r.bookingId, { note: 'Vendor asked for a later pickup' }), { code: 'NOT_BOOKED' });
+  } finally { await f.db.close(); }
+}));
+
+test('JAM-Forte invoices: compared with Fendora bookings, closed cycles imported once, open ones never, nothing paid', () => flags({ LOGISTICS_ENABLED: 'true', LOGISTICS_API_BOOKINGS: 'true' }, async () => {
+  const inv = (id: string, status: string, total: number, count: number) => ({ id, invoiceNumber: `INV-${id}`, status, periodStart: '2026-12-14T00:00:00Z', periodEnd: '2026-12-21T00:00:00Z', dueDate: '2026-12-24T00:00:00Z', totalAmount: total, paidAmount: 0, orderCount: count });
+  const { f, A, v, ready, unpause, mock } = await setup(happy({
+    'GET /v1/partner/billing': () => json(200, { profile: { billingMode: 'POSTPAID', settlementCycle: 'WEEKLY', gracePeriodDays: 3, dispatchSuspended: false }, invoices: [inv('closed', 'DUE', 3400, 2), inv('open', 'OPEN', 900, 1), inv('late', 'OVERDUE', 1000, 1)] }),
+    'GET /v1/partner/orders': () => json(200, { data: [
+      { id: 'jf-order-1', trackingNumber: 'TRK-1718700000-XYZ9', status: 'DELIVERED', deliveryFee: 2000, settlementInvoiceId: 'closed', items: [{ productName: 'Fendora parcel' }] },
+      { id: 'jf-manual', trackingNumber: 'TRK-MANUAL', status: 'DELIVERED', deliveryFee: 1400, settlementInvoiceId: 'closed', items: [{ productName: 'Box' }] },
+      { id: 'jf-open', trackingNumber: 'TRK-OPEN', status: 'CREATED', deliveryFee: 900, settlementInvoiceId: 'open' },
+      { id: 'jf-late', trackingNumber: 'TRK-LATE', status: 'CANCELLED', deliveryFee: 1000, settlementInvoiceId: 'late' },
+    ], metadata: { currentPage: 1, totalPage: 1, limit: 50, total: 4 } }),
+  }));
+  try {
+    const s = await ready(); await unpause();
+    await A.book(f.admin.secret, s.id, { version: await v(s.id) });
+    await assert.rejects(A.reconcileInvoices(f.vendor.secret, 'jam-forte'), { code: 'FORBIDDEN' });
+    const check = await A.reconcileInvoices(f.admin.secret, 'jam-forte');
+    assert.equal(check.complete, true); assert.deepEqual(check.imported, []);
+    const closed = check.invoices.find(i => i.id === 'closed')!;
+    assert.equal(closed.orders.length, 2); assert.equal(closed.orders[0].reference, s.reference);
+    assert.ok(closed.issues.some(i => i.includes('TRK-MANUAL') && i.includes('not booked through')));
+    assert.ok(closed.issues.some(i => i.includes(s.reference) && i.includes('charged ₦2,000, booked at ₦1,700')));
+    const late = check.invoices.find(i => i.id === 'late')!;
+    assert.ok(late.issues.some(i => i.startsWith('OVERDUE'))); assert.ok(late.issues.some(i => i.includes('differs')));
+    const imp = await A.reconcileInvoices(f.admin.secret, 'jam-forte', { import: true });
+    assert.deepEqual(imp.imported.sort(), ['INV-closed', 'INV-late']);
+    assert.deepEqual((await A.reconcileInvoices(f.admin.secret, 'jam-forte', { import: true })).imported, []); // once only
+    const rows = (await f.db.query<{ invoice_number: string; total_kobo: string; status: string }>("SELECT invoice_number,total_kobo,status FROM provider_invoices WHERE provider_id='jam-forte' ORDER BY invoice_number")).rows;
+    assert.deepEqual(rows.map(r => [r.invoice_number, Number(r.total_kobo), r.status]), [['INV-closed', 340000, 'received'], ['INV-late', 100000, 'received']]);
+    assert.equal((await f.db.query('SELECT id FROM provider_invoice_lines')).rows.length, 3);
+    assert.ok(!mock.calls.some(c => c.url.includes('/settle'))); // Fendora never pays
+  } finally { await f.db.close(); }
+}));
+
+test('JAM-Forte sync re-reads active bookings without webhooks', () => flags({ LOGISTICS_ENABLED: 'true', LOGISTICS_API_BOOKINGS: 'true' }, async () => {
+  let status = 'ASSIGNED';
+  const { f, A, v, ready, unpause } = await setup(happy({ 'GET /v1/partner/orders/jf-order-1': () => json(200, { id: 'jf-order-1', trackingNumber: 'TRK-1718700000-XYZ9', status, paymentStatus: 'PAID', updatedAt: new Date().toISOString() }) }));
+  try {
+    const s = await ready(); await unpause();
+    await A.book(f.admin.secret, s.id, { version: await v(s.id) });
+    await f.db.query("UPDATE shipments SET provider_status='CREATED',provider_status_at=now()-interval '1 hour' WHERE id=$1", [s.id]);
+    status = 'IN_TRANSIT';
+    await A.sync();
+    assert.equal((await A.shipmentApi(f.admin.secret, s.id)).provider.status, 'IN_TRANSIT');
+  } finally { await f.db.close(); }
+}));

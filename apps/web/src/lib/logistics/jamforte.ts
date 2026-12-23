@@ -5,9 +5,12 @@
 // Documented and used here: GET /v1/partner/pricing, POST /v1/orders/delivery-fee/quote,
 // POST /v1/orders, GET /v1/partner/billing, GET /v1/partner/settings/notifications,
 // GET /v1/partner/wallet, /v1/partner/orders[/:id], /v1/partner/webhook, webhook HMAC (x-jamforte-signature t=,v1=).
-// NOT documented, so NOT assumed: quote request/response schema, order-create response schema,
-// webhook payload schema, order status values, order lookup, cancellation, idempotency keys,
-// delivery photos/signatures. Parsers below accept only the documented sample field names
+// Added to the docs and checked against the sandbox on 23 Dec 2026: POST /v1/partner/orders/:id/cancel
+// (allowed in CREATED, CONFIRMED, ASSIGNED, ACCEPTED, IN_FULFILLMENT; replies with the order, status
+// CANCELLED) and the GET /v1/partner/billing shape (profile + invoices with totalAmount in naira).
+// NOT documented, so NOT assumed: idempotency keys, delivery photos/signatures, whether a cancelled
+// order stays on a postpaid invoice. POST /v1/partner/billing/invoices/:id/settle moves money and is
+// deliberately not implemented. Parsers below accept only the documented sample field names
 // and otherwise report PROVIDER_RESPONSE_UNRECOGNISED with the reply kept for an admin.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
@@ -140,12 +143,14 @@ export function jamForteClient(cfg: JamForteConfig, fetcher: Fetcher = (u, i) =>
   return {
     environment: cfg.environment,
     pricing: async () => { const raw = await call('GET', '/v1/partner/pricing', null, false); return { raw: redact(raw), parsed: parsePricing(raw) }; },
-    billing: async () => redact(await call('GET', '/v1/partner/billing', null, false)),
+    billing: async () => parseBilling(await call('GET', '/v1/partner/billing', null, false)),
     notifications: async () => { const raw = await call('GET', '/v1/partner/settings/notifications', null, false); return { raw: redact(raw), parsed: parseNotifications(raw) }; },
     // Partner routes enabled for x-api-key by JAM-Forte on 19 Dec 2026 (the /customer and /orders lookups need a dashboard JWT).
     wallet: async () => { const raw = await call('GET', '/v1/partner/wallet', null, false); return { raw: redact(raw), balanceKobo: parseWalletBalance(raw) }; },
     order: async (providerOrderId: string) => parseProviderOrder(await call('GET', `/v1/partner/orders/${encodeURIComponent(providerOrderId)}`, null, false)),
-    orders: async (page = 1) => { const raw = obj(await call('GET', `/v1/partner/orders?page=${page}`, null, false)); return { orders: (Array.isArray(raw.data) ? raw.data : []).map(parseProviderOrder), totalPages: Number(obj(raw.metadata).totalPage) || 1 }; },
+    orders: async (page = 1, limit = 50) => { const raw = obj(await call('GET', `/v1/partner/orders?page=${page}&limit=${limit}`, null, false)); return { orders: (Array.isArray(raw.data) ? raw.data : []).map(parseProviderOrder), totalPages: Number(obj(raw.metadata).totalPage) || 1 }; },
+    /** Documented 23 Dec 2026. A 4xx means JAM-Forte refused (wrong status); anything else may have worked, so read the order back. */
+    cancel: async (providerOrderId: string) => parseProviderOrder(await call('POST', `/v1/partner/orders/${encodeURIComponent(providerOrderId)}/cancel`, {}, true)),
     webhook: async () => { const raw = obj(await call('GET', '/v1/partner/webhook', null, false)); return { enabled: raw.enabled === true, url: str(raw.webhookUrl), hasSecret: raw.hasSecret === true }; },
     /** Sets the URL and a secret Fendora generated (the docs allow passing webhookSecret), so no secret is ever read back. */
     setWebhook: async (url: string, webhookSecret: string) => { const raw = obj(await call('PUT', '/v1/partner/webhook', { webhookUrl: url, webhookSecret }, false)); return { url: str(raw.webhookUrl) ?? url }; },
@@ -189,6 +194,22 @@ export function parseWebhook(rawBody: string): ParsedWebhook {
     status: str(d.status), paymentStatus: str(d.paymentStatus), occurredAt: at && !Number.isNaN(at.getTime()) ? at : null,
   };
 }
+/** Statuses JAM-Forte's cancel endpoint accepts (docs, 23 Dec 2026). */
+export const JAMFORTE_CANCELLABLE = ['CREATED', 'REQUESTED', 'CONFIRMED', 'ASSIGNED', 'ACCEPTED', 'IN_FULFILLMENT'] as const;
+export type ProviderInvoice = { id: string; invoiceNumber: string; status: string; periodStart: string | null; periodEnd: string | null; dueDate: string | null; graceEndsAt: string | null; totalKobo: number | null; paidKobo: number | null; orderCount: number | null; paidAt: string | null };
+/** GET /v1/partner/billing: { profile, unpaidPrepaidOrders, invoices[] } (sandbox 23 Dec 2026). Amounts are naira. */
+export function parseBilling(body: unknown) {
+  const b = obj(body), profile = obj(b.profile), mode = str(profile.billingMode)?.toUpperCase();
+  const invoices: ProviderInvoice[] = (Array.isArray(b.invoices) ? b.invoices : []).map(obj).filter(i => str(i.id) && str(i.invoiceNumber)).map(i => ({
+    id: str(i.id)!, invoiceNumber: str(i.invoiceNumber)!.slice(0, 100), status: (str(i.status) ?? 'UNKNOWN').toUpperCase().slice(0, 30), periodStart: str(i.periodStart), periodEnd: str(i.periodEnd), dueDate: str(i.dueDate), graceEndsAt: str(i.graceEndsAt),
+    totalKobo: nairaToKobo(i.totalAmount), paidKobo: nairaToKobo(i.paidAmount), orderCount: num(i.orderCount), paidAt: str(i.paidAt),
+  }));
+  return {
+    billingMode: mode === 'PREPAID' || mode === 'POSTPAID' ? mode : null, settlementCycle: str(profile.settlementCycle), gracePeriodDays: num(profile.gracePeriodDays),
+    nextSettlementDate: str(profile.nextSettlementDate), dispatchSuspended: typeof profile.dispatchSuspended === 'boolean' ? profile.dispatchSuspended : null,
+    unpaidPrepaidOrders: Array.isArray(b.unpaidPrepaidOrders) ? b.unpaidPrepaidOrders.length : 0, invoices,
+  };
+}
 /** GET /v1/partner/orders/:id (and list entries): only the fields Fendora keeps. No names, phones or PINs. */
 export function parseProviderOrder(body: unknown) {
   const o = obj(body), items = Array.isArray(o.items) ? o.items.map(obj) : [];
@@ -196,6 +217,6 @@ export function parseProviderOrder(body: unknown) {
   return {
     providerOrderId: str(o.id), trackingNumber: str(o.trackingNumber), status: str(o.status), paymentStatus: str(o.paymentStatus),
     updatedAt: updated ? new Date(updated) : null, deliveredAt: delivered ? new Date(delivered) : null, createdAt: str(o.createdAt),
-    feeKobo: nairaToKobo(o.deliveryFee), reference: items.map(i => /FSH-[0-9A-Z]{8}/.exec(String(i.productName ?? ''))?.[0]).find(Boolean) ?? null,
+    feeKobo: nairaToKobo(o.deliveryFee), settlementInvoiceId: str(o.settlementInvoiceId), reference: items.map(i => /FSH-[0-9A-Z]{8}/.exec(String(i.productName ?? ''))?.[0]).find(Boolean) ?? null,
   };
 }

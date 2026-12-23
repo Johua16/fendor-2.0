@@ -41,7 +41,7 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | `JAMFORTE_TEST_API_KEY` | Secret | JAM-Forte test (sandbox) partner key. Server-only. |
 | `JAMFORTE_API_KEY` | Secret | JAM-Forte live partner key (`jf_live_...`). Server-only. Only read when `JAMFORTE_ENVIRONMENT=live`. |
 | `JAMFORTE_MERCHANT_ID` | Secret | JAM-Forte merchant id (sent with orders and quotes). |
-| `JAMFORTE_WEBHOOK_SECRET` | Secret | Verifies `X-Jamforte-Signature` on `POST /api/logistics/webhooks/jamforte`. Without it every webhook is refused (401). |
+| `JAMFORTE_WEBHOOK_SECRET` | Secret | Optional. Pins the secret that verifies `X-Jamforte-Signature` on `POST /api/logistics/webhooks/jamforte`. Normally unset: admin "Register webhook" generates a secret, sends it to JAM-Forte and keeps it sealed in the database. With neither, every webhook is refused (401). |
 | `JAMFORTE_TIMEOUT_MS` | Var | Optional, default 10000. A booking that times out is marked "outcome unknown" and never retried automatically. |
 | `GOCABY_BOOKINGS` | Var | Unset by default. `true`, together with `LOGISTICS_API_BOOKINGS=true`, lets admins book GoCaby by API. Separate because `LOGISTICS_API_BOOKINGS` is already set in production for JAM-Forte. Needs migration 033 and founder approval. |
 | `GOCABY_ENVIRONMENT` | Var | `sandbox` (default) or `live`. Must equal `logistics_provider_api.environment` for `gocaby`; otherwise no API call is made. |
@@ -50,6 +50,10 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | `GOCABY_WEBHOOK_TOKEN` | Secret | 32 or more random characters. GoCaby's webhook address is `/api/logistics/webhooks/gocaby?token=<this>`. Without it every GoCaby webhook is refused (401); the 5-minute worker still syncs statuses. |
 | `GOCABY_TIMEOUT_MS` | Var | Optional, default 10000. |
 | `LOGISTICS_NEARBY_VENDORS` | Var | Unset by default. `true` shows "Where is this going?" on product pages with similar gifts from closer vendors (approximate distances; no vendor address or area). Needs `LOGISTICS_ENABLED=true`. |
+| `LOGISTICS_BUNDLES` | Var | Unset by default. `true` (with `LOGISTICS_ENABLED=true`) lets a customer ask for several gifts to one recipient to travel together, and lets admins price them with one courier-confirmed multi-stop fee split across the orders. Needs migration 035. Founder approval required. |
+| `GOCABY_API_TOKEN` | Secret | GoApp `x-auth-token-key` for the production webhook-management endpoints (`PUT /webhooks`, `POST /webhooks/test`, `POST /webhooks/rotate-secret`, `GET /webhooks/deliveries`). Read only when `GOCABY_ENVIRONMENT=live`. Bookings do not need it. |
+| `GOCABY_TEST_API_TOKEN` | Secret | The same token for GoCaby's sandbox. |
+| `GOCABY_WEBHOOK_SECRET` | Secret | Optional. GoApp webhook signing secret (`X-GoApp-Signature: v1=<hex HMAC-SHA256 of "timestamp.raw body">`). If unset, admin "Rotate secret" stores the secret GoApp returns, sealed in the database. Once either exists, unsigned GoCaby webhooks are refused and the URL token is no longer enough. |
 | `ALLOW_SANDBOX_PAYMENTS` | Var | **`false`** in every Cloudflare environment. |
 | `PAYSTACK_SECRET_KEY` | Secret | Live key; requires HTTPS `APP_ORIGIN`. |
 | `PAYSTACK_WEBHOOK_SECRET` | Secret | Modern signing secret for webhook `WHK_19626a97`. |
