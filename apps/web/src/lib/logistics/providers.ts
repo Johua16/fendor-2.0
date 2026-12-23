@@ -1,6 +1,6 @@
-// Provider adapters. Only manual booking exists today: an administrator books by
-// phone/WhatsApp and records the provider's reference. An API adapter for a
-// provider that publishes one implements the same interface.
+// Provider adapters. Every provider can be booked by hand (an administrator books by phone/WhatsApp and
+// records the provider's reference); JAM-Forte and GoCaby also have API adapters (logistics-api.ts).
+// GIG Logistics stays manual-only until it sends API documentation.
 import { rule } from './errors.ts';
 
 export type BookingMode = 'manual' | 'api';
@@ -51,10 +51,11 @@ export type ProviderCapabilities = {
 };
 const NONE: ProviderCapabilities = { apiQuote: false, apiBooking: false, signedWebhooks: false, liveTracking: 'none', bookingLookup: false, cancellation: false, idempotencyKeys: false, deliveryPhotos: false, recipientSignature: false, billing: 'none', documentation: null, pricing: 'rate_card', webhookTrust: 'none', multiStopEstimate: false, multiStopBooking: false, scheduledBooking: false };
 export const PROVIDER_ADAPTERS = {
-  jamforte: { ...NONE, apiQuote: true, apiBooking: true, signedWebhooks: true, webhookTrust: 'signed', liveTracking: 'socketio', billing: 'prepaid_or_postpaid', documentation: 'https://dev.jamfortelogistics.com/partner-docs/' },
-  // Multi-stop and scheduled trips are documented for estimates only, so booking them stays off
-  // until GoCaby confirms how. Billing, coverage and liability are not documented either.
-  gocaby: { ...NONE, apiQuote: true, apiBooking: true, bookingLookup: true, cancellation: true, pricing: 'live', multiStopEstimate: true, documentation: 'https://claude.ai/artifact/JjUtyU2NMLeBYpWUcxfevf' },
+  jamforte: { ...NONE, apiQuote: true, apiBooking: true, bookingLookup: true, cancellation: true, signedWebhooks: true, webhookTrust: 'signed', liveTracking: 'socketio', billing: 'prepaid_or_postpaid', documentation: 'https://dev.jamfortelogistics.com/partner-docs/' },
+  // GoApp's engineers confirmed (23 Dec 2026) multi-stop booking with the same stops array as the
+  // estimate, priced the same way, and signed webhooks. Scheduled booking, billing, coverage and
+  // liability are still not documented. Webhooks are signed but their status is still read back.
+  gocaby: { ...NONE, apiQuote: true, apiBooking: true, bookingLookup: true, cancellation: true, signedWebhooks: true, pricing: 'live', multiStopEstimate: true, multiStopBooking: true, documentation: 'https://claude.ai/artifact/JjUtyU2NMLeBYpWUcxfevf' },
   gig: NONE, // onboarding documents under review; no API documentation received
 } as const satisfies Record<string, ProviderCapabilities>;
 export type ApiAdapter = keyof typeof PROVIDER_ADAPTERS;

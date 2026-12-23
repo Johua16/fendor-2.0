@@ -4,7 +4,7 @@ import { adminLogistics } from '../../lib/client/logistics';
 import styles from './logistics-centre.module.css';
 
 type ApiStatus = {
-  adapter: string; environment: 'sandbox' | 'live'; credentialsConfigured: boolean; bookingsFlag: boolean; bookingsPaused: boolean; pausedReason: string | null; version: number;
+  adapter: string; environment: 'sandbox' | 'live'; credentialsConfigured: boolean; apiTokenConfigured?: boolean | null; bookingsFlag: boolean; bookingsPaused: boolean; pausedReason: string | null; version: number;
   capabilities: Record<string, unknown>; webhook?: { url: string | null; registeredAt: string | null; secret: 'worker_secret' | 'stored' | 'url_token' | null }; readiness?: { item: string; label: string; at: string | null; note: string | null }[]; openBookings: Record<string, number>; webhooks7d: Record<string, number>;
   lastCheck: { at: string; billingMode: string | null; dispatchSuspended: boolean | null; receiverNotifications: { sendEmailToReceiver: boolean | null; sendSmsToReceiver: boolean | null } | null; snapshot: { walletBalanceKobo?: number | null; errors?: Record<string, string> } } | null;
 };
@@ -39,7 +39,7 @@ export function ProviderApiCard({ providerId }: { providerId: string }) {
       <p>Credentials: <b>{s.credentialsConfigured ? 'configured' : 'missing'}</b> · API bookings switch: <b>{s.bookingsFlag ? 'on' : 'off'}</b> · New bookings: <b>{s.bookingsPaused ? `paused${s.pausedReason ? ` (${s.pausedReason})` : ''}` : 'allowed'}</b></p>
       <p>Last account check: {c && live ? <>{when(c.at)} · {c.snapshot.errors && Object.keys(c.snapshot.errors).length ? `failed: ${Object.values(c.snapshot.errors).join(', ')}` : 'Vendor ID accepted'}</> : c ? <>{when(c.at)} · billing <b>{c.billingMode ?? 'unknown'}</b> · dispatch {c.dispatchSuspended ? <b>SUSPENDED</b> : c.dispatchSuspended === false ? 'normal' : 'unknown'}{c.snapshot.walletBalanceKobo !== undefined && c.snapshot.walletBalanceKobo !== null ? ` · wallet ${naira(c.snapshot.walletBalanceKobo)}` : ''} · recipient SMS {yesNo(n?.sendSmsToReceiver)}, email {yesNo(n?.sendEmailToReceiver)}{c.snapshot.errors && Object.keys(c.snapshot.errors).length ? ` · errors: ${Object.entries(c.snapshot.errors).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}</> : 'never'}</p>
       {(s.openBookings.uncertain ?? 0) > 0 && <p><b>{s.openBookings.uncertain} booking(s) with an unknown outcome</b> need checking in the provider dashboard.</p>}
-      <p>Webhook: {live ? s.webhook?.secret === 'url_token' ? 'ready. Updates are unsigned, so every one is checked with the courier before it counts' : <b>address token not set</b> : s.webhook?.url ? <>registered to <b>{s.webhook.url}</b>{s.webhook.registeredAt ? ` on ${when(s.webhook.registeredAt)}` : ''}</> : s.webhook?.secret === 'worker_secret' ? 'secret set as a Worker secret' : <b>not registered</b>}</p>
+      <p>Webhook: {live ? s.webhook?.secret === 'worker_secret' || s.webhook?.secret === 'stored' ? <>signed{s.webhook?.url ? <> · registered to <b>{s.webhook.url}</b></> : ''}. Each update is still checked with the courier before it counts</> : s.webhook?.secret === 'url_token' ? 'ready (address token, unsigned). Every update is checked with the courier before it counts' : <b>no signing secret or address token set</b> : s.webhook?.url ? <>registered to <b>{s.webhook.url}</b>{s.webhook.registeredAt ? ` on ${when(s.webhook.registeredAt)}` : ''}</> : s.webhook?.secret === 'worker_secret' ? 'secret set as a Worker secret' : <b>not registered</b>}</p>
       <p>Webhooks (7 days): {Object.entries(s.webhooks7d).map(([k, v]) => `${k.replaceAll('_', ' ')} ${v}`).join(' · ') || 'none'}</p>
     </div>
     <div className={styles.inline}>
@@ -50,6 +50,15 @@ export function ProviderApiCard({ providerId }: { providerId: string }) {
         : <form className={styles.inline} onSubmit={e => { e.preventDefault(); void run(`providers/${providerId}/api/paused`, { paused: true, version: s.version, reason: new FormData(e.currentTarget).get('reason') }, 'New bookings paused. Existing shipments are still tracked.'); }}><label>Reason<input name="reason" required minLength={5} /></label><button className={styles.secondary} disabled={busy}>Pause new bookings</button></form>}
     </div>
     {found.length > 0 && <div className={styles.callout}><b>Bookings to look at</b>{found.map(f => <p key={f}>{f}</p>)}</div>}
+    {s.adapter === 'jamforte' && s.credentialsConfigured && <InvoiceCheck providerId={providerId} />}
+    {s.adapter === 'gocaby' && s.credentialsConfigured && <details className={styles.action}><summary>Webhook (signed)</summary>
+      {!s.apiTokenConfigured && <p className={styles.hint}>Needs the GoCaby API token (GOCABY_API_TOKEN Worker secret) for webhook management.</p>}
+      <form onSubmit={e => { e.preventDefault(); const f = new FormData(e.currentTarget); const rotate = f.get('rotate') === 'on'; if (!rotate || window.confirm('Rotate the signing secret? The old one stops working at once.')) void run(`providers/${providerId}/api/webhook`, { url: f.get('url'), rotateSecret: rotate }, 'Webhook address saved with GoCaby.'); }}>
+        <label>Webhook address<input name="url" required defaultValue={s.webhook?.url ?? (typeof window !== 'undefined' ? `${window.location.origin}/api/logistics/webhooks/gocaby` : '')} /></label>
+        <label className={styles.check}><input type="checkbox" name="rotate" /> Also rotate the signing secret and store it (sealed)</label>
+        <button className={styles.primary} disabled={busy || !s.apiTokenConfigured}>Save with GoCaby</button>
+        <button type="button" className={styles.secondary} disabled={busy || !s.apiTokenConfigured} onClick={() => void run(`providers/${providerId}/api/webhook/test`, {}, 'GoCaby was asked to send a test delivery. It shows under Webhooks once it arrives.')}>Send test delivery</button>
+      </form></details>}
     {!!s.readiness?.length && <details className={styles.action} open={missing > 0}><summary>Before live bookings: {missing ? `${missing} still to confirm` : 'all confirmed'}</summary><div className={styles.mini}>{s.readiness.map(r => <form key={r.item} onSubmit={e => { e.preventDefault(); void run(`providers/${providerId}/api/readiness`, { version: s.version, item: r.item, confirmed: !r.at, note: new FormData(e.currentTarget).get('note') }, r.at ? 'Withdrawn.' : 'Recorded.'); }}>
       <p><b>{r.at ? '✓' : '○'} {r.label}</b>{r.at ? ` · ${when(r.at)} · ${r.note}` : ''}</p>
       <label>{r.at ? 'Why withdraw it?' : 'Evidence (who confirmed, when, where it is written)'}<input name="note" required minLength={10} maxLength={500} /></label><button className={styles.secondary} disabled={busy}>{r.at ? 'Withdraw' : 'Record as confirmed'}</button></form>)}</div></details>}
@@ -59,6 +68,27 @@ export function ProviderApiCard({ providerId }: { providerId: string }) {
         <button className={styles.primary} disabled={busy}>Register</button></form></details>}
     <p className={styles.hint}>Pausing stops new API bookings only. Existing shipments keep receiving provider updates. Top-ups and invoice payments are never made from Fendora.</p>
   </div>;
+}
+
+type Invoice = { invoiceNumber: string; status: string; totalKobo: number | null; dueDate: string | null; graceEndsAt: string | null; orderCount: number | null; recordedId: string | null; recordedStatus: string | null; issues: string[]; orders: { trackingNumber: string | null; status: string | null; feeKobo: number | null; reference: string | null }[] };
+/** JAM-Forte postpaid invoices against Fendora's bookings; closed ones can be copied into Invoices. Never pays. */
+function InvoiceCheck({ providerId }: { providerId: string }) {
+  const [r, setR] = useState<{ billingMode: string | null; nextSettlementDate: string | null; dispatchSuspended: boolean | null; imported: string[]; invoices: Invoice[] } | null>(null), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+  async function check(importClosed: boolean) {
+    setBusy(true); setMsg('');
+    try { const v = await adminLogistics<NonNullable<typeof r>>(`providers/${providerId}/api/invoices`, importClosed ? { import: true } : {}); setR(v); if (importClosed) setMsg(v.imported.length ? `Recorded ${v.imported.join(', ')} under Invoices.` : 'No new closed invoices to record.'); }
+    catch (e) { setMsg(e instanceof Error ? e.message : 'Could not read invoices.'); } finally { setBusy(false); }
+  }
+  return <details className={styles.action}><summary>Courier invoices (postpaid)</summary>
+    {msg && <div className={styles.notice} role="status">{msg}</div>}
+    <div className={styles.inline}><button className={styles.secondary} disabled={busy} onClick={() => void check(false)}>Check courier invoices</button><button className={styles.secondary} disabled={busy || !r} onClick={() => void check(true)}>Record closed invoices in Invoices</button></div>
+    {r && <div className={styles.mini}><p>Billing <b>{r.billingMode ?? 'unknown'}</b> · next settlement {when(r.nextSettlementDate)} · dispatch {r.dispatchSuspended ? <b>SUSPENDED</b> : 'normal'}</p>
+      {r.invoices.length === 0 && <p>No invoices yet.</p>}
+      {r.invoices.map(i => <div key={i.invoiceNumber}><p><b>{i.invoiceNumber}</b> · {i.status} · {naira(i.totalKobo)} · {i.orderCount ?? '?'} orders · due {when(i.dueDate)}{i.recordedId ? ` · in Invoices (${i.recordedStatus})` : ''}</p>
+        {i.orders.map(o => <p key={o.trackingNumber ?? String(o.reference)}>{o.trackingNumber} {o.reference ? `(${o.reference})` : ''} · {o.status} · {naira(o.feeKobo)}</p>)}
+        {i.issues.map(x => <p key={x} className={styles.hint}>⚠ {x}</p>)}</div>)}
+      <p className={styles.hint}>Paying an invoice is done with JAM-Forte directly. Fendora only records and compares.</p></div>}
+  </details>;
 }
 
 /** Per-shipment API booking: coordinates, live fee check, one-time booking and unknown-outcome resolution. */

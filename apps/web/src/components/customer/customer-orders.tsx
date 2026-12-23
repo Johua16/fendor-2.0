@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {getCheckoutSummary} from '../../lib/client/marketplace';
 import { FormEvent, useEffect, useState } from 'react';
 import { useLiveRefresh } from '../../lib/client/live';
-import { cancelOrderRequest, getOrderRequest, listOrderRequests, MarketplaceApiError, OrderRequest } from '../../lib/client/marketplace';
+import { cancelOrderRequest, getOrderRequest, listOrderRequests, logisticsStatus, MarketplaceApiError, OrderRequest } from '../../lib/client/marketplace';
 import { cartItemCount } from '../../lib/client/cart';
 import { useCart } from '../../lib/client/use-cart';
 import { Icon } from '../ui/icon';
@@ -66,8 +66,12 @@ export function CustomerOrdersPage() {
     return () => controller.abort();
   }, [reload]);
   useLiveRefresh(() => listOrderRequests().then(({ orders: result }) => setOrders(result)).catch(() => {}));
+  // Combined deliveries (only when switched on): links to each live one.
+  const [bundles, setBundles] = useState<{ id: string; reference: string; stateText: string; orders: unknown[] }[]>([]);
+  useEffect(() => { logisticsStatus().then(s => s.bundles ? fetch('/api/logistics/bundles', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : { bundles: [] }) : { bundles: [] }).then((v: { bundles?: { id: string; reference: string; state: string; stateText: string; orders: unknown[] }[] }) => setBundles((v.bundles ?? []).filter(b => ['awaiting_quote', 'quoted', 'booked'].includes(b.state)))).catch(() => {}); }, []);
 
   return <div className={home.page}><CustomerHeader /><main className={`${home.shell} ${styles.main}`}>
+    {bundles.map(b => <Link key={b.id} className={styles.view} href={`/orders/bundles/${b.id}`}>{b.orders.length} gifts delivered together ({b.reference}): {b.stateText} <span>→</span></Link>)}
     <div className={styles.heading}><div><p className={home.kicker}>YOUR FENDORA ACTIVITY</p><h1>Order requests</h1><p>Follow availability, quotes, preparation and delivery without contacting vendors directly.</p></div><Link href="/shop">Browse marketplace</Link></div>
     {loading ? <section className={styles.state} aria-live="polite"><i /><h1>Loading your requests</h1></section> : error ? <AccessState error={error} retry={() => setReload((value) => value + 1)} /> : orders.length === 0 ? <section className={styles.state}><span><Icon name="receipt" size={32}/></span><h1>No order requests yet</h1><p>When you request an item, its availability and fulfilment progress will appear here.</p><Link href="/shop">Find a product</Link></section> : <div className={styles.orderList}>{orders.map((order) => {
       const status = order.reservationExpired ? { label: 'Availability needs reconfirmation', detail: 'The previous stock hold expired. Fendora has asked the vendor to check again.' } : statusCopy[order.state];

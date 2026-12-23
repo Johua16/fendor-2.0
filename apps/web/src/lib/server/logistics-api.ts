@@ -15,15 +15,17 @@ import type { Database, Sql } from './database.ts';
 import { actor } from './catalogue.ts';
 import { fail, text } from './identity.ts';
 import { seal, unseal } from './security.ts';
-import { isDeliveredEvent, jamForteClient, jamForteConfigFromEnv, JAMFORTE_EXCEPTION_STATUSES, parseWebhook, ProviderCallError, redact, verifyJamForteSignature, type JamForteClient, type OrderRequest } from '../logistics/jamforte.ts';
-import { CANCELLABLE_STATUSES, goCabyClient, goCabyConfigFromEnv, nigerianPhone, parseGoCabyWebhook, statusMove, type GoCabyClient, type GoCabyShipment } from '../logistics/gocaby.ts';
+import { isDeliveredEvent, jamForteClient, jamForteConfigFromEnv, JAMFORTE_CANCELLABLE, JAMFORTE_EXCEPTION_STATUSES, parseProviderOrder, parseWebhook, ProviderCallError, redact, verifyJamForteSignature, type JamForteClient, type OrderRequest } from '../logistics/jamforte.ts';
+import { CANCELLABLE_STATUSES, goCabyClient, goCabyConfigFromEnv, nigerianPhone, parseGoCabyWebhook, statusMove, verifyGoCabySignature, type GoCabyClient, type GoCabyShipment } from '../logistics/gocaby.ts';
 import { PROVIDER_ADAPTERS, READINESS_ITEMS, isApiAdapter, isReadinessItem, readinessMissing, type ApiAdapter, type Readiness } from '../logistics/providers.ts';
 import { notifyAdmins } from './notifications.ts';
+import { bundlesEnabled } from '../logistics/bundles.ts';
 
 /** GoCaby has its own switch because LOGISTICS_API_BOOKINGS may already be on for JAM-Forte. */
 export const apiBookingsEnabled = (adapter: ApiAdapter = 'jamforte') => process.env.LOGISTICS_API_BOOKINGS === 'true' && (adapter !== 'gocaby' || process.env.GOCABY_BOOKINGS === 'true');
 const WEBHOOK_ATTEMPTS = 5, SYNC_EVERY_MINUTES = 10, STUCK_BOOKING_MINUTES = 5;
 type ApiRow = { provider_id: string; adapter: ApiAdapter; environment: 'sandbox' | 'live'; bookings_paused: boolean; paused_reason: string | null; checked_at: Date | null; billing_mode: string | null; dispatch_suspended: boolean | null; receiver_notifications: { sendEmailToReceiver: boolean | null; sendSmsToReceiver: boolean | null } | null; account_snapshot: unknown; webhook_url: string | null; webhook_secret_sealed: string | null; webhook_registered_at: Date | null; version: number; readiness?: Readiness };
+type BundleStop = { shipmentId: string; reference: string; name: string; lat: number; lng: number; note: string; tellNumber: string };
 type Point = { lat: number; lng: number; address?: string; city?: string; state?: string; contactName?: string; contactPhone?: string };
 export type ClientFactory = (adapter: ApiAdapter, environment: 'sandbox' | 'live') => JamForteClient | GoCabyClient | null;
 /** Real clients from Worker secrets. The configured environment must match the provider row (no accidental live calls). */
@@ -93,6 +95,9 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
     if (status === s.provider_status && !u.payment && !u.delivered) return { outcome: 'ignored_duplicate_state', detail: 'No change.' };
     await t.query('UPDATE shipments SET provider_status=$2,provider_payment_status=coalesce($3,provider_payment_status),provider_status_at=GREATEST(provider_status_at,$4),provider_delivered_at=CASE WHEN $5 THEN coalesce(provider_delivered_at,$4) ELSE provider_delivered_at END WHERE id=$1',
       [s.id, status, u.payment, u.at, u.delivered]);
+    // Parcels collected on the same combined trip show the same courier status (custody still moves per parcel).
+    await t.query("UPDATE shipments m SET provider_status=$2,provider_status_at=GREATEST(m.provider_status_at,$3),provider_delivered_at=CASE WHEN $4 THEN coalesce(m.provider_delivered_at,$3) ELSE m.provider_delivered_at END FROM delivery_bundles b WHERE b.lead_shipment_id=$1 AND b.state='booked' AND m.bundle_id=b.id AND m.id<>$1",
+      [s.id, status, u.at, u.delivered]);
     const attention = status && (JAMFORTE_EXCEPTION_STATUSES as readonly string[]).includes(status) ? ' Needs admin attention.' : '';
     return { outcome: 'applied', detail: `${u.label}${status ? ` → ${status}` : ''}.${attention}` };
   }
@@ -117,6 +122,10 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       else if (o.status === 'ASSIGNED' || o.status === 'ACCEPTED') await notifyAdmins(t, `courier-rider:${s.id}:${o.trackingNumber}`, 'Courier assigned a rider', `GoCaby has a rider for ${s.reference}. Record the rider in Logistics so the customer gets the delivery code.`, key, origin, '/admin/logistics', false);
     }
     return r;
+  }
+  /** GOCABY_WEBHOOK_SECRET (copied from GoApp) wins over the secret Fendora stored after a rotation. */
+  function goCabySigningSecret(row: Pick<ApiRow, 'webhook_secret_sealed'>) {
+    return process.env.GOCABY_WEBHOOK_SECRET?.trim() || (row.webhook_secret_sealed ? String(unseal(row.webhook_secret_sealed, key)) : undefined);
   }
   function webhookSecret(row: Pick<ApiRow, 'webhook_secret_sealed'>) {
     return process.env.JAMFORTE_WEBHOOK_SECRET || (row.webhook_secret_sealed ? String(unseal(row.webhook_secret_sealed, key)) : undefined);
@@ -173,6 +182,48 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
     });
   }
 
+  /**
+   * The other parcels of a combined trip, in route order, each checked exactly like a single booking.
+   * Contact phones must be Nigerian (GoCaby's tellNumber).
+   */
+  async function bundleStops(t: Sql, bundleId: string, ids: string[]): Promise<BundleStop[]> {
+    const out: BundleStop[] = [];
+    for (const sid of ids) {
+      const m = (await t.query<{ id: string; reference: string; state: string; bundle_id: string | null; booking_reference: string | null; declared_value_confirmed_at: Date | null; risk_class: string; risk_approved_at: Date | null; pickup_point: Point | null; payment_verified: boolean }>(
+        'SELECT s.id,s.reference,s.state,s.bundle_id,s.booking_reference,s.declared_value_confirmed_at,s.risk_class,s.risk_approved_at,s.pickup_point,o.payment_verified FROM shipments s JOIN order_requests o ON o.id=s.order_id WHERE s.id=$1 FOR UPDATE OF s', [sid])).rows[0];
+      const label = m?.reference ?? 'a parcel';
+      if (!m || m.bundle_id !== bundleId) fail(409, 'BUNDLE_CHANGED', 'The combined delivery changed. Reload it.');
+      if (!m.payment_verified) fail(409, 'BUNDLE_NOT_PAID', `${label} is not paid yet. The combined trip is booked once every gift is paid.`);
+      if (m.state !== 'ready_for_pickup') fail(409, 'BUNDLE_NOT_READY', `${label} is not ready for pickup yet.`);
+      if (m.booking_reference || (await t.query("SELECT 1 FROM shipment_api_bookings WHERE shipment_id=$1 AND status IN ('pending','uncertain','confirmed')", [m.id])).rows.length) fail(409, 'ALREADY_BOOKED', `${label} already has a booking.`);
+      if (!m.declared_value_confirmed_at) fail(409, 'DECLARED_VALUE_UNCONFIRMED', `Confirm the declared value of ${label} first.`);
+      if (m.risk_class === 'blocked' || (m.risk_class === 'review' && !m.risk_approved_at)) fail(409, 'RISK_REVIEW_REQUIRED', `${label} needs an approved risk review first.`);
+      const p = m.pickup_point, phone = nigerianPhone(p?.contactPhone);
+      if (!p?.address || !p.contactName || !phone) fail(409, 'ROUTE_POINTS_REQUIRED', `Record the pickup address and a Nigerian contact phone on ${label} first.`);
+      out.push({ shipmentId: m.id, reference: m.reference, name: `${p.address}, ${p.city ?? 'Abuja'}`, lat: p.lat, lng: p.lng, note: `Collect Fendora parcel ${m.reference} from ${p.contactName}.`, tellNumber: phone });
+    }
+    return out;
+  }
+  /**
+   * GoCaby: PUT /webhooks {url}, then rotate the signing secret and keep it sealed. If GoCaby's reply does
+   * not carry the secret, Fendora says so and the admin sets GOCABY_WEBHOOK_SECRET from GoApp instead.
+   */
+  async function registerGoCabyWebhook(by: string, row: ApiRow, input: Record<string, unknown>) {
+    const url = text(input.url, 'webhook URL', 10, 300);
+    if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\/api\/logistics\/webhooks\/gocaby$/i.test(url) || /localhost|127\.0\.0\.1/i.test(url)) fail(400, 'INVALID_INPUT', 'Use the public https address ending in /api/logistics/webhooks/gocaby.');
+    const c = gocaby(row);
+    await c.setWebhook(url).catch(providerFail);
+    let stored = false;
+    if (input.rotateSecret === true) {
+      if (process.env.GOCABY_WEBHOOK_SECRET) fail(409, 'WEBHOOK_SECRET_PINNED', 'A GOCABY_WEBHOOK_SECRET Worker secret is set; remove it before rotating from admin.');
+      const fresh = await c.rotateWebhookSecret().catch(providerFail);
+      if (fresh) { await db.query('UPDATE logistics_provider_api SET webhook_secret_sealed=$2 WHERE provider_id=$1', [row.provider_id, seal(fresh, key)]); stored = true; }
+    }
+    await db.query('UPDATE logistics_provider_api SET webhook_url=$2,webhook_registered_at=$3,updated_by=$4,updated_at=now(),version=version+1 WHERE provider_id=$1', [row.provider_id, url, new Date(now()), by]);
+    await db.transaction(t => providerAudit(t, by, 'logistics_webhook_registered', `${row.provider_id} ${url}${stored ? ' (signing secret rotated and stored)' : ''}`));
+    return { url, registeredAt: new Date(now()), signingSecretStored: stored, signed: stored || !!goCabySigningSecret(row),
+      note: input.rotateSecret === true && !stored ? 'GoCaby rotated the secret but did not return it. Copy it from GoApp into the GOCABY_WEBHOOK_SECRET Worker secret.' : null };
+  }
   const service = {
     /** Admin: integration status, capabilities and last account check. Never returns credentials. */
     async status(secret: string | undefined, providerId: string) {
@@ -183,10 +234,11 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       return {
         providerId, adapter: row.adapter, capabilities: PROVIDER_ADAPTERS[row.adapter], environment: row.environment,
         credentialsConfigured: clients(row.adapter, row.environment) !== null, bookingsFlag: apiBookingsEnabled(row.adapter),
+        apiTokenConfigured: row.adapter === 'gocaby' ? !!goCabyConfigFromEnv()?.apiToken : null,
         readiness: row.adapter === 'gocaby' ? Object.entries(READINESS_ITEMS).map(([item, label]) => ({ item, label, at: row.readiness?.[item as keyof Readiness]?.at ?? null, note: row.readiness?.[item as keyof Readiness]?.note ?? null })) : [],
         bookingsPaused: row.bookings_paused, pausedReason: row.paused_reason, version: row.version,
         lastCheck: row.checked_at ? { at: row.checked_at, billingMode: row.billing_mode, dispatchSuspended: row.dispatch_suspended, receiverNotifications: row.receiver_notifications, snapshot: row.account_snapshot } : null,
-        webhook: { url: row.webhook_url, registeredAt: row.webhook_registered_at, secret: row.adapter === 'gocaby' ? (webhookTokenReady() ? 'url_token' : null) : process.env.JAMFORTE_WEBHOOK_SECRET ? 'worker_secret' : row.webhook_secret_sealed ? 'stored' : null },
+        webhook: { url: row.webhook_url, registeredAt: row.webhook_registered_at, secret: row.adapter === 'gocaby' ? (process.env.GOCABY_WEBHOOK_SECRET ? 'worker_secret' : row.webhook_secret_sealed ? 'stored' : webhookTokenReady() ? 'url_token' : null) : process.env.JAMFORTE_WEBHOOK_SECRET ? 'worker_secret' : row.webhook_secret_sealed ? 'stored' : null },
         openBookings: Object.fromEntries(open.map(r => [r.status, Number(r.n)])), webhooks7d: Object.fromEntries(hooks.map(r => [r.outcome, Number(r.n)])),
       };
     },
@@ -251,7 +303,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       if (!apiBookingsEnabled()) fail(409, 'API_BOOKINGS_DISABLED', 'API bookings are switched off (LOGISTICS_API_BOOKINGS).');
       const prep = await db.transaction(async t => {
         const by = await actor(t, secret, 'admin');
-        const s = (await t.query<{ id: string; order_id: string; provider_id: string; reference: string; state: string; version: number; delivery_mode: string; weight_grams: number | null; accepted_quote_id: string | null; declared_value_confirmed_at: Date | null; risk_class: string; risk_approved_at: Date | null; pickup_point: Point | null; delivery_point: Point | null; payment_verified: boolean; quote_provider: string | null; provider_cost: string | null; booking_reference: string | null; categories: string[]; provider_active: boolean }>(
+        const s = (await t.query<{ id: string; order_id: string; provider_id: string; reference: string; state: string; version: number; delivery_mode: string; bundle_id: string | null; weight_grams: number | null; accepted_quote_id: string | null; declared_value_confirmed_at: Date | null; risk_class: string; risk_approved_at: Date | null; pickup_point: Point | null; delivery_point: Point | null; payment_verified: boolean; quote_provider: string | null; provider_cost: string | null; booking_reference: string | null; categories: string[]; provider_active: boolean }>(
           `SELECT s.*,o.payment_verified,q.provider_id AS quote_provider,q.provider_cost_kobo AS provider_cost,p.active AS provider_active FROM shipments s JOIN order_requests o ON o.id=s.order_id JOIN logistics_providers p ON p.id=s.provider_id
            LEFT JOIN shipment_quotes q ON q.id=s.accepted_quote_id WHERE s.id=$1 FOR UPDATE OF s`, [shipmentId])).rows[0];
         if (!s) fail(404, 'NOT_FOUND', 'Shipment not found.');
@@ -261,6 +313,15 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         if (!s.provider_active) fail(409, 'PROVIDER_INACTIVE', 'This logistics provider is not active.');
         if (!apiBookingsEnabled(row.adapter)) fail(409, 'API_BOOKINGS_DISABLED', 'GoCaby bookings are switched off (GOCABY_BOOKINGS).');
         if (!PROVIDER_ADAPTERS[row.adapter].apiBooking) fail(409, 'PROVIDER_API_UNAVAILABLE', 'This provider has no booking API.');
+        // A gift in a combined delivery is booked once, from the bundle's first pickup, for the whole trip.
+        const bundle = s.bundle_id && bundlesEnabled() ? (await t.query<{ id: string; reference: string; state: string; lead_shipment_id: string | null; provider_cost_kobo: string | null; pickup_order: string[] }>("SELECT id,reference,state,lead_shipment_id,provider_cost_kobo,pickup_order FROM delivery_bundles WHERE id=$1 AND state IN ('quoted','booked') FOR UPDATE", [s.bundle_id])).rows[0] : undefined;
+        let extras: BundleStop[] = [];
+        if (bundle) {
+          if (bundle.state === 'booked') fail(409, 'ALREADY_BOOKED', `The combined trip ${bundle.reference} is already booked.`);
+          if (bundle.lead_shipment_id !== s.id) fail(409, 'BOOK_THE_BUNDLE', `This gift travels in combined delivery ${bundle.reference}. Book it from that delivery's first parcel.`);
+          if (!PROVIDER_ADAPTERS[row.adapter].multiStopBooking) fail(409, 'BUNDLE_MANUAL_BOOKING', `This courier's API cannot book a multi-stop trip. Book ${bundle.reference} with them by hand and record the rider on each parcel.`);
+          extras = await bundleStops(t, bundle.id, bundle.pickup_order.filter(x => x !== s.id));
+        }
         if (s.state !== 'ready_for_pickup') fail(409, 'NOT_READY_FOR_PICKUP', 'Book only when the vendor has marked the parcel ready for pickup after payment.');
         if (!s.payment_verified) fail(409, 'PAYMENT_REQUIRED', 'Payment must be verified before booking.');
         if (!s.accepted_quote_id || s.quote_provider !== s.provider_id) fail(409, 'QUOTE_REQUIRED', 'Record a provider-accepted quote for this provider first.');
@@ -290,14 +351,21 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         const id = randomUUID();
         await t.query("INSERT INTO shipment_api_bookings(id,shipment_id,provider_id,environment,status,request_digest,requested_by) VALUES($1,$2,$3,$4,'pending','',$5)", [id, s.id, s.provider_id, row.environment, by]);
         await audit(t, s.id, by, 'api_booking_started', `${row.environment} booking attempt ${id}`);
-        return { id, by, s, row, plan, callPhone };
+        return { id, by, s, row, plan, callPhone, bundle, extras };
       });
-      const { id, s, row, plan, callPhone } = prep;
+      const { id, s, row, plan, callPhone, bundle, extras } = prep;
       const finish = async (status: 'failed' | 'uncertain' | 'confirmed', patch: { code?: string; http?: number | null; excerpt?: unknown; fee?: number; providerOrderId?: string | null; tracking?: string | null; payment?: string | null }) => {
         await db.transaction(async t => {
           await t.query('UPDATE shipment_api_bookings SET status=$2,error_code=$3,http_status=$4,response_excerpt=$5,quoted_fee_kobo=coalesce($6,quoted_fee_kobo),provider_order_id=$7,tracking_number=$8,payment_status=$9,resolved_at=CASE WHEN $2 IN (\'failed\',\'confirmed\') THEN now() END WHERE id=$1',
             [id, status, patch.code ?? null, patch.http ?? null, patch.excerpt === undefined ? null : JSON.stringify(patch.excerpt), patch.fee ?? null, patch.providerOrderId ?? null, patch.tracking ?? null, patch.payment ?? null]);
           if (status === 'confirmed') await t.query('UPDATE shipments SET provider_order_id=$2,tracking_number=$3,provider_payment_status=$4,booking_reference=coalesce($2,$3),booked_at=now() WHERE id=$1', [s.id, patch.providerOrderId ?? null, patch.tracking ?? null, patch.payment ?? null]);
+          if (status === 'confirmed' && bundle) {
+            for (const x of extras) {
+              await t.query('UPDATE shipments SET booking_reference=$2,booked_at=now() WHERE id=$1', [x.shipmentId, `${patch.tracking ?? patch.providerOrderId}+${x.reference}`]);
+              await audit(t, x.shipmentId, prep.by, 'api_booking_confirmed', `Collected on combined trip ${bundle.reference} (tracking ${patch.tracking ?? '-'}, booked from ${s.reference}).`);
+            }
+            await t.query("UPDATE delivery_bundles SET state='booked',version=version+1,updated_at=now() WHERE id=$1", [bundle.id]);
+          }
           await audit(t, s.id, prep.by, `api_booking_${status}`, status === 'confirmed' ? `Provider order ${patch.providerOrderId ?? '-'}, tracking ${patch.tracking ?? '-'}` : `${patch.code ?? ''}`);
         });
       };
@@ -306,9 +374,14 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       const freshFee = async (): Promise<number> => {
         const quoteInput = { pickupLat: s.pickup_point!.lat, pickupLng: s.pickup_point!.lng, deliveryLat: s.delivery_point!.lat, deliveryLng: s.delivery_point!.lng, quantity: 1, weightKg: s.weight_grams! / 1000, itemName: `Fendora parcel ${s.reference}`, pickupState: s.pickup_point!.state ?? 'FCT', deliveryState: plan.state ?? 'FCT' };
         let fee: number | null;
-        try { fee = (await client(row).quote(quoteInput)).feeKobo; } catch (e) { return refuse(e instanceof ProviderCallError ? e.code : 'PROVIDER_ERROR', 'The provider quote could not be fetched.', 502); }
+        try {
+          fee = bundle && row.adapter === 'gocaby'
+            ? (await (client(row) as GoCabyClient).estimate({ name: 'Pickup, Abuja', lat: s.pickup_point!.lat, lng: s.pickup_point!.lng }, { name: 'Delivery, Abuja', lat: s.delivery_point!.lat, lng: s.delivery_point!.lng }, extras.map(x => ({ name: x.name, lat: x.lat, lng: x.lng })))).feeKobo
+            : (await client(row).quote(quoteInput)).feeKobo;
+        } catch (e) { return refuse(e instanceof ProviderCallError ? e.code : 'PROVIDER_ERROR', 'The provider quote could not be fetched.', 502); }
         if (fee === null) return refuse('PROVIDER_RESPONSE_UNRECOGNISED', 'The provider quote reply was not recognised.', 502);
-        if (fee > Number(s.provider_cost)) return refuse('QUOTE_CHANGED', `The provider now quotes ₦${(fee / 100).toLocaleString('en-NG')}, above the accepted cost. Amend the quote first.`);
+        const accepted = bundle ? Number(bundle.provider_cost_kobo) : Number(s.provider_cost);
+        if (fee > accepted) return refuse('QUOTE_CHANGED', `The provider now quotes ₦${(fee / 100).toLocaleString('en-NG')}, above the accepted cost. ${bundle ? 'Price the combined delivery again' : 'Amend the quote first'}.`);
         return fee;
       };
       const requestFor = (fee: number): OrderRequest => ({
@@ -326,7 +399,8 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       if (row.adapter === 'gocaby') {
         let c: GoCabyClient;
         try { c = gocaby(row); } catch { return refuse('PROVIDER_CREDENTIALS_MISSING', `No ${row.environment} credentials are configured for this provider.`, 503); }
-        const fee = await freshFee(), request = { ...requestFor(fee), reference: s.reference, landmark: plan.landmark, instructions: plan.instructions, surprise: s.delivery_mode === 'surprise', categories: s.categories };
+        const fee = await freshFee(), request = { ...requestFor(fee), reference: s.reference, landmark: plan.landmark, instructions: plan.instructions, surprise: s.delivery_mode === 'surprise', categories: s.categories,
+          ...(extras.length ? { extraPickups: extras.map(x => ({ name: x.name, lat: x.lat, lng: x.lng, note: x.note, tellNumber: x.tellNumber })), extraReferences: extras.map(x => x.reference) } : {}) };
         await recordRequest(request, fee);
         let created: Awaited<ReturnType<GoCabyClient['createShipment']>>;
         try { created = await c.createShipment(request); } catch (e) { return uncertain(e, fee); }
@@ -424,7 +498,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         check(b);
         return { by, b, row: await apiRow(t, b.provider_id) };
       });
-      if (PROVIDER_ADAPTERS[row.adapter].cancellation) {
+      if (row.adapter === 'gocaby') {
         if (!b.tracking_number || !b.provider_order_id) fail(409, 'NOT_BOOKED', 'This booking has no provider id and tracking number.');
         const c = gocaby(row), before = await c.track(b.tracking_number).catch(providerFail);
         if (before.status !== 'CANCELLED') {
@@ -440,12 +514,29 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
             return { status: 'unconfirmed' as const, message: 'GoCaby has not confirmed the cancellation, so the booking still stands. Do not book another courier; try again in a minute.' };
           }
         }
+      } else if (row.adapter === 'jamforte' && PROVIDER_ADAPTERS.jamforte.cancellation) {
+        if (!b.provider_order_id) fail(409, 'NOT_BOOKED', 'This booking has no JAM-Forte order id.');
+        const c = jamforte(row), before = await c.order(b.provider_order_id).catch(providerFail);
+        if (before.status !== 'CANCELLED') {
+          if (!before.status || !(JAMFORTE_CANCELLABLE as readonly string[]).includes(before.status)) fail(409, 'RIDER_ALREADY_ASSIGNED', `JAM-Forte reports ${before.status ?? 'no status'}, which their API cannot cancel. Call JAM-Forte, then try again.`);
+          await db.transaction(t => audit(t, b.shipment_id, by, 'api_cancel_requested', note));
+          const reply = await c.cancel(b.provider_order_id).catch(e => { if (e instanceof ProviderCallError && !e.uncertain) providerFail(e); return null; });
+          const after = reply?.status === 'CANCELLED' ? reply : await c.order(b.provider_order_id).catch(() => null);
+          if (after?.status !== 'CANCELLED') {
+            await db.transaction(t => audit(t, b.shipment_id, by, 'api_cancel_unconfirmed', `JAM-Forte still reports ${after?.status ?? 'no answer'}. The booking stands.`));
+            return { status: 'unconfirmed' as const, message: 'JAM-Forte has not confirmed the cancellation, so the booking still stands. Do not book another courier; try again in a minute.' };
+          }
+        }
       } else if (input.confirmedWithProvider !== true) fail(400, 'PROVIDER_CONFIRMATION_REQUIRED', 'This provider has no cancel API. Cancel with them first, then confirm it here.');
       return db.transaction(async t => {
         const now2 = (await load(t, true)).rows[0]; check(now2);
         await t.query("UPDATE shipment_api_bookings SET status='cancelled',resolved_by=$2,resolution_note=$3,resolved_at=now() WHERE id=$1", [b.id, by, note]);
         await t.query('UPDATE shipments SET provider_order_id=NULL,tracking_number=NULL,provider_status=NULL,provider_payment_status=NULL,provider_status_at=NULL,provider_delivered_at=NULL,provider_pin_sealed=NULL,booking_reference=NULL,private_rider=NULL,booked_at=NULL WHERE id=$1', [b.shipment_id]);
         await audit(t, b.shipment_id, by, 'api_booking_cancelled', note);
+        // A cancelled combined trip frees every parcel on it; the bundle can be booked again.
+        const trip = (await t.query<{ id: string }>("UPDATE delivery_bundles SET state='quoted',version=version+1,updated_at=now() WHERE lead_shipment_id=$1 AND state='booked' RETURNING id", [b.shipment_id])).rows[0];
+        if (trip) for (const m of (await t.query<{ id: string }>("UPDATE shipments SET booking_reference=NULL,booked_at=NULL,provider_status=NULL,provider_status_at=NULL,provider_delivered_at=NULL WHERE bundle_id=$1 AND id<>$2 AND state IN ('ready_for_pickup','preparing_parcel','cancelled','incident_under_investigation') RETURNING id", [trip.id, b.shipment_id])).rows)
+          await audit(t, m.id, by, 'api_booking_cancelled', `Combined trip cancelled: ${note}`);
         return { status: 'cancelled' as const };
       });
     },
@@ -468,11 +559,11 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       return { bookings, webhooks, courier };
     },
 
-    /** Admin: point the provider's webhooks at Fendora with a fresh secret that Fendora generates and keeps sealed. */
+    /** Admin: point the provider's webhooks at Fendora (JAM-Forte: a fresh secret Fendora generates and keeps sealed). */
     async registerWebhook(secret: string | undefined, providerId: string, input: Record<string, unknown>) {
       const by = await db.transaction(t => actor(t, secret, 'admin'));
       const row = await db.transaction(t => apiRow(t, providerId));
-      if (row.adapter !== 'jamforte') fail(409, 'WEBHOOK_SET_BY_PROVIDER', 'GoCaby sets the webhook address when it onboards you. Send it to their team.');
+      if (row.adapter === 'gocaby') return registerGoCabyWebhook(by, row, input);
       const url = text(input.url, 'webhook URL', 10, 300);
       if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}\/api\/logistics\/webhooks\/jamforte$/i.test(url) || /localhost|127\.0\.0\.1/i.test(url)) fail(400, 'INVALID_INPUT', 'Use the public https address ending in /api/logistics/webhooks/jamforte.');
       if (process.env.JAMFORTE_WEBHOOK_SECRET) fail(409, 'WEBHOOK_SECRET_PINNED', 'A JAMFORTE_WEBHOOK_SECRET Worker secret is set; remove it before registering from admin.');
@@ -482,11 +573,18 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         [providerId, res.url, seal(fresh, key), new Date(now()), by]);
       return { url: res.url, registeredAt: new Date(now()) };
     },
-    /** Admin: the provider's current webhook configuration (never its secret). */
+    /** Admin: the provider's current webhook configuration (never its secret). GoCaby: recent deliveries instead. */
     async webhookConfig(secret: string | undefined, providerId: string) {
       await db.transaction(t => actor(t, secret, 'admin'));
       const row = await db.transaction(t => apiRow(t, providerId));
+      if (row.adapter === 'gocaby') return { url: row.webhook_url, registeredAt: row.webhook_registered_at, signed: !!goCabySigningSecret(row), deliveries: await gocaby(row).webhookDeliveries().catch(providerFail) };
       return jamforte(row).webhook().catch(providerFail);
+    },
+    /** Admin: ask GoCaby to send a test delivery to the registered address. */
+    async testWebhook(secret: string | undefined, providerId: string) {
+      await db.transaction(t => actor(t, secret, 'admin'));
+      const row = await db.transaction(t => apiRow(t, providerId));
+      return gocaby(row).testWebhook().catch(providerFail);
     },
     /** Admin: read the order from the provider and record its status (works without webhooks). */
     async refreshShipment(secret: string | undefined, shipmentId: string) {
@@ -544,16 +642,28 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       if (!row || (row.adapter !== 'jamforte' && row.adapter !== 'gocaby')) fail(404, 'NOT_FOUND', 'Unknown provider.');
       if (rawBody.length > 256 * 1024) fail(413, 'TOO_LARGE', 'Payload too large.');
       if (row.adapter === 'gocaby') {
-        // Unsigned. The token in the address only keeps strangers from filling the table; the status in
-        // the body is never used.
-        const expected = process.env.GOCABY_WEBHOOK_TOKEN?.trim() ?? '', given = urlToken ?? '';
-        if (!webhookTokenReady() || given.length !== expected.length || !timingSafeEqual(createHash('sha256').update(given).digest(), createHash('sha256').update(expected).digest())) fail(401, 'INVALID_TOKEN', 'Webhook could not be accepted.');
+        // Signed (GoApp, 23 Dec 2026) once a signing secret is configured: X-GoApp-Signature over
+        // "<X-GoApp-Timestamp>.<raw body>", five-minute window, X-GoApp-Delivery as the dedupe key.
+        // Without a secret, the older address token is the only check. Either way the status in the body
+        // is never used: Fendora reads it back from GoCaby.
+        const signing = goCabySigningSecret(row);
+        if (signing) {
+          if (!verifyGoCabySignature(rawBody, headers.get('x-goapp-timestamp'), headers.get('x-goapp-signature'), signing, now())) fail(401, 'INVALID_SIGNATURE', 'Webhook could not be verified.');
+        } else {
+          const expected = process.env.GOCABY_WEBHOOK_TOKEN?.trim() ?? '', given = urlToken ?? '';
+          if (!webhookTokenReady() || given.length !== expected.length || !timingSafeEqual(createHash('sha256').update(given).digest(), createHash('sha256').update(expected).digest())) fail(401, 'INVALID_TOKEN', 'Webhook could not be accepted.');
+        }
         let g: ReturnType<typeof parseGoCabyWebhook>;
         try { g = parseGoCabyWebhook(rawBody); } catch { fail(400, 'INVALID_JSON', 'Body is not JSON.'); }
-        if (!g.shipmentId && !g.trackingNumber) fail(400, 'INVALID_INPUT', 'No shipment in the payload.');
-        const dedupe = `sha256:${createHash('sha256').update([g.shipmentId, g.trackingNumber, g.rawStatus, g.rawUpdatedAt].join('|')).digest('hex')}`;
-        return (await db.query<{ id: string }>("INSERT INTO logistics_webhook_events(id,provider_id,dedupe_key,event_type,provider_order_id,tracking_number,event_at,sealed_body) VALUES($1,$2,$3,'status_hint',$4,$5,$6,$7) ON CONFLICT(provider_id,dedupe_key) DO NOTHING RETURNING id",
-          [randomUUID(), providerId, dedupe, g.shipmentId, g.trackingNumber, g.updatedAt, seal(rawBody, key)])).rows[0]?.id ?? null;
+        const event = (headers.get('x-goapp-event') ?? '').trim().slice(0, 60);
+        // GoApp's own test delivery: verified and stored, nothing to look up.
+        if (!g.shipmentId && !g.trackingNumber && !/test|ping/i.test(event)) fail(400, 'INVALID_INPUT', 'No shipment in the payload.');
+        const delivery = (headers.get('x-goapp-delivery') ?? '').trim();
+        const dedupe = signing && /^[\w.:-]{6,100}$/.test(delivery) ? `delivery:${delivery}` : `sha256:${createHash('sha256').update([g.shipmentId, g.trackingNumber, g.rawStatus, g.rawUpdatedAt].join('|')).digest('hex')}`;
+        const type = !g.shipmentId && !g.trackingNumber ? 'test' : 'status_hint';
+        const id = (await db.query<{ id: string }>("INSERT INTO logistics_webhook_events(id,provider_id,dedupe_key,event_type,provider_order_id,tracking_number,event_at,sealed_body,outcome,detail) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(provider_id,dedupe_key) DO NOTHING RETURNING id",
+          [randomUUID(), providerId, dedupe, type, g.shipmentId, g.trackingNumber, g.updatedAt, seal(rawBody, key), type === 'test' ? 'ignored_duplicate_state' : 'received', type === 'test' ? `GoApp test delivery${event ? ` (${event})` : ''} verified.` : null])).rows[0]?.id ?? null;
+        return type === 'test' ? null : id;
       }
       if (!verifyJamForteSignature(rawBody, headers.get('x-jamforte-signature'), webhookSecret(row), now())) fail(401, 'INVALID_SIGNATURE', 'Webhook could not be verified.');
       let parsed;
@@ -582,6 +692,9 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         const parsed = parseWebhook(unseal(e.sealed_body, key) as string);
         if (e.event_type.startsWith('billing.')) {
           if (e.event_type === 'billing.invoice_overdue') await t.query('UPDATE logistics_provider_api SET dispatch_suspended=true WHERE provider_id=$1', [e.provider_id]);
+          const origin = process.env.APP_ORIGIN;
+          if (origin && (e.event_type === 'billing.invoice_due' || e.event_type === 'billing.invoice_overdue')) await notifyAdmins(t, `courier-billing:${e.id}`, e.event_type === 'billing.invoice_due' ? 'Courier invoice due' : 'Courier invoice OVERDUE: dispatch suspended',
+            e.event_type === 'billing.invoice_due' ? 'JAM-Forte closed a billing cycle. Open Logistics > Invoices, run "Check courier invoices" and pay within the agreed days.' : 'JAM-Forte suspended rider dispatch because an invoice is overdue. Settle it with JAM-Forte, then check the account again.', key, origin, '/admin/logistics');
           return done('billing_recorded', e.event_type === 'billing.invoice_overdue' ? 'Dispatch suspended by provider (overdue invoice).' : 'Invoice due: record it under Invoices.');
         }
         if (!e.event_type.startsWith('order.')) return done('unmatched', `Unknown event type ${e.event_type}.`);
@@ -610,9 +723,28 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       const at = new Date(now()), out = { stuck: 0, hints: 0, checked: 0, changed: 0, failed: 0 };
       const stuck = (await db.query<{ id: string; shipment_id: string }>("UPDATE shipment_api_bookings SET status='uncertain',error_code='INTERRUPTED' WHERE status='pending' AND created_at<$1 RETURNING id,shipment_id", [new Date(at.getTime() - STUCK_BOOKING_MINUTES * 60000)])).rows;
       for (const b of stuck) { await db.transaction(t => audit(t, b.shipment_id, null, 'api_booking_uncertain', 'The booking was interrupted before the provider’s answer was saved.')); out.stuck++; }
-      const rows = (await db.query<ApiRow>("SELECT * FROM logistics_provider_api WHERE adapter='gocaby'")).rows;
+      const rows = (await db.query<ApiRow>("SELECT * FROM logistics_provider_api WHERE adapter IN ('gocaby','jamforte')")).rows;
       for (const row of rows) {
         if (!clients(row.adapter, row.environment)) continue;
+        if (row.adapter === 'jamforte') {
+          // Webhooks are signed and applied directly; this read covers the ones that never arrive.
+          const due = (await db.query<{ id: string; provider_order_id: string }>(`SELECT id,provider_order_id FROM shipments WHERE provider_id=$1 AND provider_order_id IS NOT NULL AND provider_delivered_at IS NULL AND (provider_status IS NULL OR provider_status <> ALL($4))
+            AND state NOT IN ('delivery_verified','returned','cancelled') AND (provider_checked_at IS NULL OR provider_checked_at<$2) ORDER BY provider_checked_at NULLS FIRST LIMIT $3`, [row.provider_id, new Date(at.getTime() - SYNC_EVERY_MINUTES * 60000), limit, JAMFORTE_EXCEPTION_STATUSES as unknown as string[]])).rows;
+          for (const d of due) {
+            try {
+              const o = await jamforte(row).order(d.provider_order_id);
+              const r = await db.transaction(async t => {
+                const s = (await t.query<ShipmentStatusRow & { provider_order_id: string | null }>('SELECT id,provider_status_at,provider_delivered_at,provider_status,provider_order_id FROM shipments WHERE id=$1 FOR UPDATE', [d.id])).rows[0];
+                await t.query('UPDATE shipments SET provider_checked_at=$2 WHERE id=$1', [d.id, at]);
+                if (s.provider_order_id !== d.provider_order_id) return { outcome: 'ignored_stale' };
+                const when = o.updatedAt && !Number.isNaN(o.updatedAt.getTime()) ? o.updatedAt : at;
+                return applyProviderUpdate(t, s, { status: o.status, payment: o.paymentStatus, at: when, delivered: o.status === 'DELIVERED', label: 'Background check' });
+              });
+              out.checked++; if (r.outcome === 'applied') out.changed++;
+            } catch { out.failed++; await db.query('UPDATE shipments SET provider_checked_at=$2 WHERE id=$1', [d.id, at]); }
+          }
+          continue;
+        }
         const hints = (await db.query<{ id: string }>("SELECT id FROM logistics_webhook_events WHERE provider_id=$1 AND outcome='received' AND received_at<$2 ORDER BY attempts,received_at LIMIT $3", [row.provider_id, new Date(at.getTime() - 60000), limit])).rows;
         for (const h of hints) { await processHint(h.id).catch(() => { out.failed++; }); out.hints++; }
         const due = (await db.query<{ id: string; tracking_number: string }>(`SELECT id,tracking_number FROM shipments WHERE provider_id=$1 AND tracking_number IS NOT NULL AND provider_delivered_at IS NULL AND provider_status IS DISTINCT FROM 'CANCELLED'
@@ -636,9 +768,19 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
      */
     async reconcileBookings(secret: string | undefined, providerId: string) {
       await db.transaction(t => actor(t, secret, 'admin'));
-      const row = await db.transaction(t => apiRow(t, providerId)), c = gocaby(row);
-      const theirs: GoCabyShipment[] = []; let pages = 1, page = 0;
-      for (; page < Math.min(pages, 10); page++) { const r = await c.list({ page, size: 50 }).catch(providerFail); pages = r.totalPages; theirs.push(...r.shipments); }
+      const row = await db.transaction(t => apiRow(t, providerId));
+      type Theirs = { providerOrderId: string | null; trackingNumber: string | null; status: string | null; rawStatus: string | null; feeKobo: number | null; reference: string | null };
+      const theirs: Theirs[] = []; let pages = 1, page = 0, track: (n: string, id: string | null) => Promise<Theirs>;
+      if (row.adapter === 'jamforte') {
+        const j = jamforte(row), shape = (o: ReturnType<typeof parseProviderOrder>): Theirs => ({ ...o, rawStatus: o.status });
+        for (page = 1; page <= Math.min(pages, 10); page++) { const r = await j.orders(page, 50).catch(providerFail); pages = r.totalPages; theirs.push(...r.orders.map(shape)); }
+        page--; // keep "page >= pages" meaning every page was read
+        track = async (_n, id) => { if (!id) throw new ProviderCallError('PROVIDER_NOT_FOUND', 'No JAM-Forte order id.', 404, false); return shape(await j.order(id)); };
+      } else {
+        const c = gocaby(row);
+        for (; page < Math.min(pages, 10); page++) { const r = await c.list({ page, size: 50 }).catch(providerFail); pages = r.totalPages; theirs.push(...r.shipments); }
+        track = n => c.track(n);
+      }
       const ours = (await db.query<{ booking_id: string; shipment_id: string; reference: string; status: string; provider_order_id: string | null; tracking_number: string | null; quoted_fee_kobo: string | null; state: string }>(
         `SELECT b.id AS booking_id,b.shipment_id,s.reference,b.status,b.provider_order_id,b.tracking_number,b.quoted_fee_kobo,s.state FROM shipment_api_bookings b JOIN shipments s ON s.id=b.shipment_id
          WHERE b.provider_id=$1 AND b.environment=$2 AND b.status IN ('confirmed','cancelled','uncertain') ORDER BY b.created_at DESC LIMIT 200`, [providerId, row.environment])).rows;
@@ -653,20 +795,79 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
           // The sandbox list leaves some shipments out, so ask for the missing ones by tracking number.
           if (direct >= 20) { unchecked++; continue; }
           direct++;
-          try { t = await c.track(b.tracking_number); } catch (e) { if (e instanceof ProviderCallError && e.code === 'PROVIDER_NOT_FOUND') add('MISSING_AT_PROVIDER', 'GoCaby does not have this booking.'); else unchecked++; continue; }
+          try { t = await track(b.tracking_number, b.provider_order_id); } catch (e) { if (e instanceof ProviderCallError && (e.code === 'PROVIDER_NOT_FOUND' || e.status === 404)) add('MISSING_AT_PROVIDER', 'The courier does not have this booking.'); else unchecked++; continue; }
         }
-        if (!t) { add('MISSING_AT_PROVIDER', 'GoCaby does not have this booking.'); continue; }
+        if (!t) { add('MISSING_AT_PROVIDER', 'The courier does not have this booking.'); continue; }
         if (t.providerOrderId) seen.add(t.providerOrderId);
         const active = t.status !== null && t.status !== 'CANCELLED' && t.status !== 'DELIVERED';
-        if (b.status === 'cancelled' && t.status !== 'CANCELLED') add('STILL_ACTIVE_AT_PROVIDER', `Cancelled in Fendora but GoCaby says ${t.status ?? t.rawStatus}. A rider may still come.`);
-        if (b.status === 'confirmed' && t.status === 'CANCELLED' && !['returned', 'delivery_verified'].includes(b.state)) add('CANCELLED_AT_PROVIDER', 'GoCaby cancelled this booking. Release it and choose a courier again.');
-        if (b.status === 'confirmed' && b.state === 'cancelled' && active) add('SHIPMENT_CANCELLED', 'The Fendora shipment is cancelled but the GoCaby booking is still open. Cancel it.');
-        if (b.status === 'confirmed' && b.state === 'delivery_verified' && t.status !== 'DELIVERED') add('STATUS_MISMATCH', `Fendora verified the delivery but GoCaby says ${t.status ?? t.rawStatus}.`);
-        if (b.quoted_fee_kobo !== null && t.feeKobo !== null && t.feeKobo !== Number(b.quoted_fee_kobo)) add('FEE_MISMATCH', `GoCaby charged ${naira(t.feeKobo)}; Fendora booked at ${naira(Number(b.quoted_fee_kobo))}.`);
+        if (b.status === 'cancelled' && t.status !== 'CANCELLED') add('STILL_ACTIVE_AT_PROVIDER', `Cancelled in Fendora but the courier says ${t.status ?? t.rawStatus}. A rider may still come.`);
+        if (b.status === 'confirmed' && t.status === 'CANCELLED' && !['returned', 'delivery_verified'].includes(b.state)) add('CANCELLED_AT_PROVIDER', 'The courier cancelled this booking. Release it and choose a courier again.');
+        if (b.status === 'confirmed' && b.state === 'cancelled' && active) add('SHIPMENT_CANCELLED', 'The Fendora shipment is cancelled but the courier booking is still open. Cancel it.');
+        if (b.status === 'confirmed' && b.state === 'delivery_verified' && t.status !== 'DELIVERED') add('STATUS_MISMATCH', `Fendora verified the delivery but the courier says ${t.status ?? t.rawStatus}.`);
+        if (b.quoted_fee_kobo !== null && t.feeKobo !== null && t.feeKobo !== Number(b.quoted_fee_kobo)) add('FEE_MISMATCH', `The courier charged ${naira(t.feeKobo)}; Fendora booked at ${naira(Number(b.quoted_fee_kobo))}.`);
       }
       // A GoCaby shipment carrying a Fendora reference that Fendora never recorded: a possible duplicate.
-      for (const t of theirs) if (t.reference && t.providerOrderId && !seen.has(t.providerOrderId) && t.status !== 'CANCELLED') issues.push({ code: 'UNKNOWN_TO_FENDORA', reference: t.reference, shipmentId: null, trackingNumber: t.trackingNumber, message: `GoCaby has an open shipment for ${t.reference} that Fendora did not record. Possible duplicate.` });
+      for (const t of theirs) if (t.reference && t.providerOrderId && !seen.has(t.providerOrderId) && t.status !== 'CANCELLED') issues.push({ code: 'UNKNOWN_TO_FENDORA', reference: t.reference, shipmentId: null, trackingNumber: t.trackingNumber, message: `The courier has an open booking for ${t.reference} that Fendora did not record. Possible duplicate.` });
       return { environment: row.environment, providerShipments: theirs.length, fendoraBookings: ours.length, complete: page >= pages && unchecked === 0, unchecked, issues };
+    },
+    /**
+     * Admin: JAM-Forte postpaid invoices against Fendora's own bookings. Reads GET /v1/partner/billing
+     * and the partner order list (each order names its settlementInvoiceId). With import=true, an invoice
+     * Fendora has not recorded yet is copied into Invoices (status "received") with one line per courier
+     * order, so it can be reconciled and paid there. Never pays anything and never marks an invoice paid.
+     */
+    async reconcileInvoices(secret: string | undefined, providerId: string, input: Record<string, unknown> = {}) {
+      const by = await db.transaction(t => actor(t, secret, 'admin'));
+      const row = await db.transaction(t => apiRow(t, providerId));
+      const c = jamforte(row), billing = await c.billing().catch(providerFail);
+      const orders: Array<ReturnType<typeof parseProviderOrder>> = []; let pages = 1, page = 1;
+      for (; page <= Math.min(pages, 10); page++) { const r = await c.orders(page, 50).catch(providerFail); pages = r.totalPages; orders.push(...r.orders); }
+      const ours = (await db.query<{ shipment_id: string; reference: string; status: string; provider_order_id: string | null; tracking_number: string | null; quoted_fee_kobo: string | null; state: string }>(
+        `SELECT b.shipment_id,s.reference,b.status,b.provider_order_id,b.tracking_number,b.quoted_fee_kobo,s.state FROM shipment_api_bookings b JOIN shipments s ON s.id=b.shipment_id
+         WHERE b.provider_id=$1 AND b.environment=$2 AND b.status IN ('confirmed','cancelled') AND b.provider_order_id IS NOT NULL`, [providerId, row.environment])).rows;
+      const byOrder = new Map(ours.map(o => [o.provider_order_id!, o]));
+      const naira = (k: number) => `₦${(k / 100).toLocaleString('en-NG')}`;
+      const imported: string[] = [];
+      const invoices = [];
+      for (const inv of billing.invoices) {
+        const lines = orders.filter(o => o.settlementInvoiceId === inv.id);
+        const issues: string[] = [];
+        const linesKobo = lines.reduce((n, o) => n + (o.status === 'CANCELLED' ? 0 : o.feeKobo ?? 0), 0);
+        if (inv.totalKobo !== null && inv.totalKobo !== linesKobo) issues.push(`Invoice total ${naira(inv.totalKobo)} differs from its active orders (${naira(linesKobo)}). Ask JAM-Forte whether cancelled orders are charged.`);
+        if (inv.orderCount !== null && inv.orderCount !== lines.length) issues.push(`JAM-Forte counts ${inv.orderCount} orders; Fendora found ${lines.length} in the order list.`);
+        const detail = lines.map(o => {
+          const mine = o.providerOrderId ? byOrder.get(o.providerOrderId) : undefined;
+          if (!mine) issues.push(`${o.trackingNumber ?? o.providerOrderId}: not booked through Fendora's API (manual booking or unknown). Check before paying.`);
+          else {
+            if (mine.quoted_fee_kobo !== null && o.feeKobo !== null && Number(mine.quoted_fee_kobo) !== o.feeKobo) issues.push(`${mine.reference}: charged ${naira(o.feeKobo)}, booked at ${naira(Number(mine.quoted_fee_kobo))}.`);
+            if (o.status === 'CANCELLED' && mine.status === 'confirmed') issues.push(`${mine.reference}: cancelled at JAM-Forte but still booked in Fendora.`);
+          }
+          return { providerOrderId: o.providerOrderId, trackingNumber: o.trackingNumber, status: o.status, feeKobo: o.feeKobo, shipmentId: mine?.shipment_id ?? null, reference: mine?.reference ?? o.reference };
+        });
+        const recorded = (await db.query<{ id: string; status: string; total_kobo: string }>('SELECT id,status,total_kobo FROM provider_invoices WHERE provider_id=$1 AND invoice_number=$2 ORDER BY created_at LIMIT 1', [providerId, inv.invoiceNumber])).rows[0];
+        if (recorded && inv.totalKobo !== null && Number(recorded.total_kobo) !== inv.totalKobo && inv.status === 'OPEN') issues.push(`Recorded at ${naira(Number(recorded.total_kobo))}; the open invoice is now ${naira(inv.totalKobo)}. It is still collecting orders.`);
+        if (inv.status === 'PAID' && recorded && recorded.status !== 'paid') issues.push('JAM-Forte says this invoice is paid; record the payment reference in Invoices.');
+        if (inv.status === 'OVERDUE') issues.push('OVERDUE: JAM-Forte suspends rider dispatch until it is settled.');
+        let recordedId = recorded?.id ?? null;
+        // Only a closed cycle is imported: an OPEN invoice still changes as orders are added.
+        if (!recorded && input.import === true && inv.status !== 'OPEN' && inv.totalKobo !== null && inv.periodStart && inv.periodEnd && inv.dueDate) {
+          recordedId = await db.transaction(async t => {
+            await t.query('SELECT provider_id FROM logistics_provider_api WHERE provider_id=$1 FOR UPDATE', [providerId]);
+            const again = (await t.query<{ id: string }>('SELECT id FROM provider_invoices WHERE provider_id=$1 AND invoice_number=$2', [providerId, inv.invoiceNumber])).rows[0];
+            if (again) return again.id;
+            const id = randomUUID(), day = (v: string) => v.slice(0, 10);
+            await t.query("INSERT INTO provider_invoices(id,provider_id,invoice_number,period_start,period_end,total_kobo,received_on,due_on,status,status_note,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'received',$9,$10)",
+              [id, providerId, inv.invoiceNumber, day(inv.periodStart!), day(inv.periodEnd!), inv.totalKobo, new Date(now()).toISOString().slice(0, 10), day(inv.dueDate!), `Imported from JAM-Forte (${inv.status}, ${row.environment}).`, by]);
+            for (const l of detail) if (l.feeKobo !== null) await t.query('INSERT INTO provider_invoice_lines(id,invoice_id,booking_reference,shipment_id,amount_kobo,description,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)',
+              [randomUUID(), id, l.trackingNumber, l.shipmentId, l.status === 'CANCELLED' ? 0 : l.feeKobo, `JAM-Forte ${l.trackingNumber ?? l.providerOrderId} (${l.status ?? 'unknown'})${l.reference ? ` for ${l.reference}` : ''}`.slice(0, 300), by]);
+            await providerAudit(t, by, 'logistics_invoice_imported', `${providerId} ${inv.invoiceNumber} ${naira(inv.totalKobo!)}`);
+            return id;
+          });
+          imported.push(inv.invoiceNumber);
+        }
+        invoices.push({ ...inv, recordedId, recordedStatus: recorded?.status ?? null, orders: detail, issues });
+      }
+      return { environment: row.environment, billingMode: billing.billingMode, settlementCycle: billing.settlementCycle, gracePeriodDays: billing.gracePeriodDays, nextSettlementDate: billing.nextSettlementDate, dispatchSuspended: billing.dispatchSuspended, complete: page > pages, imported, invoices };
     },
     /**
      * JAM-Forte can send order.created before our booking call returns, so the event is stored as

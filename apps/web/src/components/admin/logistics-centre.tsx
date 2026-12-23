@@ -7,8 +7,9 @@ import { allowedNext, SHIPMENT_STATE_LABELS, type ShipmentState } from '../../li
 import styles from './logistics-centre.module.css';
 import { CourierApi, ProviderApiCard } from './logistics-api-panel';
 import { CourierChoice } from './courier-choice';
+import { DeliveryBundles } from './delivery-bundles';
 
-type Tab = 'shipments' | 'pricing' | 'invoices' | 'performance' | 'retention';
+type Tab = 'shipments' | 'bundles' | 'pricing' | 'invoices' | 'performance' | 'retention';
 const BUCKETS: [string, string][] = [['active', 'Active'], ['pending_quotes', 'Pending quotes'], ['awaiting_pickup', 'Awaiting pickup'], ['in_delivery', 'In delivery'], ['exceptions', 'Exceptions'], ['high_value', 'High value'], ['verified', 'Verified'], ['all', 'All']];
 const naira = (kobo: number | null | undefined) => kobo === null || kobo === undefined ? '—' : `₦${(kobo / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`;
 const toKobo = (value: FormDataEntryValue | null) => Math.round(Number(value ?? 0) * 100);
@@ -31,9 +32,10 @@ export function LogisticsCentre() {
     {enabled === null && <p>Loading…</p>}
     {enabled === false && <div className={styles.callout}><b>Logistics is switched off</b><p>Set <code>LOGISTICS_ENABLED=true</code> on the Worker after migrations 022 to 026 are applied. Checkout and orders are not affected either way.</p></div>}
     {enabled && <>
-      <nav className={styles.tabs} aria-label="Logistics sections">{(['shipments', 'pricing', 'invoices', 'performance', 'retention'] as Tab[]).map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{{ shipments: 'Shipments', pricing: 'Providers & pricing', invoices: 'Invoices', performance: 'Performance & margin', retention: 'Data retention' }[t]}</button>)}</nav>
+      <nav className={styles.tabs} aria-label="Logistics sections">{(['shipments', 'bundles', 'pricing', 'invoices', 'performance', 'retention'] as Tab[]).map(t => <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{{ shipments: 'Shipments', bundles: 'Combined deliveries', pricing: 'Providers & pricing', invoices: 'Invoices', performance: 'Performance & margin', retention: 'Data retention' }[t]}</button>)}</nav>
       {error && <div className={styles.error} role="alert">{error}</div>}
       {tab === 'shipments' && <Shipments providers={providers} />}
+      {tab === 'bundles' && <DeliveryBundles providers={providers} />}
       {tab === 'pricing' && <Pricing providers={providers} reload={loadProviders} />}
       {tab === 'invoices' && <Invoices providers={providers} />}
       {tab === 'performance' && <Performance providers={providers} />}

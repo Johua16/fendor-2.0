@@ -160,8 +160,8 @@ export function logisticsCompare(db: Database, key: string, clients: ClientFacto
       });
     },
     /**
-     * Separate deliveries against one route that collects from every vendor. An estimate only: GoCaby
-     * documents multi-stop for estimates, not for bookings, so nothing here can be booked.
+     * Separate deliveries against one route that collects from every vendor. An estimate only: one trip
+     * is booked through a combined delivery (logistics-bundles.ts), never from here.
      */
     async compareRoutes(secret: string | undefined, input: Record<string, unknown>) {
       const ids = Array.isArray(input.shipmentIds) ? [...new Set(input.shipmentIds.map(uuid))] : [];
@@ -193,7 +193,7 @@ export function logisticsCompare(db: Database, key: string, clients: ClientFacto
         separate: { totalKobo: separateKobo, longestMinutes: Math.max(...separate.map(e => e.durationMinutes ?? 0)) || null, legs: separate.map((e, i) => ({ reference: rows[i].reference, from: pickups[i].name, feeKobo: e.feeKobo, durationMinutes: e.durationMinutes })) },
         combined: { totalKobo: combined.feeKobo, durationMinutes: combined.durationMinutes, pickupOrder: order.map(i => ({ reference: rows[i].reference, from: pickups[i].name })) },
         savingKobo, cheaper: savingKobo > 0 ? 'combined' as const : savingKobo < 0 ? 'separate' as const : 'same' as const,
-        bookable: false as const, note: 'Comparison only. GoCaby has not confirmed that a multi-stop shipment can be booked, so book each parcel separately.',
+        bookable: false as const, note: 'Comparison only. To book one trip, the customer asks for a combined delivery (Combined deliveries tab), which is priced and booked as one.',
       };
     },
     /**

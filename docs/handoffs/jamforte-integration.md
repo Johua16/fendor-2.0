@@ -160,6 +160,33 @@ Run from the build container against `https://dev.jamfortelogistics.com/v1` with
 - **Without webhooks.** "Check status with courier" on a booked shipment reads `GET /v1/partner/orders/:id` and records the status. "Search provider orders" on an uncertain attempt lists `GET /v1/partner/orders` and matches our FSH reference in the item name.
 - **Wallet.** `GET /v1/partner/wallet` (`availableBalance`), used only for PREPAID accounts.
 
+## 5c. Final integration, 23 Dec 2026 (live onboarding complete)
+
+Checked against the partner docs (dev.jamfortelogistics.com/partner-docs) and the sandbox on 23 Dec:
+
+- **Cancel**: `POST /v1/partner/orders/:id/cancel` with `x-api-key`; allowed while the order is
+  `CREATED`, `CONFIRMED`, `ASSIGNED`, `ACCEPTED` or `IN_FULFILLMENT`; the reply is the order with
+  `status: CANCELLED`. Fendora reads the order first, refuses other statuses without calling, and
+  frees the booking only after the reply or a read-back says `CANCELLED`. No answer leaves the booking
+  standing (shown as "unconfirmed"). Tried once in the sandbox on a test order (HTTP 200, CANCELLED).
+- **Billing**: `GET /v1/partner/billing` returns the billing profile, unpaid prepaid orders and
+  `invoices[]` (amounts in naira). Orders carry `deliveryFee` and `settlementInvoiceId`.
+  Admin > Courier API > *Check courier invoices* compares each invoice with the order list and
+  Fendora's bookings (total, count, orders booked outside Fendora, fee differences, cancelled but
+  still booked, OVERDUE, PAID but not recorded). *Record closed invoices* copies non-OPEN invoices
+  into Invoices once, with their lines, for the usual approve/pay workflow. Fendora **never** calls
+  the settle endpoint; paying stays a manual, approved step.
+- **Sync**: the 5-minute operations worker re-reads active JAM-Forte bookings every 10 minutes, so
+  statuses arrive even when a webhook is lost.
+- **Live activation** (founder approval for each step):
+  1. Deploy this release (migration 035 first, after a snapshot).
+  2. Joshua sets `JAMFORTE_API_KEY` (live key) and, if it differs, the live `JAMFORTE_MERCHANT_ID`
+     as Worker secrets, and `JAMFORTE_ENVIRONMENT=live`.
+  3. `UPDATE logistics_provider_api SET environment='live' WHERE provider_id='jam-forte'` (one row).
+  4. Admin: *Check account*, then *Register webhook* again (the live account has its own webhook).
+  5. One controlled live booking only with written approval: it is a real, invoiced delivery.
+  Until step 2 the live environment makes no API call at all (live never falls back to the test key).
+
 ## 6. Missing documentation and credentials checklist
 
 - [x] Test API key (received 19 Dec, kept out of the repo). Still needed: live API key, webhook secret. Merchant id read from the sandbox pricing reply.

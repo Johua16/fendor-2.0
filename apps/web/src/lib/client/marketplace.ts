@@ -224,3 +224,11 @@ export const createFlashSale = (scope: PromoScope, input: { title: string; perce
 export const stopFlashSale = (scope: PromoScope, id: string) => requestJson(`/api/${scope}/promotions/flash-sales/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' });
 export const createPromoCode = (scope: PromoScope, input: { code: string; kind: 'percent' | 'fixed'; value: number; minSubtotalKobo?: number; maxRedemptions?: number | null; startsAt?: string; endsAt?: string | null }) => requestJson<{ id: string; code: string }>(`/api/${scope}/promotions/codes`, { method: 'POST', body: JSON.stringify(input) });
 export const setPromoCodeActive = (scope: PromoScope, id: string, active: boolean) => requestJson(`/api/${scope}/promotions/codes/${encodeURIComponent(id)}/active`, { method: 'POST', body: JSON.stringify({ active }) });
+
+// Combined deliveries (multi-vendor gift bundles). Available only when /api/logistics/status says bundles: true.
+export type DeliveryBundle = { id: string; reference: string; state: 'awaiting_quote' | 'quoted' | 'booked' | 'split' | 'cancelled'; stateText: string; version: number; deliveryTotalKobo: number | null; expiresAt: string | null;
+  orders: { orderId: string; title: string; vendor: string | null; quantity: number; state: string; paid: boolean; deliveryShareKobo: number | null; orderTotalKobo: number | null }[] };
+export const logisticsStatus = () => requestJson<{ enabled: boolean; bundles?: boolean }>('/api/logistics/status');
+export const createDeliveryBundle = (orderIds: string[]) => requestJson<DeliveryBundle>('/api/logistics/bundles', { method: 'POST', body: JSON.stringify({ orderIds }) });
+export const getDeliveryBundle = (id: string) => requestJson<DeliveryBundle>(`/api/logistics/bundles/${encodeURIComponent(id)}`);
+export const leaveDeliveryBundle = (id: string) => requestJson<DeliveryBundle>(`/api/logistics/bundles/${encodeURIComponent(id)}/leave`, { method: 'POST', body: '{}' });

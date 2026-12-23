@@ -2,7 +2,7 @@
 // ones GoCaby's sandbox sent on 22 Dec 2026 (docs/handoffs/gocaby-integration.md). The Vendor ID is fake.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { fixture } from './order-fixture.ts';
 import { seal, unseal } from '../src/lib/server/security.ts';
 import { logistics } from '../src/lib/server/logistics.ts';
@@ -24,13 +24,13 @@ type Ship = Record<string, unknown> & { id: string; trackingNumber: string; stat
 function fakeGoCaby() {
   const g = {
     calls: [] as { method: string; path: string; headers: Record<string, string>; body: any }[], ships: [] as Ship[], price: 1600,
-    onCreate: null as null | 'timeout' | 'timeout_after' | 'reject', cancelWorks: true, down: false,
+    onCreate: null as null | 'timeout' | 'timeout_after' | 'reject', cancelWorks: true, down: false, hookUrl: null as string | null, secret: null as string | null,
     count: (method: string, part: string) => g.calls.filter(c => c.method === method && c.path.includes(part)).length,
     fetcher: (async (url, init) => {
       const u = new URL(url), path = u.pathname.replace('/grocery/v1/business-api', ''), body = init.body ? JSON.parse(String(init.body)) : null;
       g.calls.push({ method: init.method!, path, headers: init.headers as Record<string, string>, body });
       if (g.down) throw new TypeError('fetch failed');
-      if (path === '/shipments/estimate') { const legs = 1 + body.stops.length; return json(200, { details: [{ amountToPay: g.price * legs, available: true, type: 'BIKE' }], distanceInKm: legs, duration: 17 * legs }); }
+      if (path === '/shipments/estimate') { const legs = Math.max(1, body.stops.length); /* with stops, the drop-off is the final stop */ return json(200, { details: [{ amountToPay: g.price * legs, available: true, type: 'BIKE' }], distanceInKm: legs, duration: 17 * legs }); }
       if (path === '/shipments/create') {
         const abort = () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); };
         if (g.onCreate === 'timeout') abort();
@@ -42,6 +42,10 @@ function fakeGoCaby() {
       }
       if (path === '/shipments/track') { const s = g.ships.find(x => x.trackingNumber === u.searchParams.get('trackingCode')); return s ? json(200, s) : json(400, { message: 'Cannot find shipment' }); }
       if (path === '/shipments/list') { const q = u.searchParams.get('search'), hit = g.ships.filter(s => !q || s.receiverName === q || s.trackingNumber === q); return json(200, { content: hit, totalElements: hit.length, totalPages: 1 }); }
+      if (path === '/webhooks' && init.method === 'PUT') { g.hookUrl = body.url; return json(200, { url: body.url }); }
+      if (path === '/webhooks/rotate-secret') { g.secret = `whsec_${g.calls.length}`.padEnd(32, '0'); return json(200, { signingSecret: g.secret }); }
+      if (path === '/webhooks/test') return json(200, { queued: true });
+      if (path === '/webhooks/deliveries') return json(200, { content: [{ id: 'dlv_1', event: 'shipment.updated', status: 'SUCCESS', attempts: 1, createdAt: '2026-12-23T19:00:00Z' }] });
       const c = /^\/shipments\/([^/]+)\/cancel$/.exec(path);
       if (c) { const s = g.ships.find(x => x.id === c[1]); if (s && g.cancelWorks) s.status = 'CANCEL'; return json(200, null); }
       return json(404, { message: 'not mocked' });
@@ -56,12 +60,12 @@ test('configuration: fixed hosts, live never uses the test Vendor ID, capabiliti
   assert.equal(goCabyConfigFromEnv({ GOCABY_TEST_VENDOR_ID: VENDOR })?.environment, 'sandbox');
   assert.equal(goCabyConfigFromEnv({ GOCABY_ENVIRONMENT: 'live', GOCABY_TEST_VENDOR_ID: VENDOR }), null);
   const caps = PROVIDER_ADAPTERS.gocaby;
-  assert.equal(caps.multiStopEstimate, true); assert.equal(caps.multiStopBooking, false); assert.equal(caps.scheduledBooking, false); assert.equal(caps.webhookTrust, 'none');
+  assert.equal(caps.multiStopEstimate, true); assert.equal(caps.multiStopBooking, true); assert.equal(caps.scheduledBooking, false); assert.equal(caps.webhookTrust, 'none');
   const g = fakeGoCaby(), c = goCabyClient({ vendorId: VENDOR, environment: 'sandbox' }, g.fetcher);
   const e = await c.estimate({ name: 'Kubwa', lat: 9.15, lng: 7.33 }, { name: 'Wuse 2', lat: 9.08, lng: 7.47 }, [{ name: 'Dutse', lat: 9.16, lng: 7.38 }]);
   assert.deepEqual(e, { feeKobo: 320000, distanceKm: 2, durationMinutes: 34, available: true });
   assert.equal(g.calls[0].headers['x-auth-user'], VENDOR);
-  assert.deepEqual(g.calls[0].body.stops, [{ location: { name: 'Dutse', latitude: 9.16, longitude: 7.38 } }]);
+  assert.deepEqual(g.calls[0].body.stops, [{ location: { name: 'Dutse', latitude: 9.16, longitude: 7.38 }, order: 1, finalStop: false }, { location: { name: 'Wuse 2', latitude: 9.08, longitude: 7.47 }, order: 2, finalStop: true }]);
 });
 test('replies: statuses, UTC times, prices, phones, and errors that never repeat the Vendor ID', async () => {
   assert.equal(normaliseStatus('CANCEL'), 'CANCELLED'); assert.equal(normaliseStatus('SOMETHING_NEW'), null);
@@ -96,7 +100,7 @@ test('areas: known names resolve, pickups are visited in the shortest order', ()
 // ---------- service ----------
 async function setup() {
   const f = await fixture(), g = fakeGoCaby(), clock = { shift: 0 }, now = () => Date.now() + clock.shift;
-  const factory: ClientFactory = (adapter, env) => adapter === 'gocaby' ? goCabyClient({ vendorId: VENDOR, environment: env, timeoutMs: 50 }, g.fetcher) : null;
+  const factory: ClientFactory = (adapter, env) => adapter === 'gocaby' ? goCabyClient({ vendorId: VENDOR, environment: env, timeoutMs: 50, apiToken: 'tok-test-only' }, g.fetcher) : null;
   const L = logistics(f.db, KEY, now), A = logisticsApi(f.db, KEY, factory, now), C = logisticsCompare(f.db, KEY, factory, now), admin = f.admin.secret;
   await f.db.query('UPDATE product_variants SET stock_quantity=20');
   await L.activateRateCard(admin, (await f.db.query<{ id: string }>("SELECT id FROM logistics_rate_cards WHERE provider_id='jam-forte'")).rows[0].id);
@@ -322,5 +326,46 @@ test('combined route: same recipient only, both totals, never bookable; closer v
       const closer = (await get()).closer;
       assert.deepEqual(closer.map((p: { id: string }) => p.id), [near]); assert.ok(closer[0].distanceKm < 5 && !JSON.stringify(closer).includes('Maitama') && !JSON.stringify(closer).includes(x.f.outsider.id));
     });
+  } finally { await x.f.db.close(); }
+}));
+
+test('signed GoApp webhooks: register + rotate stores the secret sealed, signature and window enforced, delivery id dedupes, test events', () => flags({ ...ON, GOCABY_WEBHOOK_SECRET: undefined }, async () => {
+  const x = await setup();
+  try {
+    await x.goCabyOn(); const s = await x.ready(); await x.viaGoCaby(s.id); await x.book(s.id);
+    await assert.rejects(x.A.registerWebhook(x.admin, 'gocaby', { url: 'https://evil.example/hook' }), { code: 'INVALID_INPUT' });
+    const r = await x.A.registerWebhook(x.admin, 'gocaby', { url: 'https://fendoraworld.com/api/logistics/webhooks/gocaby', rotateSecret: true }) as { signingSecretStored: boolean };
+    assert.equal(r.signingSecretStored, true); assert.equal(x.g.hookUrl, 'https://fendoraworld.com/api/logistics/webhooks/gocaby');
+    const put = x.g.calls.find(c => c.path === '/webhooks')!;
+    assert.equal(put.headers['x-auth-user'], VENDOR); assert.equal(put.headers['x-auth-token-key'], 'tok-test-only');
+    const stored = (await x.f.db.query<{ webhook_secret_sealed: string }>("SELECT webhook_secret_sealed FROM logistics_provider_api WHERE provider_id='gocaby'")).rows[0].webhook_secret_sealed;
+    assert.ok(!stored.includes(x.g.secret!)); assert.equal(unseal(stored, KEY), x.g.secret);
+    assert.equal((await x.A.status(x.admin, 'gocaby')).webhook.secret, 'stored');
+    assert.equal(JSON.stringify(await x.A.status(x.admin, 'gocaby')).includes(x.g.secret!), false);
+    assert.deepEqual(await x.A.testWebhook(x.admin, 'gocaby'), { sent: true });
+    assert.equal((await x.A.webhookConfig(x.admin, 'gocaby') as { deliveries: { id: string }[] }).deliveries[0].id, 'dlv_1');
+
+    const body = JSON.stringify({ trackingNumber: 'GSTEST1', shipmentId: x.g.ships[0].id, status: 'IN_TRANSIT', updatedAt: '2' });
+    const signed = (raw: string, delivery: string, ts = String(Math.floor(x.now() / 1000)), secret = x.g.secret!) => new Headers({ 'x-goapp-event': 'shipment.updated', 'x-goapp-delivery': delivery, 'x-goapp-timestamp': ts, 'x-goapp-signature': `v1=${createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex')}` });
+    // Once signed, the old address token alone is not enough.
+    await assert.rejects(x.A.acceptWebhook('gocaby', body, new Headers(), TOKEN), { code: 'INVALID_SIGNATURE' });
+    await assert.rejects(x.A.acceptWebhook('gocaby', body, signed(body, 'dlv_aaaa', undefined, 'wrong-secret')), { code: 'INVALID_SIGNATURE' });
+    await assert.rejects(x.A.acceptWebhook('gocaby', body, signed(body, 'dlv_aaaa', String(Math.floor(x.now() / 1000) - 301))), { code: 'INVALID_SIGNATURE' });
+    await assert.rejects(x.A.acceptWebhook('gocaby', `${body} `, signed(body, 'dlv_aaaa')), { code: 'INVALID_SIGNATURE' });
+    x.g.ships[0].status = 'IN_TRANSIT';
+    const id = await x.A.acceptWebhook('gocaby', body, signed(body, 'dlv_aaaa'));
+    assert.equal((await x.f.db.query("SELECT count(*)::int AS n FROM logistics_webhook_events WHERE dedupe_key='delivery:dlv_aaaa'")).rows[0].n, 1);
+    assert.ok(id); assert.equal(await x.A.acceptWebhook('gocaby', body, signed(body, 'dlv_aaaa')), null); // retry of the same delivery
+    assert.equal((await x.A.processWebhook(id!)).outcome, 'applied');
+    // GoApp's test event is verified and recorded, nothing to process.
+    const ping = JSON.stringify({ event: 'webhook.test' });
+    assert.equal(await x.A.acceptWebhook('gocaby', ping, new Headers({ ...Object.fromEntries(signed(ping, 'dlv_test')), 'x-goapp-event': 'webhook.test' })), null);
+    assert.equal((await x.f.db.query("SELECT outcome FROM logistics_webhook_events WHERE dedupe_key='delivery:dlv_test'")).rows[0]?.outcome, 'ignored_duplicate_state');
+    // A pinned Worker secret wins over the stored one.
+    process.env.GOCABY_WEBHOOK_SECRET = 'pinned-secret-for-tests-only';
+    await assert.rejects(x.A.acceptWebhook('gocaby', body, signed(body, 'dlv_bbbb')), { code: 'INVALID_SIGNATURE' });
+    const pinned = await x.A.acceptWebhook('gocaby', body, signed(body, 'dlv_bbbb', undefined, 'pinned-secret-for-tests-only'));
+    assert.ok(pinned);
+    await assert.rejects(x.A.registerWebhook(x.admin, 'gocaby', { url: 'https://fendoraworld.com/api/logistics/webhooks/gocaby', rotateSecret: true }), { code: 'WEBHOOK_SECRET_PINNED' });
   } finally { await x.f.db.close(); }
 }));

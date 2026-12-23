@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { Sql } from './database.ts';
 import { fail } from './identity.ts';
 import { logisticsEnabled } from './logistics.ts';
+import { assertBundleQuote } from './logistics-bundles.ts';
 import { PRE_PAYMENT_STATES, SHIPMENT_STATE_LABELS, type ShipmentState } from '../logistics/states.ts';
 
 export function checkoutGateEnabled() { return logisticsEnabled() && process.env.LOGISTICS_CHECKOUT_GATE === 'true'; }
@@ -27,6 +28,8 @@ export async function confirmedDeliveryQuote(t: Sql, orderId: string, at: number
 
 /** Before accepting a total or starting payment: the order's total must be built on the current confirmed delivery price. */
 export async function assertPaymentGate(t: Sql, orderId: string, orderQuoteId: string | null, at: number) {
+  // A gift in a combined delivery: its total must use the bundle's current price (and the gate's per-order quote does not apply).
+  if (await assertBundleQuote(t, orderId, orderQuoteId, at)) return;
   if (!checkoutGateEnabled()) return;
   const confirmed = await confirmedDeliveryQuote(t, orderId, at);
   const details = orderQuoteId ? (await t.query<{ details: { logisticsQuoteId?: string } }>('SELECT details FROM order_quotes WHERE id=$1', [orderQuoteId])).rows[0]?.details : null;

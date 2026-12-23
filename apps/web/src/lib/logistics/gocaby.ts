@@ -12,10 +12,12 @@
 //  - multi-stop entries must be {"location":{name,latitude,longitude}};
 //  - an accepted cancel has an empty body, so callers must track afterwards;
 //  - an unknown tracking code is a 400, not a 404.
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { ProviderCallError, nairaToKobo, type Fetcher, type OrderRequest, type QuoteRequest } from './jamforte.ts';
 
 export type GoCabyEnvironment = 'sandbox' | 'live';
-export type GoCabyConfig = { vendorId: string; environment: GoCabyEnvironment; timeoutMs?: number };
+/** apiToken (x-auth-token-key) is only needed for the webhook management endpoints (GoApp, 23 Dec 2026). */
+export type GoCabyConfig = { vendorId: string; environment: GoCabyEnvironment; timeoutMs?: number; apiToken?: string | null };
 export const GOCABY_HOSTS: Record<GoCabyEnvironment, string> = {
   sandbox: 'https://dev-api.gocaby.com/grocery/v1/business-api',
   live: 'https://api.gocaby.com/grocery/v1/business-api',
@@ -27,7 +29,32 @@ export function goCabyConfigFromEnv(env: Record<string, string | undefined> = pr
   const environment: GoCabyEnvironment = env.GOCABY_ENVIRONMENT === 'live' ? 'live' : 'sandbox';
   const vendorId = (environment === 'live' ? env.GOCABY_VENDOR_ID : env.GOCABY_TEST_VENDOR_ID)?.trim();
   if (!vendorId || !UUID.test(vendorId)) return null;
-  return { vendorId, environment, timeoutMs: Number(env.GOCABY_TIMEOUT_MS) || 10000 };
+  const apiToken = (environment === 'live' ? env.GOCABY_API_TOKEN : env.GOCABY_TEST_API_TOKEN)?.trim() || null;
+  return { vendorId, environment, timeoutMs: Number(env.GOCABY_TIMEOUT_MS) || 10000, apiToken };
+}
+
+/**
+ * GoApp's signed webhooks (confirmed by their engineers, 23 Dec 2026): X-GoApp-Signature is "v1=" and the
+ * hex HMAC-SHA256 of `${X-GoApp-Timestamp}.${raw body}` with the signing secret. The timestamp must be
+ * within toleranceSec of now (unix seconds, unix milliseconds or ISO time are accepted, signed exactly as sent).
+ */
+export function verifyGoCabySignature(rawBody: string, timestamp: string | null, signature: string | null, secret: string | undefined, nowMs = Date.now(), toleranceSec = 300) {
+  if (!secret || !timestamp || !signature) return false;
+  const ts = timestamp.trim();
+  if (ts.length > 40) return false;
+  const when = /^\d{13}$/.test(ts) ? Number(ts) : /^\d{9,11}$/.test(ts) ? Number(ts) * 1000 : /^\d{4}-\d\d-\d\dT/.test(ts) ? Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(ts) ? ts : `${ts}Z`) : NaN;
+  if (!Number.isFinite(when) || Math.abs(nowMs - when) > toleranceSec * 1000) return false;
+  const given = signature.trim().split(',').map(p => p.trim()).find(p => p.startsWith('v1='))?.slice(3) ?? '';
+  if (!/^[0-9a-f]{64}$/i.test(given)) return false;
+  const expected = Buffer.from(createHmac('sha256', secret).update(`${ts}.${rawBody}`, 'utf8').digest('hex'));
+  const g = Buffer.from(given.toLowerCase());
+  return g.length === expected.length && timingSafeEqual(g, expected);
+}
+/** A signing secret in a reply we have not seen documented: the first plausible string field. */
+export function secretFromReply(body: unknown): string | null {
+  const b = obj(body), d = Object.keys(obj(b.data)).length ? obj(b.data) : b;
+  for (const k of ['signingSecret', 'secret', 'webhookSecret', 'signing_secret']) { const v = str(d[k]); if (v && v.length >= 16 && v.length <= 200) return v; }
+  return null;
 }
 
 export const GOCABY_STATUSES = ['INITIATED', 'AVAILABLE_FOR_PICKUP', 'ASSIGNED', 'ACCEPTED', 'IN_TRANSIT', 'DELIVERED', 'CANCELLED'] as const;
@@ -102,7 +129,9 @@ export function excerpt(body: unknown) {
   return { id: s.providerOrderId, trackingNumber: s.trackingNumber, status: s.rawStatus, riderAssigned: s.riderAssigned, amountChargedKobo: s.feeKobo, paymentMethod: s.paymentMethod, type: str(b.type), distanceKm: num(b.distanceInkKm), durationMinutes: num(b.durationInMin) };
 }
 
-export type GoCabyOrder = OrderRequest & { reference: string; landmark?: string | null; instructions?: string | null; surprise?: boolean; categories?: string[] };
+/** Extra vendor pickups for one combined trip (in route order). Contact phones go in tellNumber. */
+export type GoCabyStop = { name: string; lat: number; lng: number; note: string; tellNumber: string };
+export type GoCabyOrder = OrderRequest & { reference: string; landmark?: string | null; instructions?: string | null; surprise?: boolean; categories?: string[]; extraPickups?: GoCabyStop[]; extraReferences?: string[] };
 export function createBody(cfg: GoCabyConfig, r: GoCabyOrder) {
   const fragile = r.categories?.includes('fragile') ?? false, one = (s: string) => s.replace(/\s+/g, ' ').trim();
   const note = [
@@ -120,19 +149,26 @@ export function createBody(cfg: GoCabyConfig, r: GoCabyOrder) {
     markAsReady: true, packageType: r.categories?.includes('perishable') ? 'FOOD' : 'OTHERS',
     pickupLocation: location({ name: `${r.pickupAddress}, ${r.pickupCity}`, lat: r.pickupLat, lng: r.pickupLng }),
     shipmentLocation: location({ name: `${r.deliveryAddress}, ${r.deliveryCity}`, lat: r.deliveryLat, lng: r.deliveryLng }),
-    items: [{ title: `Fendora parcel ${r.reference}`, qty: r.quantity, weight: r.weightKg }],
+    items: [{ title: `Fendora parcel ${r.reference}`, qty: r.quantity, weight: r.weightKg }, ...(r.extraReferences ?? []).map(ref => ({ title: `Fendora parcel ${ref}`, qty: 1, weight: r.weightKg }))],
+    // Multi-stop (confirmed by GoApp 23 Dec 2026, same stops array as the estimate; checked in the sandbox):
+    // the further pickups in order, then the recipient as the final stop.
+    ...(r.extraPickups?.length ? { stops: multiStops(r.extraPickups, { name: `${r.deliveryAddress}, ${r.deliveryCity}`, lat: r.deliveryLat, lng: r.deliveryLng, note: note || 'Final delivery', tellNumber: r.recipientPhone }) } : {}),
   };
+}
+export function multiStops(pickups: GoCabyStop[], recipient: GoCabyStop) {
+  return [...pickups, recipient].map((p, i, all) => ({ location: location(p), order: i + 1, finalStop: i === all.length - 1, note: p.note.slice(0, 250), tellNumber: p.tellNumber }));
 }
 
 export function goCabyClient(cfg: GoCabyConfig, fetcher: Fetcher = (u, i) => fetch(u, i)) {
   const base = GOCABY_HOSTS[cfg.environment];
-  const scrub = (s: string) => s.replaceAll(cfg.vendorId, '[vendor id]').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '[id]').replace(/\+?\d{10,}/g, '[number]').slice(0, 300);
-  async function call(method: 'GET' | 'POST' | 'PUT', path: string, query: Record<string, string>, body: unknown, writes: boolean, auth: boolean): Promise<unknown> {
+  const scrub = (s: string) => (cfg.apiToken ? s.replaceAll(cfg.apiToken, '[token]') : s).replaceAll(cfg.vendorId, '[vendor id]').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '[id]').replace(/\+?\d{10,}/g, '[number]').slice(0, 300);
+  async function call(method: 'GET' | 'POST' | 'PUT', path: string, query: Record<string, string>, body: unknown, writes: boolean, auth: boolean | 'token'): Promise<unknown> {
+    if (auth === 'token' && !cfg.apiToken) throw new ProviderCallError('PROVIDER_CREDENTIALS_MISSING', 'The GoCaby API token (x-auth-token-key) is not configured.', null, false);
     const qs = new URLSearchParams(query).toString(), controller = new AbortController(), timer = setTimeout(() => controller.abort(), cfg.timeoutMs ?? 10000);
     let res: Response, text: string;
     try {
       res = await fetcher(`${base}${path}${qs ? `?${qs}` : ''}`, { method, signal: controller.signal, redirect: 'manual',
-        headers: { accept: 'application/json', ...(auth ? { 'x-auth-user': cfg.vendorId } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+        headers: { accept: 'application/json', ...(auth ? { 'x-auth-user': cfg.vendorId } : {}), ...(auth === 'token' && cfg.apiToken ? { 'x-auth-token-key': cfg.apiToken } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
       text = await res.text();
     } catch (e) {
       const timeout = (e as Error)?.name === 'AbortError';
@@ -150,7 +186,9 @@ export function goCabyClient(cfg: GoCabyConfig, fetcher: Fetcher = (u, i) => fet
   }
   const vendor = { vendorId: cfg.vendorId };
   async function estimate(pickup: GoCabyLocation, dropOff: GoCabyLocation, stops: GoCabyLocation[] = [], scheduled = false): Promise<Estimate> {
-    return parseEstimate(await call('POST', '/shipments/estimate', vendor, { pickup: location(pickup), dropOff: location(dropOff), stops: stops.map(s => ({ location: location(s) })), scheduled }, false, true));
+    // With stops, the drop-off is repeated as the final stop: the same array the create call takes, so both are priced the same way.
+    const body = stops.length ? multiStops(stops.map(s => ({ ...s, note: '', tellNumber: '' })), { ...dropOff, note: '', tellNumber: '' }).map(({ note: _n, tellNumber: _t, ...x }) => x) : [];
+    return parseEstimate(await call('POST', '/shipments/estimate', vendor, { pickup: location(pickup), dropOff: location(dropOff), stops: body, scheduled }, false, true));
   }
   return {
     environment: cfg.environment,
@@ -164,6 +202,17 @@ export function goCabyClient(cfg: GoCabyConfig, fetcher: Fetcher = (u, i) => fet
     track: async (trackingNumber: string) => parseShipment(await call('GET', '/shipments/track', { trackingCode: trackingNumber }, null, false, false)),
     /** The reply is empty: track the shipment afterwards to confirm. */
     cancel: async (shipmentId: string) => { await call('PUT', `/shipments/${encodeURIComponent(shipmentId)}/cancel`, {}, null, true, true); },
+    // Webhook management (GoApp engineers, 23 Dec 2026; needs x-auth-user + x-auth-token-key). Request
+    // and reply bodies are not documented: the URL is sent as {url}, and replies are kept as excerpts.
+    setWebhook: async (url: string) => { await call('PUT', '/webhooks', {}, { url }, false, 'token'); return { url }; },
+    testWebhook: async () => { await call('POST', '/webhooks/test', {}, {}, false, 'token'); return { sent: true }; },
+    /** Returns the new signing secret if the reply carries one. The old secret stops working. */
+    rotateWebhookSecret: async () => secretFromReply(await call('POST', '/webhooks/rotate-secret', {}, {}, true, 'token')),
+    webhookDeliveries: async () => {
+      const raw = await call('GET', '/webhooks/deliveries', {}, null, false, 'token'), b = obj(raw);
+      const list = (Array.isArray(raw) ? raw : Array.isArray(b.content) ? b.content : Array.isArray(b.data) ? b.data : []).map(obj).slice(0, 50);
+      return list.map(d => ({ id: str(d.id) ?? str(d.deliveryId), event: str(d.event) ?? str(d.eventType), status: str(d.status) ?? (num(d.responseStatus) !== null ? String(d.responseStatus) : null), attempts: num(d.attempts), at: str(d.createdAt) ?? str(d.timestamp) }));
+    },
     /** Zero-indexed. The guide calls the count "total"; the sandbox sends "totalElements". */
     list: async (o: { page?: number; size?: number; search?: string; status?: 'ALL' | 'PENDING' | 'IN_TRANSIT' | 'DELIVERED' | 'CANCELLED' } = {}) => {
       const raw = obj(await call('GET', '/shipments/list', { ...vendor, statusFilter: o.status ?? 'ALL', page: String(o.page ?? 0), size: String(o.size ?? 20), ...(o.search ? { search: o.search } : {}) }, null, false, true));
@@ -174,7 +223,7 @@ export function goCabyClient(cfg: GoCabyConfig, fetcher: Fetcher = (u, i) => fet
 }
 export type GoCabyClient = ReturnType<typeof goCabyClient>;
 
-/** Documented webhook body: {trackingNumber, shipmentId, status, vendorId, updatedAt}. Unsigned, so only a hint. */
+/** Documented webhook body: {trackingNumber, shipmentId, status, vendorId, updatedAt}. Even when signed, the status is read back from GoCaby. */
 export function parseGoCabyWebhook(rawBody: string) {
   const b = obj(JSON.parse(rawBody));
   return { trackingNumber: str(b.trackingNumber)?.slice(0, 100) ?? null, shipmentId: str(b.shipmentId)?.slice(0, 100) ?? null, status: normaliseStatus(b.status), rawStatus: str(b.status)?.slice(0, 40) ?? null, vendorId: str(b.vendorId), updatedAt: parseTime(b.updatedAt), rawUpdatedAt: str(b.updatedAt)?.slice(0, 40) ?? '' };
