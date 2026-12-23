@@ -18,11 +18,14 @@
             android:name="android.webkit.WebView.MetricsOptOut"
             android:value="true" />
 
+        <!-- Its own task name: 0.1.x left Chrome's page in the app's default
+             task, and Android would otherwise reopen Fendora on top of it. -->
         <activity
             android:name="com.fendoraworld.app.MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.window"
             android:theme="@style/Theme.Fendora.Splash"
             android:windowSoftInputMode="adjustResize">
 

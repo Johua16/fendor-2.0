@@ -230,6 +230,16 @@ public class MainActivity extends ComponentActivity {
         } else if (offline.getVisibility() != View.VISIBLE && main.canGoBack()) {
             main.goBack();
         } else {
+            leaveApp();
+        }
+    }
+
+    /** Opened from its icon, the app closes to the home screen; opened from a link, to where the link was. */
+    private void leaveApp() {
+        if (getIntent().getData() == null) {
+            startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } else {
             moveTaskToBack(true);
         }
     }
