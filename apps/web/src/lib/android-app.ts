@@ -1,5 +1,5 @@
-// The Android apps (apps/android) allowed to open Fendora full screen and to
-// handle fendoraworld.com links.  Fingerprints are public: they are the SHA-256
+// The Android apps (apps/android) allowed to
+// open fendoraworld.com links.  Fingerprints are public: they are the SHA-256
 // of each app's signing certificate, not the key.  Add the Play Store app here
 // when it has a Play signing certificate, and remove the test app after launch.
 export const ANDROID_APPS = [

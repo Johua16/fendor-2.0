@@ -3,4 +3,13 @@
     <string name="shortcut_shop">Shop gifts</string>
     <string name="shortcut_orders">My orders</string>
     <string name="shortcut_cart">Cart</string>
+    <string name="offline_title">You’re offline</string>
+    <string name="offline_text">Fendora needs a connection to show live stock, prices and your order updates.</string>
+    <string name="offline_retry">Try again</string>
+    <string name="payment_title">Payment page</string>
+    <string name="payment_close">Close</string>
+    <string name="no_app">No app on this phone can open that.</string>
+    <string name="download_started">Downloading…</string>
+    <string name="download_saved">Saved to Downloads.</string>
+    <string name="download_failed">Could not save that file.</string>
 </resources>
