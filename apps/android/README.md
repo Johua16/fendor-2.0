@@ -24,6 +24,10 @@ export FENDORA_ANDROID_KEY_ALIAS=fendora-test
 ./gradlew :app:assemblePilot   # app/build/outputs/apk/pilot/app-pilot.apk
 ```
 
+If the test app crashes or the phone's browser does not take over within 10
+seconds, it shows a page with the reason to screenshot. Only the `pilot` build
+has this.
+
 Never commit a keystore, its password or an APK. Without the variables the
 pilot build uses the machine's debug key: it installs, but the site will not
 recognise it. Raise `versionCode` for every build handed to a tester.

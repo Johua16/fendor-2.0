@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test build only: shows what went wrong instead of silently closing. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:name="com.fendoraworld.app.TestApp">
+        <activity
+            android:name="com.fendoraworld.app.ReportActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:process=":report"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+    </application>
+</manifest>

@@ -17,8 +17,8 @@ android {
         applicationId 'com.fendoraworld.app'
         minSdk 24
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.1.1'
 
         resValue 'string', 'host_name', fendoraHost
         resValue 'string', 'launch_url', "https://${fendoraHost}/?source=android"
@@ -50,6 +50,9 @@ android {
             matchingFallbacks = ['release']
             applicationIdSuffix '.test'
             versionNameSuffix '-test'
+            // Unshrunk, so crash reports name the real classes.
+            minifyEnabled false
+            shrinkResources false
             signingConfig keystorePath ? signingConfigs.pilot : signingConfigs.debug
         }
     }
