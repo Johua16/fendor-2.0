@@ -27,3 +27,11 @@ test('home-screen shortcuts point at the matching app and official site', async 
     assert.ok(urls.every(url => url.origin === 'https://fendoraworld.com'));
   }
 });
+
+test('the app declares the screens its browser library needs at launch', async () => {
+  // Leaving out ManageDataLauncherActivity crashed 0.1.0 and 0.1.1 on every start.
+  const manifest = await readFile(new URL('src/main/AndroidManifest.xml', androidDir), 'utf8');
+  for (const name of ['LauncherActivity', 'ManageDataLauncherActivity', 'FocusActivity']) {
+    assert.ok(manifest.includes(`android:name="com.google.androidbrowserhelper.trusted.${name}"`), name);
+  }
+});

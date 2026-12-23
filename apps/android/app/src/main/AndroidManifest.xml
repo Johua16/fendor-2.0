@@ -8,6 +8,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Translucent.NoTitleBar">
 
@@ -75,6 +76,23 @@
                 <data android:host="@string/host_name" />
             </intent-filter>
         </activity>
+
+        <!-- Required: the library switches this on or off at every launch and
+             crashes if it is not declared.  It opens the browser's settings for
+             Fendora from the phone's "Manage storage" button. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+            android:excludeFromRecents="true"
+            android:exported="false">
+            <meta-data
+                android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL"
+                android:value="@string/launch_url" />
+        </activity>
+
+        <!-- Lets a Fendora notification or link return to the open app. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.FocusActivity"
+            android:exported="false" />
 
         <!-- Hands the splash image to the browser. -->
         <provider
