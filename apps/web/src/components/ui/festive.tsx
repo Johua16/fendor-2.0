@@ -1,26 +1,12 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { ChristmasGreeting } from './christmas-greeting';
 import { FESTIVE_STORAGE_KEY, SLEIGH_STORAGE_KEY, festiveIsLively } from '../../lib/festive';
 import { prefersReducedMotion } from '../../lib/client/motion';
+import { Snow } from './snow';
 import styles from './festive.module.css';
-
-// Fixed values (not Math.random) so the server and browser render the same flakes.
-// left %, size px, fall seconds, start offset seconds, sway px, crystal or soft dot.
-// The first eight are the light snowfall used on calm pages.
-const flakes: [left: number, size: number, fall: number, offset: number, sway: number, crystal: boolean][] = [
-  [6, 14, 17, 3, 26, true], [19, 7, 13, 9, 18, false], [33, 16, 20, 14, 30, true], [47, 6, 12, 5, 16, false],
-  [60, 13, 18, 1, 24, true], [73, 8, 14, 11, 20, false], [85, 17, 21, 7, 28, true], [95, 7, 13, 2, 14, false],
-  [12, 8, 15, 6, 20, false], [26, 12, 18, 16, 26, true], [40, 7, 13, 1, 18, false], [54, 18, 22, 10, 32, true],
-  [67, 7, 14, 8, 16, false], [79, 13, 17, 15, 24, true], [90, 8, 15, 12, 18, false], [2, 7, 14, 10, 16, false],
-  [16, 15, 20, 18, 28, true], [30, 6, 12, 7, 14, false], [44, 12, 17, 12, 22, true], [57, 7, 13, 4, 18, false],
-  [70, 15, 19, 17, 28, true], [82, 6, 12, 6, 14, false], [98, 12, 18, 9, 20, true], [37, 7, 15, 11, 18, false],
-];
-
-function Crystal() {
-  return <svg viewBox="0 0 24 24"><path d="M12 1v22M2.5 6.5l19 11M21.5 6.5l-19 11M9 3l3 3 3-3M9 21l3-3 3 3M2.6 10.4l4-1.2-1-4M21.4 13.6l-4 1.2 1 4M21.4 10.4l-4-1.2 1-4M2.6 13.6l4 1.2-1 4" /></svg>;
-}
 
 /** One galloping reindeer in its own 60x60 box; `red` is Rudolph's nose. */
 function Reindeer({ x, red = false }: { x: number; red?: boolean }) {
@@ -55,21 +41,25 @@ export function Festive() {
   const lively = festiveIsLively(usePathname());
   const [mode, setMode] = useState<'on' | 'paused' | null>(null);
   const [sleigh, setSleigh] = useState(false);
+  // Rendered by the server so it can cover the first paint; dropped at once when there is nothing to greet.
+  const [greeting, setGreeting] = useState(true);
+  const endGreeting = useCallback(() => { delete document.documentElement.dataset.greeting; setGreeting(false); }, []);
 
   useEffect(() => {
     const current = document.documentElement.dataset.festive;
     setMode(current === 'on' || current === 'paused' ? current : null);
+    if (!document.documentElement.dataset.greeting) setGreeting(false);
   }, []);
 
   useEffect(() => {
-    if (mode !== 'on' || !lively || prefersReducedMotion()) { setSleigh(false); return; }
+    if (mode !== 'on' || greeting || !lively || prefersReducedMotion()) { setSleigh(false); return; }
     try { if (sessionStorage.getItem(SLEIGH_STORAGE_KEY)) return; } catch { return; }
     const timer = setTimeout(() => {
       try { sessionStorage.setItem(SLEIGH_STORAGE_KEY, '1'); } catch { /* it may fly again on the next page */ }
       setSleigh(true);
     }, 1800);
     return () => clearTimeout(timer);
-  }, [mode, lively]);
+  }, [mode, lively, greeting]);
 
   function toggle() {
     const next = mode === 'on' ? 'paused' : 'on';
@@ -79,6 +69,7 @@ export function Festive() {
   }
 
   return <>
+    {greeting && <ChristmasGreeting onDone={endGreeting} />}
     <div className={styles.lights}>
       <i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" /><i aria-hidden="true" />
       {mode && <button type="button" className={styles.pause} onClick={toggle} aria-label={mode === 'on' ? 'Pause Christmas animations' : 'Play Christmas animations'} title={mode === 'on' ? 'Pause Christmas animations' : 'Play Christmas animations'}>
@@ -86,9 +77,7 @@ export function Festive() {
       </button>}
     </div>
     <div className={styles.sky} aria-hidden="true">
-      {(lively ? flakes : flakes.slice(0, 8)).map(([left, size, fall, offset, sway, crystal]) => <span key={left} className={styles.flake} style={{ left: `${left}%`, width: size, height: size, animationDuration: `${fall}s`, animationDelay: `-${offset}s` }}>
-        <span className={crystal ? styles.crystal : styles.dot} style={{ '--sway': `${sway}px`, animationDuration: `${fall / 4}s` } as React.CSSProperties}>{crystal && <Crystal />}</span>
-      </span>)}
+      <Snow count={lively ? 24 : 8} />
       {sleigh && <Sleigh onDone={() => setSleigh(false)} />}
     </div>
   </>;
