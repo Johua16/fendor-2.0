@@ -1,61 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fendora for Android is a Trusted Web Activity: it opens fendoraworld.com
-     full screen in the phone's own browser engine.  Sign-in, prices and
-     Paystack all stay on the website, so there is no second copy to maintain. -->
+<!-- Fendora for Android shows fendoraworld.com in the app's own window.
+     Sign-in, prices and checkout rules all stay on the website. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Translucent.NoTitleBar">
+        android:theme="@style/Theme.Fendora"
+        android:usesCleartextTraffic="false">
 
+        <!-- Do not send page addresses or usage to Google from the app. -->
         <meta-data
-            android:name="asset_statements"
-            android:resource="@string/asset_statements" />
+            android:name="android.webkit.WebView.MetricsOptOut"
+            android:value="true" />
 
+        <!-- Its own task name: 0.1.x left Chrome's page in the app's default
+             task, and Android would otherwise reopen Fendora on top of it. -->
         <activity
-            android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
-            android:alwaysRetainTaskState="true"
+            android:name="com.fendoraworld.app.MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true"
-            android:label="@string/app_name">
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.window"
+            android:theme="@style/Theme.Fendora.Splash"
+            android:windowSoftInputMode="adjustResize">
 
-            <meta-data
-                android:name="android.support.customtabs.trusted.DEFAULT_URL"
-                android:value="@string/launch_url" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR"
-                android:resource="@color/surface_light" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR_DARK"
-                android:resource="@color/surface_dark" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR"
-                android:resource="@color/surface_light" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR_DARK"
-                android:resource="@color/surface_dark" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.SPLASH_IMAGE_DRAWABLE"
-                android:resource="@drawable/splash" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.SPLASH_SCREEN_BACKGROUND_COLOR"
-                android:resource="@color/splash_background" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.SPLASH_SCREEN_FADE_OUT_DURATION"
-                android:value="300" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.FILE_PROVIDER_AUTHORITY"
-                android:value="${applicationId}.fileprovider" />
-            <meta-data
-                android:name="android.support.customtabs.trusted.SCREEN_ORIENTATION"
-                android:value="portrait" />
-            <!-- Without a supporting browser, open a normal secure browser tab.
-                 Never an embedded WebView: bank card checks can fail in one. -->
-            <meta-data
-                android:name="android.support.customtabs.trusted.FALLBACK_STRATEGY"
-                android:value="customtabs" />
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
@@ -65,7 +38,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Fendora links in emails and texts open the app once the site
+            <!-- Fendora links in emails and texts open the app, because the site
                  vouches for it at /.well-known/assetlinks.json. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -75,16 +48,5 @@
                 <data android:host="@string/host_name" />
             </intent-filter>
         </activity>
-
-        <!-- Hands the splash image to the browser. -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/filepaths" />
-        </provider>
     </application>
 </manifest>

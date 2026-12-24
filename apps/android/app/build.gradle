@@ -17,13 +17,12 @@ android {
         applicationId 'com.fendoraworld.app'
         minSdk 24
         targetSdk 36
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 5
+        versionName '0.2.1'
 
         resValue 'string', 'host_name', fendoraHost
         resValue 'string', 'launch_url', "https://${fendoraHost}/?source=android"
-        resValue 'string', 'asset_statements',
-            "[{\\\"relation\\\":[\\\"delegate_permission/common.handle_all_urls\\\"],\\\"target\\\":{\\\"namespace\\\":\\\"web\\\",\\\"site\\\":\\\"https://${fendoraHost}\\\"}}]"
+        resValue 'string', 'orders_url', "https://${fendoraHost}/orders"
     }
 
     signingConfigs {
@@ -50,6 +49,9 @@ android {
             matchingFallbacks = ['release']
             applicationIdSuffix '.test'
             versionNameSuffix '-test'
+            // Unshrunk, so crash reports name the real classes.
+            minifyEnabled false
+            shrinkResources false
             signingConfig keystorePath ? signingConfigs.pilot : signingConfigs.debug
         }
     }
@@ -60,5 +62,8 @@ android {
 }
 
 dependencies {
-    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.core:core:1.17.0'
+    implementation 'androidx.core:core-splashscreen:1.0.1'
+    testImplementation 'junit:junit:4.13.2'
 }
