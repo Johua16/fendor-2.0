@@ -156,3 +156,11 @@ Updated: 11 October 2026
 - Live GoCaby bookings stay off until production credentials and a controlled test are complete. Combined multi-vendor trips are compared but not booked until GoCaby confirms it supports booking them.
 - Unsigned webhooks are only a prompt to check with the courier. A courier's "delivered" never completes an order or releases a vendor payout.
 - Defaults chosen by Claude, which the founder may change: ranking weights 50% cost, 20% time, 20% record, 10% billing; GoCaby placeholder limits of 10 kg and ₦20,000 declared value.
+
+## Verified tick and vendor plans (founder, 9 and 17 Dec 2026)
+
+- Every approved vendor in good standing shows Fendora's verified tick beside their name (store, stores list, product cards and page, cart, chat, vendor hub). Suspension removes it with the store. The tick is never sold and never depends on a plan.
+- Optional vendor Premium plans are prepared but off: Standard (free), Plus (₦5,000/month, ₦50,000/year) and Pro (₦15,000/month, ₦150,000/year) as starting prices that admins can change. Vendors pay ahead for 1, 3 or 12 months through Paystack; nothing renews automatically. Admins can grant plans for free with a recorded reason.
+- Plans add tools and labelled visibility only. They never skip stock confirmation, change customer payment verification, or touch vendor payouts. Paid placement shown to customers must be labelled.
+- Switches: `VENDOR_PLANS_ENABLED` (admin setup, needs migration 034) and `VENDOR_PLAN_CHECKOUT_ENABLED` (vendors can pay; founder approval).
+

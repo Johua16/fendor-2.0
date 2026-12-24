@@ -7,6 +7,7 @@ import { storeHref } from '../../lib/store-slug';
 import { CUSTOMER_QUICK_REPLIES, VENDOR_QUICK_REPLIES, chatMessageProblem } from '../../lib/chat-rules';
 import { announceChatUnread } from '../../lib/client/use-chat-unread';
 import { Icon } from '../ui/icon';
+import { VerifiedBadge } from '../ui/verified-badge';
 import styles from './chat.module.css';
 
 const POLL_MS = 6000;
@@ -168,7 +169,7 @@ export function ChatInbox({ role, initialId, storeSlug, productId }: { role: Cha
       </> : thread ? <>
         <header>
           <button type="button" className={styles.back} onClick={() => setSelected(null)} aria-label="Back to conversations"><Icon name="arrow-left" size={18} /></button>
-          <div><small>{role === 'customer' ? 'VERIFIED STORE' : 'CUSTOMER'}</small><h2>{role === 'customer' ? <Link href={storeHref(thread.store.slug)}>{thread.store.name}</Link> : thread.customer}</h2>{thread.product && <p>About: <Link href={`/product/${thread.product.id}`}>{thread.product.title}</Link></p>}</div>
+          <div><small>{role === 'customer' ? 'VERIFIED STORE' : 'CUSTOMER'}</small><h2>{role === 'customer' ? <><Link href={storeHref(thread.store.slug)}>{thread.store.name}</Link> <VerifiedBadge size="sm" /></> : thread.customer}</h2>{thread.product && <p>About: <Link href={`/product/${thread.product.id}`}>{thread.product.title}</Link></p>}</div>
           {thread.reported ? <em className={styles.reported}>Reported</em> : <button type="button" className={styles.report} onClick={() => setReporting(v => !v)}>Report</button>}
         </header>
         {reporting && <form className={styles.reportForm} onSubmit={report}><label>What went wrong?<textarea required minLength={5} maxLength={1000} value={reason} onChange={e => setReason(e.target.value)} placeholder="For example: asked me to pay outside Fendora, abusive language, spam." /></label><div><button type="button" onClick={() => setReporting(false)}>Cancel</button><button>Send report to Fendora</button></div><small>Fendora can read this conversation once you report it.</small></form>}
