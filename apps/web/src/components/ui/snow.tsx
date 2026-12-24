@@ -16,9 +16,9 @@ function Crystal() {
   return <svg viewBox="0 0 24 24"><path d="M12 1v22M2.5 6.5l19 11M21.5 6.5l-19 11M9 3l3 3 3-3M9 21l3-3 3 3M2.6 10.4l4-1.2-1-4M21.4 13.6l-4 1.2 1 4M21.4 10.4l-4-1.2 1-4M2.6 13.6l4 1.2-1 4" /></svg>;
 }
 
-/** Falling flakes for a `.sky`-like box; `count` is at most 24. */
-export function Snow({ count }: { count: number }) {
+/** Falling flakes for a `.sky`-like box; `count` is at most 24. `soft` drops the crystals for plain soft snow. */
+export function Snow({ count, soft = false }: { count: number; soft?: boolean }) {
   return <>{flakes.slice(0, count).map(([left, size, fall, offset, sway, crystal]) => <span key={left} className={styles.flake} style={{ left: `${left}%`, width: size, height: size, animationDuration: `${fall}s`, animationDelay: `-${offset}s` }}>
-    <span className={crystal ? styles.crystal : styles.dot} style={{ '--sway': `${sway}px`, animationDuration: `${fall / 4}s` } as React.CSSProperties}>{crystal && <Crystal />}</span>
+    <span className={crystal && !soft ? styles.crystal : styles.dot} style={{ '--sway': `${sway}px`, animationDuration: `${fall / 4}s` } as React.CSSProperties}>{crystal && !soft && <Crystal />}</span>
   </span>)}</>;
 }
