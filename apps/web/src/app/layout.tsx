@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from 'next';
 import { AppInstall } from '@/components/ui/app-install';
+import { Festive } from '@/components/ui/festive';
 import { ThemeToggle, themeInitScript } from '@/components/ui/theme-toggle';
 import { ShopperBottomNav } from '@/components/ui/shopper-bottom-nav';
+import { festiveInitScript } from '@/lib/festive';
 import { HOME_DESCRIPTION, HOME_TITLE, SHARE_IMAGE, SITE_NAME } from '@/lib/seo';
 import './globals.css';
 export const metadata: Metadata = {
@@ -19,5 +21,5 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: '#fe5a01', width: 'device-width', initialScale: 1 };
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeInitScript }} /></head><body>{children}<ShopperBottomNav /><ThemeToggle /><AppInstall /></body></html>;
+  return <html lang="en" suppressHydrationWarning><head><script dangerouslySetInnerHTML={{ __html: themeInitScript }} /><script dangerouslySetInnerHTML={{ __html: festiveInitScript }} /></head><body><Festive />{children}<ShopperBottomNav /><ThemeToggle /><AppInstall /></body></html>;
 }

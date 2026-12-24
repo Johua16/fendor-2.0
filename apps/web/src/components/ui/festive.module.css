@@ -1,0 +1,68 @@
+/*
+ * Christmas decorations (see lib/festive.ts). Only transform/translate/rotate/opacity animate, so the
+ * browser can run everything off the main thread. Hidden unless <html data-festive> is set before paint.
+ * Colours are written as rgb() on purpose: they are the same festive colours in both themes.
+ */
+.lights, .sky { display: none; }
+
+.lights { position: relative; height: 26px; overflow: hidden; background: rgb(25 18 15) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='26'%3E%3Cpath d='M0 3Q18 13 36 3Q54 13 72 3Q90 13 108 3Q126 13 144 3' fill='none' stroke='rgb(74 104 80)' stroke-width='1.5'/%3E%3C/svg%3E") repeat-x; }
+:global(:root[data-festive]) .lights { display: block; }
+.lights i { position: absolute; inset: 0; opacity: .9; }
+.lights i:nth-of-type(1) { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='26'%3E%3Ccircle cx='18' cy='15' r='10' fill='rgb(240 68 66)' opacity='.22'/%3E%3Crect x='16' y='7' width='4' height='4' rx='1' fill='rgb(74 104 80)'/%3E%3Cpath d='M18 21c-3-2-4-5-4-7a4 4 0 0 1 8 0c0 2-1 5-4 7Z' fill='rgb(240 68 66)'/%3E%3C/svg%3E") repeat-x; animation-delay: -0.0s; }
+.lights i:nth-of-type(2) { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='26'%3E%3Ccircle cx='54' cy='15' r='10' fill='rgb(255 200 87)' opacity='.22'/%3E%3Crect x='52' y='7' width='4' height='4' rx='1' fill='rgb(74 104 80)'/%3E%3Cpath d='M54 21c-3-2-4-5-4-7a4 4 0 0 1 8 0c0 2-1 5-4 7Z' fill='rgb(255 200 87)'/%3E%3C/svg%3E") repeat-x; animation-delay: -0.7s; }
+.lights i:nth-of-type(3) { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='26'%3E%3Ccircle cx='90' cy='15' r='10' fill='rgb(76 187 120)' opacity='.22'/%3E%3Crect x='88' y='7' width='4' height='4' rx='1' fill='rgb(74 104 80)'/%3E%3Cpath d='M90 21c-3-2-4-5-4-7a4 4 0 0 1 8 0c0 2-1 5-4 7Z' fill='rgb(76 187 120)'/%3E%3C/svg%3E") repeat-x; animation-delay: -1.4s; }
+.lights i:nth-of-type(4) { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='144' height='26'%3E%3Ccircle cx='126' cy='15' r='10' fill='rgb(253 122 73)' opacity='.22'/%3E%3Crect x='124' y='7' width='4' height='4' rx='1' fill='rgb(74 104 80)'/%3E%3Cpath d='M126 21c-3-2-4-5-4-7a4 4 0 0 1 8 0c0 2-1 5-4 7Z' fill='rgb(253 122 73)'/%3E%3C/svg%3E") repeat-x; animation-delay: -2.1s; }
+
+.pause { position: absolute; top: 0; right: 0; width: 44px; height: 26px; padding: 0; border: 0; display: grid; place-items: center; cursor: pointer; background: rgb(25 18 15); color: rgb(255 248 246); }
+.pause:focus-visible { outline-offset: -3px; }
+.pause svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Sits under the theme button, bottom menu, install banner and dialogs, and never takes a tap. */
+.sky { position: fixed; inset: 0; z-index: 54; overflow: hidden; pointer-events: none; contain: strict; --flake: rgb(128 164 196); --flake-opacity: .55; --deer: rgb(176 112 66); }
+:global(:root[data-theme="dark"]) .sky { --flake: rgb(255 255 255); --flake-opacity: .5; }
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme="light"])) .sky { --flake: rgb(255 255 255); --flake-opacity: .5; }
+}
+.flake { position: absolute; top: 0; translate: 0 -30px; opacity: var(--flake-opacity); }
+.crystal, .dot { display: block; width: 100%; height: 100%; }
+.crystal svg { display: block; width: 100%; height: 100%; fill: none; stroke: var(--flake); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.dot { border-radius: 50%; background: var(--flake); }
+
+.sleigh { position: absolute; top: 32vh; left: 0; width: clamp(230px, 34vw, 400px); translate: -110% 0; }
+.sleighArt { display: block; width: 100%; overflow: visible; }
+.deer { fill: var(--deer); }
+.limb { fill: none; stroke: var(--deer); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.nose { fill: rgb(240 48 48); }
+.rein { fill: none; stroke: rgb(214 160 60); stroke-width: 1.4; }
+.sled, .santa { fill: rgb(204 36 41); }
+.runner { fill: none; stroke: rgb(214 160 60); stroke-width: 2.6; stroke-linecap: round; }
+.sack { fill: rgb(150 98 58); }
+.gift { fill: rgb(253 122 73); }
+.ribbon { fill: none; stroke: rgb(255 248 246); stroke-width: 1.6; }
+.face { fill: rgb(141 85 54); }
+.trim { fill: rgb(255 248 246); stroke: rgb(120 90 75 / .35); stroke-width: .4; }
+.spark { fill: rgb(255 190 70); }
+
+@keyframes fx-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .28; } }
+@keyframes fx-fall { from { translate: 0 -30px; } to { translate: 0 calc(100vh + 30px); } }
+@keyframes fx-sway { from { transform: translateX(calc(var(--sway) * -1)) rotate(-40deg); } to { transform: translateX(var(--sway)) rotate(60deg); } }
+@keyframes fx-sleigh {
+  from { translate: -110% 6vh; rotate: -5deg; }
+  50% { translate: calc(50vw - 50%) -4vh; rotate: 0deg; }
+  to { translate: 105vw 5vh; rotate: 5deg; }
+}
+@keyframes fx-gallop { from { transform: translateY(-1.5px) rotate(-1deg); } to { transform: translateY(1.5px) rotate(1deg); } }
+
+/* Devices that ask for reduced motion keep the still lights and get no snow or sleigh. */
+@media (prefers-reduced-motion: no-preference) {
+  :global(:root[data-festive="on"]) .sky { display: block; }
+  :global(:root[data-festive="on"]) .lights i { animation-name: fx-twinkle; animation-duration: 2.8s; animation-timing-function: ease-in-out; animation-iteration-count: infinite; }
+  .flake { animation: fx-fall linear infinite; }
+  .crystal, .dot { animation: fx-sway ease-in-out infinite alternate; }
+  .sleigh { animation: fx-sleigh 9s linear both; }
+  .deer { animation: fx-gallop .32s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+  .spark { animation: fx-twinkle .9s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) { .pause { display: none; } }
+@media (max-width: 720px) { .flake:nth-of-type(n+15) { display: none; } }
+@media print { :global(:root[data-festive]) .lights, :global(:root[data-festive]) .sky { display: none; } }
