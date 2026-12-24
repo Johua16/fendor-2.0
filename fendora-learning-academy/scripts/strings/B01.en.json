@@ -1,0 +1,15 @@
+{
+ "lesson": "B01",
+ "language": "en",
+ "strings": {
+  "B01.T1": "Fendora for Vendors",
+  "B01.T2": "You: accurate listings",
+  "B01.T3": "You: confirm within 60 minutes",
+  "B01.T4": "You: prepare and hand over",
+  "B01.T5": "Fendora: customer, payment, delivery",
+  "B01.T6": "Customers pay only after you confirm",
+  "B01.T7": "Fendora fee: 10% of the product price up to ₦100,000, 3% above",
+  "B01.T8": "No fee on delivery or packaging",
+  "B01.T9": "Next: Apply to become a vendor"
+ }
+}

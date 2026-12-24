@@ -1,0 +1,15 @@
+{
+ "lesson": "C13",
+ "language": "en",
+ "strings": {
+  "C13.T1": "Earnings recorded on every verified payment",
+  "C13.T2": "Awaiting delivery check → Delivery verified → Payout eligible",
+  "C13.T3": "Holds explain themselves",
+  "C13.T4": "Created by one person, approved by another",
+  "C13.T5": "Pay from the bank, then record the reference",
+  "C13.T6": "Refund after payout? Allocate and recover",
+  "C13.T7": "Failed transfer? Check, then retry",
+  "C13.T8": "Never call it escrow",
+  "C13.T9": "Payout due 24 hours after verified delivery"
+ }
+}

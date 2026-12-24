@@ -1,0 +1,9 @@
+flowchart LR
+  A[Vendor-intent signup + verify email] --> B[/vendor/onboarding 5 steps/]
+  B -->|submit| C{Admin review /admin/vendors}
+  C -->|Approve| D[Vendor role granted → /vendor]
+  C -->|Request changes| B
+  C -->|Reject| E[Rejected]
+  D -->|Suspend access| F[Suspended]
+  F -->|Reinstate access| D
+  D --> G[Settings, store, first product]

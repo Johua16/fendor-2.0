@@ -1,0 +1,9 @@
+flowchart LR
+  A[Add photos] --> B[Fill listing] --> C{Publish now?}
+  C -->|Save as draft| D[draft]
+  C -->|Publish now| E[approved = live]
+  D -->|Publish| E
+  E -->|Vendor Pause| P[paused] -->|Publish| E
+  E -->|Admin Pause| P
+  E -->|Admin Take down + note| R[rejected = taken down]
+  R -->|Vendor edits, then publishes| E

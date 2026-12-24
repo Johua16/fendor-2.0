@@ -1,0 +1,17 @@
+{
+  "_note": "Film tokens. Source of truth for UI is the app (apps/web/src/styles). Founder decision 18 Dec 2026: primary orange #FE5A01.",
+  "colors": {
+    "orange": "#FE5A01", "orangeUi": "#fd7a49", "cream": "#fff8f6", "ink": "#19120f",
+    "charcoal": "#2f2623", "muted": "#807571", "soft": "#fdeae3", "white": "#ffffff"
+  },
+  "programmes": {
+    "A": { "name": "Fendora for Customers", "base": "#fff8f6", "accent": "#FE5A01", "tag": null },
+    "B": { "name": "Fendora for Vendors", "base": "#2f2623", "accent": "#FE5A01", "tag": null },
+    "C": { "name": "Fendora for Administrators", "base": "#2f2623", "accent": "#FE5A01", "tag": "STAFF ONLY" }
+  },
+  "fonts": { "display": "Instrument Serif", "text": "Inter Tight", "hand": "Caveat", "ui": "Arial" },
+  "motion": { "fastMs": 160, "baseMs": 260, "slowMs": 420, "easeIn": [0.2, 0.8, 0.2, 1], "easeOut": [0.4, 0, 1, 1] },
+  "radius": [10, 14, 20, 28],
+  "formats": { "landscape": [1920, 1080], "vertical": [1080, 1920], "fps": 30 },
+  "subtitles": { "maxCharsPerLine": 42, "maxLines": 2, "minCueSeconds": 1.2, "safeBottomPercent": 16 }
+}

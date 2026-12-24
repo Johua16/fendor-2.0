@@ -1,0 +1,107 @@
+1
+00:00:00,000 --> 00:00:15,000
+Here's exactly how money moves for your
+orders, and when you're paid.
+
+2
+00:00:15,000 --> 00:00:25,931
+First, in Settings, under Getting paid,
+read and accept the vendor agreement.
+
+3
+00:00:25,931 --> 00:00:36,861
+Then add your bank account: choose your
+bank and enter your ten-digit account
+
+4
+00:00:36,861 --> 00:00:38,061
+number.
+
+5
+00:00:38,061 --> 00:00:48,566
+If the account name doesn't match your
+name or business name, you'll see a
+
+6
+00:00:48,566 --> 00:00:49,766
+warning,
+
+7
+00:00:49,766 --> 00:00:53,599
+and Fendora may ask for ID.
+
+8
+00:00:53,599 --> 00:01:00,000
+Fendora verifies the account before any
+payout.
+
+9
+00:01:00,000 --> 00:01:11,789
+When the customer pays, the money goes to
+Fendora's business account.
+
+10
+00:01:11,789 --> 00:01:21,528
+Your earning is recorded: your sale, minus
+Fendora's fee.
+
+11
+00:01:21,528 --> 00:01:28,533
+You'll see it under Waiting for delivery.
+
+12
+00:01:28,533 --> 00:01:38,442
+When the gift is delivered, Fendora
+verifies the delivery.
+
+13
+00:01:38,442 --> 00:01:46,985
+Then there's a twenty-four-hour settlement
+period.
+
+14
+00:01:46,985 --> 00:02:00,141
+After that, your earning becomes Ready to
+pay, Fendora sends it to your bank,
+
+15
+00:02:00,141 --> 00:02:08,000
+it shows On its way, and finally, Paid to
+you.
+
+16
+00:02:08,000 --> 00:02:18,963
+Payments and Revenue shows each order: the
+sale, the Fendora fee, what you earn,
+
+17
+00:02:18,963 --> 00:02:21,019
+and its status.
+
+18
+00:02:21,019 --> 00:02:29,104
+If something is on hold, the reason is
+written right there,
+
+19
+00:02:29,104 --> 00:02:39,793
+like a bank account still waiting for
+verification, or a refund being handled.
+
+20
+00:02:39,793 --> 00:02:45,000
+You can download a statement any time.
+
+21
+00:02:45,000 --> 00:02:51,644
+So remember: you're paid after the gift is
+delivered and verified,
+
+22
+00:02:51,644 --> 00:02:53,960
+plus twenty-four hours.
+
+23
+00:02:53,960 --> 00:03:00,000
+Delivery and packaging charges aren't part
+of your earnings.

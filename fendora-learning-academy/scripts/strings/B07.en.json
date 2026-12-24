@@ -1,0 +1,13 @@
+{
+ "lesson": "B07",
+ "language": "en",
+ "strings": {
+  "B07.T1": "You have 60 minutes",
+  "B07.T2": "Orders → Confirm availability or Decline",
+  "B07.T3": "Confirm: stock is held for 60 minutes",
+  "B07.T4": "Decline if you can't supply it",
+  "B07.T5": "Reminder 5 minutes before the deadline",
+  "B07.T6": "Hold expired? Confirm again only if you still have it",
+  "B07.T7": "Away? Close your store"
+ }
+}

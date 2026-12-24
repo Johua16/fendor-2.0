@@ -1,0 +1,17 @@
+{
+ "lesson": "A06",
+ "language": "en",
+ "strings": {
+  "A06.T1": "Help the rider find the door",
+  "A06.T2": "Who is it for?",
+  "A06.T3": "Occasion and message",
+  "A06.T4": "House number + a landmark",
+  "A06.T5": "Pick a supported area",
+  "A06.T6": "Standard",
+  "A06.T7": "Scheduled: give a preferred time",
+  "A06.T8": "Surprise: the rider calls you, not the recipient",
+  "A06.T9": "Timing is coordinated, not guaranteed",
+  "A06.T10": "You can change details until payment",
+  "A06.T11": "Next: Your quote"
+ }
+}

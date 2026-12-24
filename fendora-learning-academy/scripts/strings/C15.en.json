@@ -1,0 +1,13 @@
+{
+ "lesson": "C15",
+ "language": "en",
+ "strings": {
+  "C15.T1": "Every charge needs evidence",
+  "C15.T2": "Charges are invoiced to Fendora",
+  "C15.T3": "Claim within 48 hours",
+  "C15.T4": "Report within 7 business days",
+  "C15.T5": "Reconcile every line",
+  "C15.T6": "Pay undisputed invoices within 3 days",
+  "C15.T7": "Performance & margin shows the cost of delivery"
+ }
+}

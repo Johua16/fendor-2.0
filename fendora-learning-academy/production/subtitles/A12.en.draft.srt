@@ -1,0 +1,76 @@
+1
+00:00:00,000 --> 00:00:03,205
+Most problems have a simple next step.
+
+2
+00:00:03,205 --> 00:00:07,000
+Here are the three you're most likely to
+see.
+
+3
+00:00:07,000 --> 00:00:18,525
+If the vendor can't supply your item, the
+request shows Unavailable.
+
+4
+00:00:18,525 --> 00:00:22,932
+You haven't paid anything.
+
+5
+00:00:22,932 --> 00:00:36,153
+Choose another product, ask the vendor
+about alternatives, or contact customer
+
+6
+00:00:36,153 --> 00:00:37,353
+care.
+
+7
+00:00:37,000 --> 00:00:50,698
+If sixty minutes pass after the vendor
+confirms and you haven't paid, the hold
+
+8
+00:00:50,698 --> 00:00:51,898
+ends.
+
+9
+00:00:51,898 --> 00:01:04,015
+The vendor needs to confirm again, and
+then you accept a fresh quote.
+
+10
+00:01:04,015 --> 00:01:13,000
+That protects other customers and the
+vendor's stock.
+
+11
+00:01:13,000 --> 00:01:22,484
+If Paystack still says your payment is
+pending, please don't pay again.
+
+12
+00:01:22,484 --> 00:01:27,426
+Fendora keeps checking automatically.
+
+13
+00:01:27,426 --> 00:01:36,776
+If there's something unusual, like a
+different amount or two payments,
+
+14
+00:01:36,776 --> 00:01:41,585
+Fendora puts the order under review.
+
+15
+00:01:41,585 --> 00:01:50,000
+Your money isn't lost; customer care will
+sort it out with you.
+
+16
+00:01:50,000 --> 00:01:56,481
+And whenever you're unsure, ask us.
+
+17
+00:01:56,481 --> 00:02:00,000
+Next: getting help.

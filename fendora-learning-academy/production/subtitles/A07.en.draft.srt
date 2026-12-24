@@ -1,0 +1,96 @@
+1
+00:00:00,000 --> 00:00:01,200
+Good news.
+
+2
+00:00:01,200 --> 00:00:04,004
+The vendor has confirmed.
+
+3
+00:00:04,004 --> 00:00:09,723
+Your bouquet is now held for you for sixty
+minutes.
+
+4
+00:00:09,723 --> 00:00:12,000
+Let's see your total.
+
+5
+00:00:12,000 --> 00:00:15,804
+Tap Continue to checkout.
+
+6
+00:00:15,804 --> 00:00:19,152
+Choose your packaging.
+
+7
+00:00:19,152 --> 00:00:23,413
+Then tap Calculate my total.
+
+8
+00:00:23,413 --> 00:00:32,391
+Your total is the gift, minus any
+discount, plus packaging,
+
+9
+00:00:32,391 --> 00:00:38,326
+plus delivery to your recipient's area.
+
+10
+00:00:38,326 --> 00:00:51,261
+The prices you see here are examples; your
+total depends on what you choose and where
+
+11
+00:00:51,261 --> 00:00:54,000
+the gift is going.
+
+12
+00:00:54,000 --> 00:00:57,825
+Have a promo code?
+
+13
+00:00:57,825 --> 00:01:04,200
+Enter it before you calculate.
+
+14
+00:01:04,200 --> 00:01:18,650
+A code reduces the price of the products,
+not packaging or delivery,
+
+15
+00:01:18,650 --> 00:01:28,000
+and each code can be used once per
+customer.
+
+16
+00:01:28,000 --> 00:01:34,033
+Check everything, then tap Accept this
+quote.
+
+17
+00:01:34,033 --> 00:01:41,808
+Accepting isn't paying; it locks the price
+so you can pay.
+
+18
+00:01:41,808 --> 00:01:51,728
+If you change the delivery details or
+packaging, you'll get a new quote to
+
+19
+00:01:51,728 --> 00:01:52,928
+accept.
+
+20
+00:01:52,928 --> 00:02:00,972
+And remember the hold: if sixty minutes
+pass before you pay,
+
+21
+00:02:00,972 --> 00:02:05,000
+the vendor has to confirm again.
+
+22
+00:02:05,000 --> 00:02:30,000
+Next, let's pay securely.

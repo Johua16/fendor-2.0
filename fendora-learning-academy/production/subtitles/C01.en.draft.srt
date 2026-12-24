@@ -1,0 +1,129 @@
+1
+00:00:00,000 --> 00:00:03,982
+Welcome to Fendora operations.
+
+2
+00:00:03,982 --> 00:00:13,805
+Everything in this programme is
+confidential, and every action you take is
+
+3
+00:00:13,805 --> 00:00:15,005
+recorded.
+
+4
+00:00:15,000 --> 00:00:22,481
+The sidebar has Overview, Live activity,
+Vendor applications, Products,
+
+5
+00:00:22,481 --> 00:00:29,014
+Orders and finance, Customer support,
+Reviews, Reported chats,
+
+6
+00:00:29,014 --> 00:00:35,020
+and Operations and audit, then Logistics,
+Vendor payouts,
+
+7
+00:00:35,020 --> 00:00:39,867
+Packaging and delivery prices, and
+Promotions.
+
+8
+00:00:39,867 --> 00:00:47,348
+Overview's priority queues show what needs
+action: vendor applications,
+
+9
+00:00:47,348 --> 00:00:55,356
+bank accounts to verify, deliveries in
+progress, customers awaiting payment,
+
+10
+00:00:55,356 --> 00:00:58,833
+financial holds and open support.
+
+11
+00:00:58,833 --> 00:01:03,680
+System health shows email and background
+jobs.
+
+12
+00:01:03,680 --> 00:01:08,000
+The header search box doesn't search yet.
+
+13
+00:01:08,000 --> 00:01:12,274
+Some actions need two people.
+
+14
+00:01:12,274 --> 00:01:19,495
+If you're the customer or the vendor on an
+order,
+
+15
+00:01:19,495 --> 00:01:29,811
+you can't verify its payment or record its
+refund; another admin must.
+
+16
+00:01:29,811 --> 00:01:41,011
+The person who marked an order delivered
+can't also verify that delivery for
+
+17
+00:01:41,011 --> 00:01:42,211
+payouts.
+
+18
+00:01:42,211 --> 00:01:51,937
+And you can't review your own application,
+product or chat report.
+
+19
+00:01:51,937 --> 00:02:01,663
+If you see "Another administrator must…",
+that's the rule working.
+
+20
+00:02:01,663 --> 00:02:04,000
+Ask a colleague.
+
+21
+00:02:04,000 --> 00:02:13,218
+Some actions can't be undone from the
+console: verifying a payment,
+
+22
+00:02:13,218 --> 00:02:21,336
+recording a refund, closing a remedy,
+correcting a receipt.
+
+23
+00:02:21,336 --> 00:02:32,067
+Before you act, check the source, the
+bank, Paystack or the evidence, then act
+
+24
+00:02:32,067 --> 00:02:33,267
+once.
+
+25
+00:02:33,267 --> 00:02:42,348
+Admin access itself is granted only by
+Fendora's engineering team,
+
+26
+00:02:42,348 --> 00:02:45,000
+never from the console.
+
+27
+00:02:45,000 --> 00:02:55,851
+Never share screenshots containing
+customer details outside Fendora.
+
+28
+00:02:55,851 --> 00:03:00,000
+Next: vendor applications.
