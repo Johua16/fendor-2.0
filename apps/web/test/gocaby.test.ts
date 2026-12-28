@@ -11,7 +11,7 @@ import { logisticsCompare } from '../src/lib/server/logistics-compare.ts';
 import { handleIdentity } from '../src/lib/server/http-identity.ts';
 import { logisticsResponse } from '../src/lib/server/http-logistics.ts';
 import type { Fetcher } from '../src/lib/logistics/jamforte.ts';
-import { createBody, goCabyClient, goCabyConfigFromEnv, nigerianPhone, normaliseStatus, parseEstimate, parseShipment, parseTime, statusMove } from '../src/lib/logistics/gocaby.ts';
+import { createBody, goCabyClient, goCabyConfigFromEnv, GOCABY_HOSTS, nigerianPhone, normaliseStatus, parseEstimate, parseShipment, parseTime, statusMove } from '../src/lib/logistics/gocaby.ts';
 import { compareOffers, type Offer } from '../src/lib/logistics/compare.ts';
 import { areaCentre, distanceKm, pickupOrder } from '../src/lib/logistics/areas.ts';
 import { PROVIDER_ADAPTERS } from '../src/lib/logistics/providers.ts';
@@ -24,12 +24,13 @@ type Ship = Record<string, unknown> & { id: string; trackingNumber: string; stat
 function fakeGoCaby() {
   const g = {
     calls: [] as { method: string; path: string; headers: Record<string, string>; body: any }[], ships: [] as Ship[], price: 1600,
-    onCreate: null as null | 'timeout' | 'timeout_after' | 'reject', cancelWorks: true, down: false, hookUrl: null as string | null, secret: null as string | null,
+    onCreate: null as null | 'timeout' | 'timeout_after' | 'reject', cancelWorks: true, down: false, unknownVendor: false, hookUrl: null as string | null, secret: null as string | null,
     count: (method: string, part: string) => g.calls.filter(c => c.method === method && c.path.includes(part)).length,
     fetcher: (async (url, init) => {
       const u = new URL(url), path = u.pathname.replace('/grocery/v1/business-api', ''), body = init.body ? JSON.parse(String(init.body)) : null;
       g.calls.push({ method: init.method!, path, headers: init.headers as Record<string, string>, body });
       if (g.down) throw new TypeError('fetch failed');
+      if (path === '/shipments/estimate' && g.unknownVendor) return json(404, { message: `Vendor with id ${VENDOR} does not exist` }); // only the estimate validates the ID
       if (path === '/shipments/estimate') { const legs = Math.max(1, body.stops.length); /* with stops, the drop-off is the final stop */ return json(200, { details: [{ amountToPay: g.price * legs, available: true, type: 'BIKE' }], distanceInKm: legs, duration: 17 * legs }); }
       if (path === '/shipments/create') {
         const abort = () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); };
@@ -161,6 +162,19 @@ test('seeded off: inactive, sandbox, paused, own booking switch, and never activ
     await x.goCabyOn(); await x.viaGoCaby(s.id).then(() => assert.fail('should be blocked'), e => assert.equal(e.code, 'PROVIDER_INELIGIBLE'));
     process.env.GOCABY_BOOKINGS = 'true'; await x.viaGoCaby(s.id); delete process.env.GOCABY_BOOKINGS;
     await assert.rejects(x.book(s.id), { code: 'API_BOOKINGS_DISABLED' });
+    assert.equal(x.g.count('POST', '/create'), 0);
+  } finally { await x.f.db.close(); }
+}));
+
+test('account check: the estimate proves the Vendor ID', () => flags(ON, async () => {
+  assert.equal(GOCABY_HOSTS.live, 'https://prod-api.gocaby.com/grocery/v1/business-api');
+  const x = await setup();
+  try {
+    const snapshot = async () => (await x.f.db.query<{ account_snapshot: any }>("SELECT account_snapshot FROM logistics_provider_api WHERE provider_id='gocaby'")).rows[0].account_snapshot;
+    assert.deepEqual((await x.A.checkAccount(x.admin, 'gocaby')).errors, {}); assert.equal((await snapshot()).credentialsAccepted, true);
+    x.g.unknownVendor = true;
+    assert.deepEqual((await x.A.checkAccount(x.admin, 'gocaby')).errors, { credentials: 'PROVIDER_AUTH_FAILED' });
+    const after = await snapshot(); assert.equal(after.credentialsAccepted, false); assert.ok(!JSON.stringify(after).includes(VENDOR));
     assert.equal(x.g.count('POST', '/create'), 0);
   } finally { await x.f.db.close(); }
 }));

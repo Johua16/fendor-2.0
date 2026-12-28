@@ -133,10 +133,13 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
   /** Reads pricing model, billing plan and receiver-notification settings; stores a redacted snapshot. */
   async function checkAccount(row: ApiRow) {
     if (row.adapter === 'gocaby') {
-      // GoCaby has no account or billing endpoint: this only proves the Vendor ID works.
-      const errors: Record<string, string> = {}, list = await gocaby(row).list({ size: 1 }).catch(e => { errors.credentials = e instanceof ProviderCallError ? e.code : 'ERROR'; return null; });
+      // GoCaby has no account or billing endpoint: this only proves the Vendor ID works. The estimate is
+      // the proof, because it is the call that validates the ID.
+      const errors: Record<string, string> = {}, code = (e: unknown) => e instanceof ProviderCallError ? e.code : 'ERROR', c = gocaby(row);
+      const known = await c.estimate({ name: 'Kubwa, Abuja', lat: 9.15, lng: 7.33 }, { name: 'Dutse, Abuja', lat: 9.16, lng: 7.38 }).then(() => true, e => { errors.credentials = code(e); return false; });
+      const list = known ? await c.list({ size: 1 }).catch(e => { errors.shipments = code(e); return null; }) : null;
       await db.query('UPDATE logistics_provider_api SET checked_at=$2,billing_mode=NULL,dispatch_suspended=NULL,receiver_notifications=NULL,account_snapshot=$3 WHERE provider_id=$1',
-        [row.provider_id, new Date(now()), JSON.stringify({ environment: row.environment, credentialsAccepted: !!list, shipmentsAtProvider: list?.total ?? null, errors })]);
+        [row.provider_id, new Date(now()), JSON.stringify({ environment: row.environment, credentialsAccepted: known, shipmentsAtProvider: list?.total ?? null, errors })]);
       return { pricing: null, notifications: null, walletBalanceKobo: null, errors };
     }
     const c = jamforte(row), errors: Record<string, string> = {};

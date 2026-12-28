@@ -104,14 +104,26 @@ From GoApp's engineers (relayed by the founder) and the sandbox:
   send a test and list recent deliveries.
 - GoCaby stays **inactive** until the production Vendor ID and token are set and verified.
 
+## 5b. Live account, 28 Dec 2026
+
+- **Live host**: `prod-api.gocaby.com`. The guide's `api.gocaby.com` has no DNS record. The new host is
+  the one GoApp's own vendor portal uses; GoCaby has not confirmed it in writing.
+- **Vendor ID**: the live estimate accepts Fendora's ID. *Check account* now relies on the estimate,
+  because that is the call that validates the ID.
+- **Prices**: the live estimate returns distance-based prices for Abuja routes (figures are with the
+  founder). It also calls Kubwa to Lagos available by bike, so a price is **not** proof of coverage.
+- **Webhook**: added in the GoApp portal, `GOCABY_WEBHOOK_SECRET` set by the founder, portal test
+  delivery answered 200. `GOCABY_WEBHOOK_TOKEN` is not needed for signed deliveries.
+- **API token**: the portal describes it as an "External Orders" token. It is not needed for shipments
+  or for a webhook managed in the portal, so `GOCABY_API_TOKEN` stays unset.
+- No live shipment has been created, tracked or cancelled.
+
 ## 6. Activation (each step needs founder approval)
 
 1. Merge, take an RDS snapshot, apply 033, then deploy. Apply it **before** deploying: this build's
    evidence purge and courier sync use its columns. No flag changes, so behaviour is unchanged.
 2. Agree the terms, then publish them in Providers & pricing (they are placeholders now).
-3. Set the Worker secrets `GOCABY_VENDOR_ID`, `GOCABY_API_TOKEN` and `GOCABY_WEBHOOK_TOKEN`; set
-   `GOCABY_ENVIRONMENT=live`. Then in admin save the webhook address and rotate the secret (or set
-   `GOCABY_WEBHOOK_SECRET`), and send a test delivery.
+3. Set the Worker secret `GOCABY_VENDOR_ID` and `GOCABY_ENVIRONMENT=live`. The webhook is done (5b).
 4. `UPDATE logistics_provider_api SET environment='live' WHERE provider_id='gocaby'` (one row).
 5. Admin: *Check account*, then record the readiness items with their evidence.
 6. With the founder's written approval for one test parcel, record that approval under the
