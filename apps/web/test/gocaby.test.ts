@@ -314,6 +314,28 @@ test('live bookings need every readiness item; surprises and foreign numbers are
   } finally { await x.f.db.close(); }
 }));
 
+test('an accepted risk opens live bookings without claiming a confirmation, and never for a surprise', () => flags(ON, async () => {
+  const x = await setup();
+  try {
+    await x.goCabyOn();
+    const s = await x.ready(); await x.viaGoCaby(s.id);
+    const surprise = await x.ready({ deliveryMode: 'surprise', contactBeforeArrival: 'sender', senderPhone: '+2348012345678' });
+    await x.f.db.query("UPDATE logistics_provider_api SET environment='live' WHERE provider_id='gocaby'");
+    await assert.rejects(x.A.setReadiness(x.admin, 'gocaby', { version: await x.api(), item: 'billing', confirmed: true, riskAccepted: true, note: 'Cannot be both' }), { code: 'INVALID_INPUT' });
+    for (const item of ['billing', 'liability', 'recipient_messages', 'controlled_test']) await x.A.setReadiness(x.admin, 'gocaby', { version: await x.api(), item, riskAccepted: true, note: 'Founder accepts this for now' });
+    await assert.rejects(x.book(s.id), { code: 'PROVIDER_NOT_READY' }); // coverage is still open
+    await x.A.setReadiness(x.admin, 'gocaby', { version: await x.api(), item: 'coverage', confirmed: true, note: 'Test evidence only' });
+    const shown = (await x.A.status(x.admin, 'gocaby')).readiness;
+    assert.deepEqual(shown.filter(r => r.riskAccepted).map(r => r.item), ['billing', 'liability', 'recipient_messages', 'controlled_test']);
+    await assert.rejects(x.viaGoCaby(surprise.id), { code: 'PROVIDER_INELIGIBLE', message: /Surprise gift/ });
+    await x.book(s.id);
+    assert.equal(x.g.count('POST', '/create'), 1);
+    const offer = (await x.C.compare(x.admin, s.id)).offers.find(o => o.providerId === 'gocaby')!;
+    assert.ok(!offer.blockers.includes('Live checks not finished in Providers & pricing')); assert.ok(offer.warnings.includes('Billing not agreed yet'));
+    assert.equal((await x.f.db.query<{ n: number }>("SELECT count(*)::int AS n FROM operation_audit WHERE action='logistics_readiness_risk_accepted'")).rows[0].n, 4);
+  } finally { await x.f.db.close(); }
+}));
+
 test('combined route: same recipient only, both totals, never bookable; closer vendors stay area-level', () => flags(ON, async () => {
   const x = await setup();
   try {

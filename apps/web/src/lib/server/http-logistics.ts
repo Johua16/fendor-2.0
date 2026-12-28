@@ -157,7 +157,7 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
     if (p.length === 3 && p[0] === 'shipments' && p[2] === 'comparison') { await fields([]); return json(await compare.compare(secret, p[1])); }
     if (p.length === 3 && p[0] === 'comparisons' && p[2] === 'select') return json(await compare.select(secret, p[1], await fields(['version', 'providerId', 'reason'])));
     if (p.length === 1 && p[0] === 'route-comparison') return json(await compare.compareRoutes(secret, await fields(['shipmentIds'])));
-    if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'readiness') return json(await api.setReadiness(secret, p[1], await fields(['version', 'item', 'confirmed', 'note'])));
+    if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'readiness') return json(await api.setReadiness(secret, p[1], await fields(['version', 'item', 'confirmed', 'riskAccepted', 'note'])));
     if (p.length === 4 && p[0] === 'providers' && p[2] === 'api' && p[3] === 'reconcile') { await fields([]); return json(await api.reconcileBookings(secret, p[1])); }
     if (p.length === 3 && p[0] === 'bundles' && p[2] === 'quote') return json(await bundles.quote(secret, p[1], await fields(['version', 'providerId', 'mode', 'providerCostKobo', 'providerReference', 'totalKobo', 'validHours', 'allowHigher', 'note'])));
     if (p.length === 3 && p[0] === 'bundles' && p[2] === 'split') return json(await bundles.split(secret, p[1], await fields(['version', 'reason'])));

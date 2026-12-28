@@ -17,7 +17,7 @@ import { fail, text } from './identity.ts';
 import { seal, unseal } from './security.ts';
 import { isDeliveredEvent, jamForteClient, jamForteConfigFromEnv, JAMFORTE_CANCELLABLE, JAMFORTE_EXCEPTION_STATUSES, parseProviderOrder, parseWebhook, ProviderCallError, redact, verifyJamForteSignature, type JamForteClient, type OrderRequest } from '../logistics/jamforte.ts';
 import { CANCELLABLE_STATUSES, goCabyClient, goCabyConfigFromEnv, nigerianPhone, parseGoCabyWebhook, statusMove, verifyGoCabySignature, type GoCabyClient, type GoCabyShipment } from '../logistics/gocaby.ts';
-import { PROVIDER_ADAPTERS, READINESS_ITEMS, isApiAdapter, isReadinessItem, readinessMissing, type ApiAdapter, type Readiness } from '../logistics/providers.ts';
+import { PROVIDER_ADAPTERS, READINESS_ITEMS, isApiAdapter, isReadinessItem, readinessMissing, readinessUnconfirmed, type ApiAdapter, type Readiness } from '../logistics/providers.ts';
 import { notifyAdmins } from './notifications.ts';
 import { bundlesEnabled } from '../logistics/bundles.ts';
 
@@ -238,7 +238,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         providerId, adapter: row.adapter, capabilities: PROVIDER_ADAPTERS[row.adapter], environment: row.environment,
         credentialsConfigured: clients(row.adapter, row.environment) !== null, bookingsFlag: apiBookingsEnabled(row.adapter),
         apiTokenConfigured: row.adapter === 'gocaby' ? !!goCabyConfigFromEnv()?.apiToken : null,
-        readiness: row.adapter === 'gocaby' ? Object.entries(READINESS_ITEMS).map(([item, label]) => ({ item, label, at: row.readiness?.[item as keyof Readiness]?.at ?? null, note: row.readiness?.[item as keyof Readiness]?.note ?? null })) : [],
+        readiness: row.adapter === 'gocaby' ? Object.entries(READINESS_ITEMS).map(([item, label]) => ({ item, label, at: row.readiness?.[item as keyof Readiness]?.at ?? null, note: row.readiness?.[item as keyof Readiness]?.note ?? null, riskAccepted: row.readiness?.[item as keyof Readiness]?.riskAccepted === true })) : [],
         bookingsPaused: row.bookings_paused, pausedReason: row.paused_reason, version: row.version,
         lastCheck: row.checked_at ? { at: row.checked_at, billingMode: row.billing_mode, dispatchSuspended: row.dispatch_suspended, receiverNotifications: row.receiver_notifications, snapshot: row.account_snapshot } : null,
         webhook: { url: row.webhook_url, registeredAt: row.webhook_registered_at, secret: row.adapter === 'gocaby' ? (process.env.GOCABY_WEBHOOK_SECRET ? 'worker_secret' : row.webhook_secret_sealed ? 'stored' : webhookTokenReady() ? 'url_token' : null) : process.env.JAMFORTE_WEBHOOK_SECRET ? 'worker_secret' : row.webhook_secret_sealed ? 'stored' : null },
@@ -261,16 +261,20 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         return { bookingsPaused: paused, version: row.version + 1 };
       });
     },
-    /** Admin records (or withdraws) something GoCaby confirmed outside its API. Live bookings need every item. */
+    /** Admin records (or withdraws) something GoCaby confirmed outside its API, or accepts going live without it. Live bookings need every item. */
     async setReadiness(secret: string | undefined, providerId: string, input: Record<string, unknown>) {
       return db.transaction(async t => {
         const by = await actor(t, secret, 'admin'), row = await apiRow(t, providerId, true);
         if (input.version !== row.version) fail(409, 'STALE_VERSION', 'Reload and try again.');
         if (row.adapter !== 'gocaby' || !isReadinessItem(input.item)) fail(400, 'INVALID_INPUT', 'Choose a readiness item.');
         const item = input.item, note = text(input.note, 'evidence note', 10, 500), next: Readiness = { ...row.readiness };
-        if (input.confirmed === true) next[item] = { at: new Date(now()).toISOString(), by, note }; else delete next[item];
+        const accepted = input.riskAccepted === true;
+        if (accepted && input.confirmed === true) fail(400, 'INVALID_INPUT', 'An item is either confirmed or accepted as a risk, not both.');
+        if (accepted) next[item] = { at: new Date(now()).toISOString(), by, note, riskAccepted: true };
+        else if (input.confirmed === true) next[item] = { at: new Date(now()).toISOString(), by, note };
+        else delete next[item];
         await t.query('UPDATE logistics_provider_api SET readiness=$2,version=version+1,updated_by=$3,updated_at=now() WHERE provider_id=$1', [providerId, JSON.stringify(next), by]);
-        await providerAudit(t, by, input.confirmed === true ? 'logistics_readiness_confirmed' : 'logistics_readiness_withdrawn', `${providerId} ${item}: ${note}`);
+        await providerAudit(t, by, accepted ? 'logistics_readiness_risk_accepted' : input.confirmed === true ? 'logistics_readiness_confirmed' : 'logistics_readiness_withdrawn', `${providerId} ${item}: ${note}`);
         return { missing: readinessMissing(next), version: row.version + 1 };
       });
     },
@@ -343,7 +347,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
           const missing = readinessMissing(row.readiness ?? {});
           if (row.environment === 'live' && missing.length) fail(409, 'PROVIDER_NOT_READY', `Record these before live GoCaby bookings: ${missing.map(m => READINESS_ITEMS[m]).join('; ')}.`);
           if (s.delivery_mode === 'surprise') {
-            if (missing.includes('recipient_messages')) fail(409, 'RECEIVER_NOTIFICATIONS_ON', 'GoCaby has not confirmed what it sends to the receiver. Use another courier for a surprise.');
+            if (readinessUnconfirmed(row.readiness ?? {}).includes('recipient_messages')) fail(409, 'RECEIVER_NOTIFICATIONS_ON', 'GoCaby has not confirmed what it sends to the receiver. Use another courier for a surprise.');
             // Falling back to the recipient's number would give the surprise away.
             if (!plan.senderPhone || callPhone !== plan.senderPhone) fail(409, 'SENDER_PHONE_REQUIRED', 'A surprise needs the sender’s number for the rider.');
           }

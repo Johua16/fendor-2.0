@@ -70,6 +70,10 @@ export const READINESS_ITEMS = {
   controlled_test: 'A controlled live test was completed with founder approval',
 } as const;
 export type ReadinessItem = keyof typeof READINESS_ITEMS;
-export type Readiness = Partial<Record<ReadinessItem, { at: string; by: string; note: string }>>;
+/** `riskAccepted` means the founder chose to go live without this answer. It is never shown as confirmed. */
+export type Readiness = Partial<Record<ReadinessItem, { at: string; by: string; note: string; riskAccepted?: true }>>;
 export const isReadinessItem = (v: unknown): v is ReadinessItem => typeof v === 'string' && Object.hasOwn(READINESS_ITEMS, v);
+/** Items neither confirmed nor accepted as a risk. Any of these blocks live bookings. */
 export const readinessMissing = (r: Readiness) => (Object.keys(READINESS_ITEMS) as ReadinessItem[]).filter(k => !r[k]);
+/** Items without a real confirmation, accepted risks included. Surprise gifts and warnings go by this. */
+export const readinessUnconfirmed = (r: Readiness) => (Object.keys(READINESS_ITEMS) as ReadinessItem[]).filter(k => !r[k] || r[k]?.riskAccepted);
