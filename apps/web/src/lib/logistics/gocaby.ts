@@ -20,7 +20,9 @@ export type GoCabyEnvironment = 'sandbox' | 'live';
 export type GoCabyConfig = { vendorId: string; environment: GoCabyEnvironment; timeoutMs?: number; apiToken?: string | null };
 export const GOCABY_HOSTS: Record<GoCabyEnvironment, string> = {
   sandbox: 'https://dev-api.gocaby.com/grocery/v1/business-api',
-  live: 'https://api.gocaby.com/grocery/v1/business-api',
+  // The guide says api.gocaby.com, which has no DNS record. This is the host GoApp's own vendor portal
+  // uses; the estimate call answers there (checked 28 Dec 2026).
+  live: 'https://prod-api.gocaby.com/grocery/v1/business-api',
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
