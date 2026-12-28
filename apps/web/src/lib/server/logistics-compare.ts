@@ -13,7 +13,7 @@ import { compareOffers, type Offer, type RankedOffer } from '../logistics/compar
 import { nigerianPhone, type GoCabyClient } from '../logistics/gocaby.ts';
 import { ProviderCallError } from '../logistics/jamforte.ts';
 import { parseZones, zoneForArea } from '../logistics/pricing.ts';
-import { PROVIDER_ADAPTERS, isApiAdapter, readinessMissing, type Readiness } from '../logistics/providers.ts';
+import { PROVIDER_ADAPTERS, isApiAdapter, readinessMissing, readinessUnconfirmed, type Readiness } from '../logistics/providers.ts';
 import { classifyParcel } from '../logistics/risk.ts';
 import { parseTerms } from '../logistics/terms.ts';
 
@@ -56,13 +56,13 @@ export function logisticsCompare(db: Database, key: string, clients: ClientFacto
       else for (const r of risk.reasons) (r === 'Weight above the standard limit' || r === 'Dimensions above the standard limit' ? o.blockers : o.warnings).push(r);
     } else o.blockers.push('No terms published');
     if (live) {
-      const missing = readinessMissing(p.readiness ?? {}), pl = plan(s);
-      o.billingReady = !missing.includes('billing');
+      const missing = readinessMissing(p.readiness ?? {}), unconfirmed = readinessUnconfirmed(p.readiness ?? {}), pl = plan(s);
+      o.billingReady = !unconfirmed.includes('billing');
       if (p.environment === 'sandbox') o.warnings.push('Sandbox price, not a real one');
       if (missing.length && p.environment === 'live') o.blockers.push('Live checks not finished in Providers & pricing');
-      if (missing.includes('coverage')) o.warnings.push('Abuja coverage not confirmed by the courier');
+      if (unconfirmed.includes('coverage')) o.warnings.push('Abuja coverage not confirmed by the courier');
       if (!o.billingReady) o.warnings.push('Billing not agreed yet');
-      if (s.delivery_mode === 'surprise' && missing.includes('recipient_messages')) o.blockers.push('Surprise gift: the courier has not confirmed what it sends to the receiver');
+      if (s.delivery_mode === 'surprise' && unconfirmed.includes('recipient_messages')) o.blockers.push('Surprise gift: the courier has not confirmed what it sends to the receiver');
       const call = s.delivery_mode === 'surprise' || (pl.contactBeforeArrival === 'sender' && pl.senderPhone) ? pl.senderPhone : pl.phone ?? pl.senderPhone;
       if (s.private_details && !nigerianPhone(call)) o.blockers.push('Needs a Nigerian number for the rider to call');
       const c = isApiAdapter(p.adapter) && p.environment ? clients(p.adapter, p.environment) : null;

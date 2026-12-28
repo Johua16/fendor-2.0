@@ -125,9 +125,12 @@ From GoApp's engineers (relayed by the founder) and the sandbox:
 2. Agree the terms, then publish them in Providers & pricing (they are placeholders now).
 3. Set the Worker secret `GOCABY_VENDOR_ID` and `GOCABY_ENVIRONMENT=live`. The webhook is done (5b).
 4. `UPDATE logistics_provider_api SET environment='live' WHERE provider_id='gocaby'` (one row).
-5. Admin: *Check account*, then record the readiness items with their evidence.
+5. Admin: *Check account*, then record the readiness items with their evidence. An item the founder
+   decides to go live without is saved with *Accept the risk for now*. It stays labelled "Not
+   confirmed, risk accepted", is audited as `logistics_readiness_risk_accepted`, and never opens
+   surprise gifts, which still need a real answer on receiver messages.
 6. With the founder's written approval for one test parcel, record that approval under the
-   "controlled live test" item (bookings stay refused without it). Set `GOCABY_BOOKINGS=true`,
+   "controlled live test" item with *Accept the risk for now* (bookings stay refused without it). Set `GOCABY_BOOKINGS=true`,
    activate GoCaby and allow bookings by typing `live`.
 7. Book one low-value parcel between two Fendora-controlled addresses, then **pause again**. Check
    the price charged, messages received, PIN, webhook and reconciliation. Resume only if all are right.
