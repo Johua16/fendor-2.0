@@ -180,6 +180,7 @@ function Recipient({ r }: { r: ShipmentRecipient }) {
       <dt>Recipient</dt><dd>{r.name ?? '—'} · {r.phone ?? 'no phone'}</dd>
       <dt>Address</dt><dd>{r.address ?? 'Not saved'}{r.area ? ` · ${r.area}` : ''}</dd>
       <dt>Landmark</dt><dd>{r.landmark ?? 'None given'}</dd>
+      <dt>Map location</dt><dd>{r.mapLocation ? <><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.mapLocation)}`} target="_blank" rel="noreferrer">{r.mapLocation}</a> ({r.mapFromRecipient ? 'shared by the recipient' : 'given by the customer'})</> : 'None given'}</dd>
       <dt>Delivery type</dt><dd>{r.deliveryMode}{r.preferredTime ? ` · recipient available ${r.preferredTime}` : ''}</dd>
       <dt>Call before arriving</dt><dd>{r.contactBeforeArrival === 'sender' ? `The sender · ${r.senderPhone ?? '—'}` : 'The recipient'}</dd>
       <dt>Recipient photo</dt><dd>{r.photoConsent ? 'Allowed (sender says the recipient agreed)' : 'Not allowed: photograph the parcel only'}</dd>

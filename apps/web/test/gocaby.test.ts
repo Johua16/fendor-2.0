@@ -1,4 +1,5 @@
 import { autoDispatch, riderHours } from '../src/lib/server/logistics-auto.ts';
+import { recipientLocation } from '../src/lib/server/recipient-location.ts';
 import { fitsArea, parseMapPoint } from '../src/lib/logistics/map-point.ts';
 // GoCaby adapter, courier comparison and route comparison. Provider replies are MOCKS shaped like the
 // ones GoCaby's sandbox sent on 22 Dec 2026 (docs/handoffs/gocaby-integration.md). The Vendor ID is fake.
@@ -228,8 +229,10 @@ test('booking: once only, PIN sealed and shown to the customer alone, no switch 
     await x.goCabyOn();
     const s = await x.ready(); await x.viaGoCaby(s.id);
     x.g.price = 1700; await assert.rejects(x.book(s.id), { code: 'QUOTE_CHANGED' }); x.g.price = 1600;
+    const places = recipientLocation(x.f.db, KEY), link = (await places.link(x.f.customer.secret, s.orderId)).token;
     const b = await x.book(s.id);
     assert.equal(b.status, 'confirmed'); assert.equal(x.g.count('POST', '/create'), 1);
+    await assert.rejects(places.share(link, { latitude: 9.08, longitude: 7.47, accuracy: 10 }), { code: 'LOCATION_CLOSED' }); // the rider already has a place
     await assert.rejects(x.book(s.id), { code: 'ALREADY_BOOKED' }); assert.equal(x.g.count('POST', '/create'), 1);
     await assert.rejects(x.L.reassignProvider(x.admin, s.id, { version: await x.v(s.id), providerId: 'jam-forte', reason: 'Try the other courier' }), { code: 'BOOKING_OPEN' });
     const rider = { to: 'rider_assigned', riderName: 'Musa Test', riderPhone: '+2348011111111', riderIdReference: 'GC-1' };

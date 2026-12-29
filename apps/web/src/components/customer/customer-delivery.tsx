@@ -9,6 +9,7 @@ import { OrderTextUpdates } from './order-text-updates';
 import home from './home-page.module.css';
 import styles from './customer-delivery.module.css';
 import { GiftNote } from './gift-note';
+import { LocationLink } from './location-link';
 import { customerShipment, logisticsEnabled, type CustomerShipment } from '../../lib/client/logistics';
 
 type Plan = { landmark: string; mapLocation: string; deliveryMode: 'standard' | 'scheduled' | 'surprise'; preferredTime: string; contactBeforeArrival: 'recipient' | 'sender'; senderPhone: string; photoConsent: boolean };
@@ -16,6 +17,7 @@ type Form = Plan & { zoneId: string; recipientName: string; phone: string; addre
 const blankPlan: Plan = { landmark: '', mapLocation: '', deliveryMode: 'standard', preferredTime: '', contactBeforeArrival: 'recipient', senderPhone: '', photoConsent: false };
 const blank: Form = { zoneId: '', recipientName: '', phone: '', address: '', instructions: '', deliveryDate: '', ...blankPlan };
 const labels: Record<string, string> = { request_created: 'Request received', personalisation_saved: 'Gift details saved', delivery_saved: 'Delivery details saved', reserve: 'Availability confirmed', reservation_expired: 'Availability needs reconfirmation', quote_created: 'Fendora quote prepared', quote_accepted: 'Quote accepted', funds_recorded: 'Funds recorded for review', online_payment_verified: 'Payment verified — order confirmed', online_payment_review_required: 'Payment under review', payment_verified: 'Payment verified', prepare: 'Preparation started', ready: 'Ready for dispatch', dispatch: 'Out for delivery', 'delivery-failed': 'Delivery attempt needs attention', delivered: 'Delivered', returned: 'Returned', cancel: 'Request cancelled', decline: 'Product unavailable' };
+const linkStates = ['checking_availability', 'reserved', 'confirmed', 'preparing', 'ready_for_dispatch'];
 const dateOnly = (value: string | null) => value ? new Date(value).toISOString().slice(0, 10) : '';
 
 export function CustomerDeliveryPage({ id }: { id: string }) {
@@ -84,7 +86,7 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
       giftSaved=true;setOrder(updated.order);
       const { landmark, mapLocation, deliveryMode, preferredTime, contactBeforeArrival, senderPhone, photoConsent, ...base } = form;
       await saveDeliveryDetails(order.id, { version: updated.order.version, ...base, ...(logisticsOn ? { landmark, mapLocation, deliveryMode, preferredTime, contactBeforeArrival: deliveryMode === 'surprise' ? 'sender' : contactBeforeArrival, senderPhone, photoConsent } : {}) });
-      setNotice('Gift and delivery details saved. Once stock is confirmed, continue to checkout.');
+      setNotice(logisticsOn && deliveryMode !== 'surprise' ? 'Gift and delivery details saved. You can now send the recipient a link to share their location.' : 'Gift and delivery details saved. Once stock is confirmed, continue to checkout.');
       setReload((value) => value + 1);
     } catch (reason) {
       setNotice(giftSaved ? `Gift details were saved, but delivery details were not: ${!form.zoneId ? 'choose a delivery area from the list.' : reason instanceof Error ? reason.message : 'please try again.'} Your entries are still here.` : reason instanceof MarketplaceApiError && reason.code === 'STALE_VERSION' ? 'This request changed. Reload before saving; your unsaved entries may be lost.' : reason instanceof Error ? reason.message : 'Fendora could not save these details.');
@@ -98,7 +100,7 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
       <div className={styles.head}><div><p className={home.kicker}>REQUEST {order.id.slice(0, 8).toUpperCase()} · YOUR GIFT & DELIVERY</p><h1>{order.product.title}</h1><p>{order.orderConfirmed ? 'Payment is verified. Follow preparation, dispatch and delivery here.' : 'Tell us about your gift and recipient while the vendor checks availability.'}</p></div><span>{details?.trackingReference ? `Tracking: ${details.trackingReference}` : order.orderConfirmed ? order.state==='delivered'?'Delivered':order.state==='delivery_failed'?'Delivery needs attention':'Fulfilment in progress' : 'Planning delivery'}</span></div>
       {order.state==='reserved' && !order.orderConfirmed && <section className={styles.readyBanner} role="status"><div><b>The vendor confirmed your product is available.</b><span>{details ? 'Your delivery details are saved. Review your total and pay to confirm the order.' : 'Save the recipient and delivery details below, then continue to checkout.'}</span></div>{details && <Link className={styles.checkoutButton} href={`/orders/${id}/checkout`}>Continue to checkout <span aria-hidden="true">→</span></Link>}</section>}
       {order.state==='checking_availability' && <p className={styles.waitingNote}>The vendor is checking availability. This page updates by itself; once they confirm, a <b>Continue to checkout</b> button appears here.</p>}
-      <button type="button" onClick={()=>setReload(value=>value+1)}>Refresh order status</button><div className={styles.grid}><DeliveryForm order={order} details={details} grouped={grouped} form={form} setForm={setForm} gift={gift} setGift={setGift} packaging={packaging} editable={editable} saving={saving} save={save} saveGiftForLater={saveGiftForLater} logisticsOn={logisticsOn} /><Tracking order={order} details={details} events={events} shipment={shipment} /></div>
+      <button type="button" onClick={()=>setReload(value=>value+1)}>Refresh order status</button><div className={styles.grid}><DeliveryForm order={order} details={details} grouped={grouped} form={form} setForm={setForm} gift={gift} setGift={setGift} packaging={packaging} editable={editable} saving={saving} save={save} saveGiftForLater={saveGiftForLater} logisticsOn={logisticsOn} /><div>{logisticsOn && details && details.deliveryMode !== 'surprise' && linkStates.includes(order.state) && <LocationLink orderId={order.id} shared={details.recipientShared === true} />}<Tracking order={order} details={details} events={events} shipment={shipment} /></div></div>
     </> : null}
   </main></div>;
 }

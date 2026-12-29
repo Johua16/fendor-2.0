@@ -1,3 +1,4 @@
+import { recipientLocation } from './recipient-location.ts';
 import type { Database } from './database.ts';
 import { body } from './http-input.ts';
 import { fail } from './identity.ts';
@@ -75,6 +76,8 @@ import { logisticsBundles } from './logistics-bundles.ts';
 //  Provider webhooks: POST /api/logistics/webhooks/:provider (app/api/logistics/webhooks/[provider]/route.ts)
 //  Any    GET  /api/logistics/status                             {enabled} (no database access)
 //  Customer GET /api/logistics/orders/:orderId                 own order: progress + delivery code once a rider is booked
+//         POST /api/logistics/orders/:orderId/location-link       {} own order: token for the recipient's private link
+//  Recipient POST /api/logistics/recipient-location            {token,latitude?,longitude?,accuracy?} no account; the signed token is the permission
 //  Vendor GET  /api/vendor/logistics/orders/:orderId
 //         GET  /api/vendor/logistics/pickup-area
 //         POST /api/vendor/logistics/pickup-area                   {area,version?,mapLocation?}
@@ -99,6 +102,14 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
     if (!logisticsEnabled() || process.env.LOGISTICS_NEARBY_VENDORS !== 'true') return Response.json({ distanceKm: null, closer: [] }, { headers });
     const q = new URL(req.url).searchParams;
     return Response.json(await logisticsCompare(db, settings.outboxKey).nearby(q.get('productId') ?? '', q.get('zoneId') ?? ''), { headers });
+  }
+  if (req.method === 'POST' && path[0] === 'logistics' && ((path.length === 2 && path[1] === 'recipient-location') || (path.length === 4 && path[1] === 'orders' && path[3] === 'location-link'))) {
+    if (!logisticsEnabled()) fail(404, 'NOT_FOUND', 'Endpoint not found.');
+    const input = await body(req), places = recipientLocation(db, settings.outboxKey), making = path.length === 4;
+    if (Object.keys(input).some(k => making || !['token', 'latitude', 'longitude', 'accuracy'].includes(k))) fail(400, 'UNKNOWN_FIELD', 'Unexpected request fields.');
+    if (making) return Response.json(await places.link(secret, path[2]), { headers });
+    const located = ['latitude', 'longitude', 'accuracy'].some(k => k in input);
+    return Response.json(await places.share(input.token, located ? { latitude: input.latitude, longitude: input.longitude, accuracy: input.accuracy } : undefined), { headers });
   }
   const customer = path[0] === 'logistics' && path[1] === 'orders' && path.length === 3;
   const customerBundles = path[0] === 'logistics' && path[1] === 'bundles' && path.length >= 2 && path.length <= 4;

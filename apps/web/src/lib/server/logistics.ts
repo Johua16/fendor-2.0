@@ -44,7 +44,7 @@ type ShipmentRow = { bundle_id?: string | null;
 };
 const DELIVERY_CODE_ATTEMPTS = 5;
 const CODE_VISIBLE_STATES: ReadonlySet<ShipmentState> = new Set(['rider_assigned', 'collected', 'in_transit', 'delivered_pending_verification']);
-type RecipientPlan = { recipientName?: string; phone?: string; address?: string; landmark?: string; instructions?: string; city?: string; state?: string; deliveryMode?: string; preferredTime?: string; contactBeforeArrival?: string; senderPhone?: string; photoConsent?: boolean };
+type RecipientPlan = { recipientName?: string; phone?: string; address?: string; landmark?: string; instructions?: string; city?: string; state?: string; deliveryMode?: string; preferredTime?: string; contactBeforeArrival?: string; senderPhone?: string; photoConsent?: boolean; mapLocation?: string; pointFrom?: string };
 type QuoteRow = { id: string; shipment_id: string; provider_id: string; rate_card_id: string | null; terms_version: number; zone_code: string | null; origin_area: string; destination_zone_id: string; breakdown: Record<string, unknown>; total_kobo: string; provider_cost_kobo: string; expires_at: Date; amends_quote_id: string | null; amendment_reason: string | null; created_at: Date };
 
 const CUSTODIAN: Partial<Record<ShipmentState, 'vendor' | 'provider' | 'recipient' | 'fendora'>> = {
@@ -741,7 +741,7 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const events = (await t.query('SELECT id,shipment_version AS version,actor_id AS "actorId",actor_role AS "actorRole",event_type AS type,from_state AS "from",to_state AS "to",custodian,note,evidence_upload_ids AS "evidenceUploadIds",occurred_at AS "occurredAt",created_at AS "createdAt" FROM shipment_events WHERE shipment_id=$1 ORDER BY shipment_version', [s.id])).rows;
         const prep = checklist(await preparationEntries(t, s.id));
         const plan = await recipientPlan(t, s.order_id);
-        const recipient = { name: plan.recipientName ?? null, phone: plan.phone ?? null, address: plan.address ?? null, landmark: plan.landmark || null, instructions: plan.instructions || null, area: plan.city ?? null,
+        const recipient = { name: plan.recipientName ?? null, phone: plan.phone ?? null, address: plan.address ?? null, landmark: plan.landmark || null, mapLocation: plan.mapLocation || null, mapFromRecipient: plan.pointFrom === 'recipient', instructions: plan.instructions || null, area: plan.city ?? null,
           deliveryMode: plan.deliveryMode ?? 'standard', preferredTime: plan.preferredTime || null, contactBeforeArrival: plan.contactBeforeArrival ?? 'recipient', senderPhone: plan.senderPhone || null, photoConsent: plan.photoConsent === true };
         return { shipment: presentAdmin(s), quotes, events, preparation: prep.tasks, preparationComplete: await preparationComplete(t, s), riskCleared: riskCleared(s), recipient, deliveryCode: codeStatus(s) };
       });

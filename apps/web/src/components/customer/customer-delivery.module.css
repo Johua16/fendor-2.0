@@ -12,3 +12,10 @@
 .waitingNote{margin:12px 0;font-size:14px;opacity:.85}
 
 .price { display: block; margin-top: 8px; font-size: 14px; }
+.locationLink { border: 1px solid var(--c-eaded9); border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+.locationLink h2 { font-size: 18px; margin: 0 0 6px; }
+.locationLink p { font-size: 14px; line-height: 1.5; margin: 0 0 14px; color: var(--c-6f6460); }
+.locationLink button, .locationLink .whatsapp { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 46px; border: 1px solid var(--c-a63b0c); border-radius: 10px; background: transparent; color: var(--c-a63b0c); font: inherit; font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer; margin-bottom: 8px; }
+.locationLink .whatsapp { background:var(--c-fd7a49); color:var(--c-2f2623); }
+.locationLink code { display: block; font-size: 11px; overflow-wrap: anywhere; color: var(--c-6f6460); }
+.locationLink small { display: block; font-size: 13px; }

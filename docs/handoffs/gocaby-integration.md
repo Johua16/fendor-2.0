@@ -159,7 +159,10 @@ Pause new bookings in Providers & pricing (instant; existing parcels are still t
 It books only standard deliveries, between 08:00 and 17:00 in Lagos, up to `LOGISTICS_AUTO_DAILY_LIMIT` a day,
 and never above what the customer paid for delivery. It needs the vendor's exact pickup location (Settings).
 The recipient's (delivery form) is optional: without it the pin is the middle of the area and the rider is
-told to use the written address and call (founder decision, 29 Dec 2026). Everything else goes to an admin with the reason: a missing location, a
+told to use the written address and call (founder decision, 29 Dec 2026). The customer can also send the recipient a signed link
+(`/share-location#<token>`, `recipient-location.ts`): one tap stores the phone's position as that pin. It ends after
+14 days, when the recipient's phone, address or area changes, or once a booking may exist. It is not offered for
+surprises, and the customer only sees that a location arrived. Everything else goes to an admin with the reason: a missing location, a
 higher price, a parcel over the limits, an unclear answer. It never makes a second attempt once a booking
 request may have reached GoCaby.
 
