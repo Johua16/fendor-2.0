@@ -237,6 +237,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       return {
         providerId, adapter: row.adapter, capabilities: PROVIDER_ADAPTERS[row.adapter], environment: row.environment,
         credentialsConfigured: clients(row.adapter, row.environment) !== null, bookingsFlag: apiBookingsEnabled(row.adapter),
+        apiKeyConfigured: row.adapter === 'gocaby' ? !!goCabyConfigFromEnv()?.apiKey : null,
         apiTokenConfigured: row.adapter === 'gocaby' ? !!goCabyConfigFromEnv()?.apiToken : null,
         readiness: row.adapter === 'gocaby' ? Object.entries(READINESS_ITEMS).map(([item, label]) => ({ item, label, at: row.readiness?.[item as keyof Readiness]?.at ?? null, note: row.readiness?.[item as keyof Readiness]?.note ?? null, riskAccepted: row.readiness?.[item as keyof Readiness]?.riskAccepted === true })) : [],
         bookingsPaused: row.bookings_paused, pausedReason: row.paused_reason, version: row.version,

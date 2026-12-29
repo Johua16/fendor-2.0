@@ -123,7 +123,8 @@ From GoApp's engineers (relayed by the founder) and the sandbox:
 1. Merge, take an RDS snapshot, apply 033, then deploy. Apply it **before** deploying: this build's
    evidence purge and courier sync use its columns. No flag changes, so behaviour is unchanged.
 2. Agree the terms, then publish them in Providers & pricing (they are placeholders now).
-3. Set the Worker secret `GOCABY_VENDOR_ID` and `GOCABY_ENVIRONMENT=live`. The webhook is done (5b).
+3. Set the Worker secrets `GOCABY_VENDOR_ID` and `GOCABY_API_KEY` (sent as `X-API-Key`, required since
+   29 Dec 2026 although the guide does not say so) and `GOCABY_ENVIRONMENT=live`. The webhook is done (5b).
 4. `UPDATE logistics_provider_api SET environment='live' WHERE provider_id='gocaby'` (one row).
 5. Admin: *Check account*, then record the readiness items with their evidence. An item the founder
    decides to go live without is saved with *Accept the risk for now*. It stays labelled "Not

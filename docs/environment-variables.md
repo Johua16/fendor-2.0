@@ -51,6 +51,8 @@ Values are never committed. "Var" = non-secret `vars` in `apps/web/wrangler.json
 | `GOCABY_TIMEOUT_MS` | Var | Optional, default 10000. |
 | `LOGISTICS_NEARBY_VENDORS` | Var | Unset by default. `true` shows "Where is this going?" on product pages with similar gifts from closer vendors (approximate distances; no vendor address or area). Needs `LOGISTICS_ENABLED=true`. |
 | `LOGISTICS_BUNDLES` | Var | Unset by default. `true` (with `LOGISTICS_ENABLED=true`) lets a customer ask for several gifts to one recipient to travel together, and lets admins price them with one courier-confirmed multi-stop fee split across the orders. Needs migration 035. Founder approval required. |
+| `GOCABY_API_KEY` | Secret | Fendora's production GoCaby API key, sent as `X-API-Key` with the Vendor ID. GoCaby requires it for prices, bookings, lists and cancellations since 29 Dec 2026 (public tracking does not need it). Read only when `GOCABY_ENVIRONMENT=live`. |
+| `GOCABY_TEST_API_KEY` | Secret | The same key for GoCaby's sandbox. |
 | `GOCABY_API_TOKEN` | Secret | GoApp `x-auth-token-key` for the production webhook-management endpoints (`PUT /webhooks`, `POST /webhooks/test`, `POST /webhooks/rotate-secret`, `GET /webhooks/deliveries`). Read only when `GOCABY_ENVIRONMENT=live`. Bookings do not need it. |
 | `GOCABY_TEST_API_TOKEN` | Secret | The same token for GoCaby's sandbox. |
 | `GOCABY_WEBHOOK_SECRET` | Secret | Optional. GoApp webhook signing secret (`X-GoApp-Signature: v1=<hex HMAC-SHA256 of "timestamp.raw body">`). If unset, admin "Rotate secret" stores the secret GoApp returns, sealed in the database. Once either exists, unsigned GoCaby webhooks are refused and the URL token is no longer enough. |
