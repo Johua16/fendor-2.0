@@ -1,6 +1,6 @@
 // Approximate centres of Abuja delivery areas: ranking vendors by distance, an indicative courier price
 // before an admin has checked the real points, and (with LOGISTICS_LIVE_PRICES) the area-to-area price a
-// customer pays. Never used to book. Rounded to about 1 km. The second block was looked up on 29 Dec 2026
+// customer pays. Used to book only when the customer gave no exact place, and the rider is told so. Rounded to about 1 km. The second block was looked up on 29 Dec 2026
 // in OpenStreetMap (ODbL) and GeoNames (CC BY). An area whose place could not be found with confidence
 // (Dape, Gishiri, Aleita, Iddo, Dobi) is left out on purpose: it keeps its fixed area price.
 const AREAS: Record<string, [number, number]> = {

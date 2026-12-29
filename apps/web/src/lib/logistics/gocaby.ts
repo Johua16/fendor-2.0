@@ -135,12 +135,14 @@ export function excerpt(body: unknown) {
 
 /** Extra vendor pickups for one combined trip (in route order). Contact phones go in tellNumber. */
 export type GoCabyStop = { name: string; lat: number; lng: number; note: string; tellNumber: string };
-export type GoCabyOrder = OrderRequest & { reference: string; landmark?: string | null; instructions?: string | null; surprise?: boolean; categories?: string[]; extraPickups?: GoCabyStop[]; extraReferences?: string[] };
+export type GoCabyOrder = OrderRequest & { reference: string; landmark?: string | null; instructions?: string | null; surprise?: boolean; approximateDelivery?: boolean; categories?: string[]; extraPickups?: GoCabyStop[]; extraReferences?: string[] };
 export function createBody(cfg: GoCabyConfig, r: GoCabyOrder) {
   const fragile = r.categories?.includes('fragile') ?? false, one = (s: string) => s.replace(/\s+/g, ' ').trim();
   const note = [
     `Pickup contact: ${r.pickupContactName} ${r.pickupContactPhone}.`, // there is no pickup-contact field
     fragile ? 'FRAGILE, handle with care.' : '',
+    // Before the customer's own words, so it is never cut off.
+    r.approximateDelivery ? 'The map pin is only the middle of the area: use the written address and call before setting off.' : '',
     r.landmark ? `Landmark: ${one(r.landmark)}.` : '',
     // "Surprise" is not written anywhere: the rider and others at the courier read this note.
     r.surprise ? 'Call the number given before arriving and say only that you have a parcel.' : r.instructions ? one(r.instructions) : '',

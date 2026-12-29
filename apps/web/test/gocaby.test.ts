@@ -493,10 +493,15 @@ test('automatic delivery: books once, only within what the customer paid, and ha
     // Handed over, nothing booked.
     const refused = async (why: RegExp, s: { id: string }) => { await run(); const r = await state(s.id); assert.equal(r.auto_dispatch, 'needs_admin'); assert.match(r.auto_dispatch_note!, why); assert.equal(r.booking_reference, null); };
     g.price = 2500; await refused(/asks ₦2,500, but the customer paid ₦2,000/, await parcel()); g.price = 1600;
-    await refused(/exact map location/, await parcel({}));
+    // No map location from the customer: the middle of the area, and the rider is told to use the address.
+    const plain = await parcel({}); await run(); assert.equal((await state(plain.id)).auto_dispatch, 'booked');
+    const sent = g.calls.filter(c => c.path === '/shipments/create'); assert.equal(sent.length, 2);
+    assert.match(sent[1].body.directionNote, /only the middle of the area: use the written address and call/); assert.doesNotMatch(sent[0].body.directionNote, /middle of the area/);
+    assert.match(JSON.stringify(sent[1].body.shipmentLocation), /9\.08.*7\.47/);
+    const lost = await parcel({}); await f.db.query("UPDATE delivery_zones SET name='Dape' WHERE id=(SELECT zone_id FROM order_deliveries WHERE order_id=$1)", [lost.orderId]); await refused(/no map point for this area/, lost);
     await refused(/far from the area/, await parcel({ mapPoint: { lat: 8.94, lng: 7.08 } }));
     await pin(null); await refused(/vendor has not saved an exact pickup/, await parcel()); await pin({ lat: 9.1555, lng: 7.3311 });
-    assert.equal(g.count('POST', '/create'), 1);
+    assert.equal(g.count('POST', '/create'), 2);
     // A courier that does not answer is asked three times, then handed over.
     const slow = await parcel(); g.down = true;
     assert.equal((await run())!.retried, 1); assert.equal((await run())!.retried, 1); await refused(/Price check failed/, slow); g.down = false;
