@@ -62,10 +62,16 @@ test('configuration: fixed hosts, live never uses the test Vendor ID, capabiliti
   assert.equal(goCabyConfigFromEnv({ GOCABY_ENVIRONMENT: 'live', GOCABY_TEST_VENDOR_ID: VENDOR }), null);
   const caps = PROVIDER_ADAPTERS.gocaby;
   assert.equal(caps.multiStopEstimate, true); assert.equal(caps.multiStopBooking, true); assert.equal(caps.scheduledBooking, false); assert.equal(caps.webhookTrust, 'none');
-  const g = fakeGoCaby(), c = goCabyClient({ vendorId: VENDOR, environment: 'sandbox' }, g.fetcher);
+  const g = fakeGoCaby(), c = goCabyClient({ vendorId: VENDOR, environment: 'sandbox', apiKey: 'key-test-only' }, g.fetcher);
   const e = await c.estimate({ name: 'Kubwa', lat: 9.15, lng: 7.33 }, { name: 'Wuse 2', lat: 9.08, lng: 7.47 }, [{ name: 'Dutse', lat: 9.16, lng: 7.38 }]);
   assert.deepEqual(e, { feeKobo: 320000, distanceKm: 2, durationMinutes: 34, available: true });
-  assert.equal(g.calls[0].headers['x-auth-user'], VENDOR);
+  assert.equal(g.calls[0].headers['x-auth-user'], VENDOR); assert.equal(g.calls[0].headers['x-api-key'], 'key-test-only');
+  // Without the API key nothing is sent, except public tracking.
+  const bare = goCabyClient({ vendorId: VENDOR, environment: 'sandbox' }, g.fetcher), sent = g.calls.length;
+  await assert.rejects(bare.estimate({ name: 'Kubwa', lat: 9.15, lng: 7.33 }, { name: 'Wuse 2', lat: 9.08, lng: 7.47 }), { code: 'PROVIDER_CREDENTIALS_MISSING' });
+  assert.equal(g.calls.length, sent);
+  await assert.rejects(bare.track('GSNONE'), { code: 'PROVIDER_NOT_FOUND' }); assert.equal(g.calls.at(-1)!.headers['x-api-key'], undefined);
+  assert.equal(goCabyConfigFromEnv({ GOCABY_ENVIRONMENT: 'live', GOCABY_VENDOR_ID: VENDOR, GOCABY_TEST_API_KEY: 'x' })?.apiKey, null);
   assert.deepEqual(g.calls[0].body.stops, [{ location: { name: 'Dutse', latitude: 9.16, longitude: 7.38 }, order: 1, finalStop: false }, { location: { name: 'Wuse 2', latitude: 9.08, longitude: 7.47 }, order: 2, finalStop: true }]);
 });
 test('replies: statuses, UTC times, prices, phones, and errors that never repeat the Vendor ID', async () => {
@@ -77,7 +83,7 @@ test('replies: statuses, UTC times, prices, phones, and errors that never repeat
   assert.equal(statusMove('DELIVERED', 'IN_TRANSIT'), 'refused'); assert.equal(statusMove('IN_TRANSIT', 'ASSIGNED'), 'refused'); assert.equal(statusMove('ASSIGNED', 'AVAILABLE_FOR_PICKUP'), 'ok');
   assert.equal(parseShipment({ id: 'a', packageDescription: 'Fendora parcel FSH-0000ABCD' }).reference, 'FSH-0000ABCD');
   const g = fakeGoCaby(); g.onCreate = 'reject';
-  const c = goCabyClient({ vendorId: VENDOR, environment: 'sandbox' }, g.fetcher), order = { recipientName: 'Ada', reference: 'FSH-0000ABCD', surprise: true, instructions: 'It is a birthday surprise', categories: [], quantity: 1, weightKg: 1 } as never;
+  const c = goCabyClient({ vendorId: VENDOR, environment: 'sandbox', apiKey: 'key-test-only' }, g.fetcher), order = { recipientName: 'Ada', reference: 'FSH-0000ABCD', surprise: true, instructions: 'It is a birthday surprise', categories: [], quantity: 1, weightKg: 1 } as never;
   await assert.rejects(c.createShipment(order), (e: Error & { code: string; uncertain: boolean }) => e.code === 'PROVIDER_REJECTED' && !e.uncertain && !e.message.includes(VENDOR));
   assert.ok(!/surprise|birthday/i.test(createBody({ vendorId: VENDOR, environment: 'sandbox' }, order).directionNote)); // couriers read the note
 });
@@ -101,7 +107,7 @@ test('areas: known names resolve, pickups are visited in the shortest order', ()
 // ---------- service ----------
 async function setup() {
   const f = await fixture(), g = fakeGoCaby(), clock = { shift: 0 }, now = () => Date.now() + clock.shift;
-  const factory: ClientFactory = (adapter, env) => adapter === 'gocaby' ? goCabyClient({ vendorId: VENDOR, environment: env, timeoutMs: 50, apiToken: 'tok-test-only' }, g.fetcher) : null;
+  const factory: ClientFactory = (adapter, env) => adapter === 'gocaby' ? goCabyClient({ vendorId: VENDOR, environment: env, timeoutMs: 50, apiKey: 'key-test-only', apiToken: 'tok-test-only' }, g.fetcher) : null;
   const L = logistics(f.db, KEY, now), A = logisticsApi(f.db, KEY, factory, now), C = logisticsCompare(f.db, KEY, factory, now), admin = f.admin.secret;
   await f.db.query('UPDATE product_variants SET stock_quantity=20');
   await L.activateRateCard(admin, (await f.db.query<{ id: string }>("SELECT id FROM logistics_rate_cards WHERE provider_id='jam-forte'")).rows[0].id);

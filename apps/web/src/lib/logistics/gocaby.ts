@@ -16,8 +16,9 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { ProviderCallError, nairaToKobo, type Fetcher, type OrderRequest, type QuoteRequest } from './jamforte.ts';
 
 export type GoCabyEnvironment = 'sandbox' | 'live';
-/** apiToken (x-auth-token-key) is only needed for the webhook management endpoints (GoApp, 23 Dec 2026). */
-export type GoCabyConfig = { vendorId: string; environment: GoCabyEnvironment; timeoutMs?: number; apiToken?: string | null };
+/** apiKey (X-API-Key) is required with the Vendor ID on every call except tracking since 29 Dec 2026.
+ * apiToken (x-auth-token-key) is only needed for the webhook management endpoints (GoApp, 23 Dec 2026). */
+export type GoCabyConfig = { vendorId: string; environment: GoCabyEnvironment; timeoutMs?: number; apiKey?: string | null; apiToken?: string | null };
 export const GOCABY_HOSTS: Record<GoCabyEnvironment, string> = {
   sandbox: 'https://dev-api.gocaby.com/grocery/v1/business-api',
   // The guide says api.gocaby.com, which has no DNS record. This is the host GoApp's own vendor portal
@@ -32,7 +33,8 @@ export function goCabyConfigFromEnv(env: Record<string, string | undefined> = pr
   const vendorId = (environment === 'live' ? env.GOCABY_VENDOR_ID : env.GOCABY_TEST_VENDOR_ID)?.trim();
   if (!vendorId || !UUID.test(vendorId)) return null;
   const apiToken = (environment === 'live' ? env.GOCABY_API_TOKEN : env.GOCABY_TEST_API_TOKEN)?.trim() || null;
-  return { vendorId, environment, timeoutMs: Number(env.GOCABY_TIMEOUT_MS) || 10000, apiToken };
+  const apiKey = (environment === 'live' ? env.GOCABY_API_KEY : env.GOCABY_TEST_API_KEY)?.trim() || null;
+  return { vendorId, environment, timeoutMs: Number(env.GOCABY_TIMEOUT_MS) || 10000, apiKey, apiToken };
 }
 
 /**
@@ -163,14 +165,15 @@ export function multiStops(pickups: GoCabyStop[], recipient: GoCabyStop) {
 
 export function goCabyClient(cfg: GoCabyConfig, fetcher: Fetcher = (u, i) => fetch(u, i)) {
   const base = GOCABY_HOSTS[cfg.environment];
-  const scrub = (s: string) => (cfg.apiToken ? s.replaceAll(cfg.apiToken, '[token]') : s).replaceAll(cfg.vendorId, '[vendor id]').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '[id]').replace(/\+?\d{10,}/g, '[number]').slice(0, 300);
+  const scrub = (s: string) => [cfg.apiKey, cfg.apiToken].reduce<string>((t, x) => x ? t.replaceAll(x, '[key]') : t, s).replaceAll(cfg.vendorId, '[vendor id]').replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, '[id]').replace(/\+?\d{10,}/g, '[number]').slice(0, 300);
   async function call(method: 'GET' | 'POST' | 'PUT', path: string, query: Record<string, string>, body: unknown, writes: boolean, auth: boolean | 'token'): Promise<unknown> {
+    if (auth && !cfg.apiKey) throw new ProviderCallError('PROVIDER_CREDENTIALS_MISSING', 'The GoCaby API key (X-API-Key) is not configured.', null, false);
     if (auth === 'token' && !cfg.apiToken) throw new ProviderCallError('PROVIDER_CREDENTIALS_MISSING', 'The GoCaby API token (x-auth-token-key) is not configured.', null, false);
     const qs = new URLSearchParams(query).toString(), controller = new AbortController(), timer = setTimeout(() => controller.abort(), cfg.timeoutMs ?? 10000);
     let res: Response, text: string;
     try {
       res = await fetcher(`${base}${path}${qs ? `?${qs}` : ''}`, { method, signal: controller.signal, redirect: 'manual',
-        headers: { accept: 'application/json', ...(auth ? { 'x-auth-user': cfg.vendorId } : {}), ...(auth === 'token' && cfg.apiToken ? { 'x-auth-token-key': cfg.apiToken } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+        headers: { accept: 'application/json', ...(auth ? { 'x-auth-user': cfg.vendorId, 'x-api-key': cfg.apiKey! } : {}), ...(auth === 'token' && cfg.apiToken ? { 'x-auth-token-key': cfg.apiToken } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
       text = await res.text();
     } catch (e) {
       const timeout = (e as Error)?.name === 'AbortError';
