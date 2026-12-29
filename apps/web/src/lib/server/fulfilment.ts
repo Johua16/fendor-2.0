@@ -29,7 +29,7 @@ export function fulfilment(db:Database,key:string) {
    return db.transaction(async tx=>{const by=await actor(tx,secret,'admin');if(input.id){const id=uuid(input.id);if(typeof input.active!=='boolean') fail(400,'INVALID_INPUT','Active flag required.');const changed=(await tx.query('UPDATE delivery_zones SET name=$2,state=$3,city=$4,active=$5,version=version+1 WHERE id=$1 AND version=$6 RETURNING id,version',[id,name,state,city,input.active,integer(input.version)])).rows[0];if(!changed) fail(409,'STALE_VERSION','Reload zone.');await audit(tx,by,id,'zone_updated',name);return changed;}
     const id=randomUUID();await tx.query('INSERT INTO delivery_zones(id,name,state,city) VALUES($1,$2,$3,$4)',[id,name,state,city]);await audit(tx,by,id,'zone_created',name);return {id,version:0};});
   },
-  async zones(){return (await db.query('SELECT id,name,state,city,version FROM delivery_zones WHERE active ORDER BY state,city,id LIMIT 500')).rows;},
+  async zones(){return (await db.query('SELECT id,name,state,city,version FROM delivery_zones WHERE active ORDER BY state,lower(name),id LIMIT 500')).rows;},
   async delivery(secret:string|undefined,id:string,input:Record<string,unknown>) {
    const zoneId=uuid(input.zoneId),recipientName=text(input.recipientName,'recipient name',2,100),phone=text(input.phone,'phone',7,25),address=text(input.address,'address',10,1000),instructions=text(input.instructions??'','instructions',0,1000);
    if(!/^\+?[0-9 ()-]+$/.test(phone)) fail(400,'INVALID_INPUT','Invalid phone.');
