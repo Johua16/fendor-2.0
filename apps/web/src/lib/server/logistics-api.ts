@@ -10,6 +10,7 @@
 //
 // GoCaby does not sign webhooks, so its webhooks are hints: they only trigger a status read from
 // GoCaby, and that reply is what gets recorded. A background sync covers webhooks that never arrive.
+import { operator, type Operator } from './logistics.ts';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor } from './catalogue.ts';
@@ -280,9 +281,9 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       });
     },
     /** Admin records pickup (with address) and delivery coordinates checked on a map. */
-    async setPoints(secret: string | undefined, shipmentId: string, input: Record<string, unknown>) {
+    async setPoints(secret: Operator, shipmentId: string, input: Record<string, unknown>) {
       return db.transaction(async t => {
-        const by = await actor(t, secret, 'admin');
+        const by = await operator(t, secret);
         const s = (await t.query<{ version: number }>('SELECT version FROM shipments WHERE id=$1 FOR UPDATE', [shipmentId])).rows[0];
         if (!s) fail(404, 'NOT_FOUND', 'Shipment not found.');
         if (input.version !== s.version) fail(409, 'STALE_VERSION', 'Reload and try again.');
@@ -307,10 +308,10 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
      * confirmed declared value, coordinates, recipient details, provider billing ready, a fresh
      * provider fee not above the accepted provider cost, and, for surprises, receiver SMS/email off.
      */
-    async book(secret: string | undefined, shipmentId: string, input: Record<string, unknown>) {
+    async book(secret: Operator, shipmentId: string, input: Record<string, unknown>) {
       if (!apiBookingsEnabled()) fail(409, 'API_BOOKINGS_DISABLED', 'API bookings are switched off (LOGISTICS_API_BOOKINGS).');
       const prep = await db.transaction(async t => {
-        const by = await actor(t, secret, 'admin');
+        const by = await operator(t, secret);
         const s = (await t.query<{ id: string; order_id: string; provider_id: string; reference: string; state: string; version: number; delivery_mode: string; bundle_id: string | null; weight_grams: number | null; accepted_quote_id: string | null; declared_value_confirmed_at: Date | null; risk_class: string; risk_approved_at: Date | null; pickup_point: Point | null; delivery_point: Point | null; payment_verified: boolean; quote_provider: string | null; provider_cost: string | null; booking_reference: string | null; categories: string[]; provider_active: boolean }>(
           `SELECT s.*,o.payment_verified,q.provider_id AS quote_provider,q.provider_cost_kobo AS provider_cost,p.active AS provider_active FROM shipments s JOIN order_requests o ON o.id=s.order_id JOIN logistics_providers p ON p.id=s.provider_id
            LEFT JOIN shipment_quotes q ON q.id=s.accepted_quote_id WHERE s.id=$1 FOR UPDATE OF s`, [shipmentId])).rows[0];

@@ -14,9 +14,15 @@ import { computeQuote, parseZones, zoneForArea, type RateZone } from '../logisti
 import { classifyParcel, MEASUREMENT_PENDING_REASONS } from '../logistics/risk.ts';
 import { adapterFor, isApiAdapter, PROVIDER_ADAPTERS, type BookingMode } from '../logistics/providers.ts';
 import { courierStatusText } from '../logistics/courier-status.ts';
-import { routeKey } from '../logistics/areas.ts';
+import { routeKey, type LatLng } from '../logistics/areas.ts';
+import { fitsArea, parseMapPoint } from '../logistics/map-point.ts';
 import { canConfirmReadiness, checklist, preparationData, type PreparationEntry } from '../logistics/preparation.ts';
 
+/** Fendora's own worker. A symbol can never arrive in a request, so only server code can act as it. */
+export const SYSTEM: unique symbol = Symbol('fendora-system');
+export type Operator = string | undefined | typeof SYSTEM;
+/** The signed-in administrator's id, or null for Fendora's worker. */
+export async function operator(t: Sql, who: Operator): Promise<string | null> { return who === SYSTEM ? null : actor(t, who, 'admin'); }
 export function logisticsEnabled() { return process.env.LOGISTICS_ENABLED === 'true'; }
 /** What the browser may know about the feature flags. */
 export function logisticsStatus() { return { enabled: logisticsEnabled(), ...(logisticsEnabled() && process.env.LOGISTICS_NEARBY_VENDORS === 'true' ? { nearbyVendors: true } : {}), ...(logisticsEnabled() && process.env.LOGISTICS_BUNDLES === 'true' ? { bundles: true } : {}) }; }
@@ -441,10 +447,10 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         return event(t, s, by, 'admin', 'parcel_updated', to, backToQuote ? 'Parcel or route changed; a new quote is required.' : (declaredChanged && !PRE_PAYMENT_STATES.has(s.state) ? 'Declared value changed; reconfirm with the provider before dispatch.' : ''));
       });
     },
-    async verifyRoute(secret: string | undefined, id: string, input: Record<string, unknown>) {
+    async verifyRoute(secret: Operator, id: string, input: Record<string, unknown>) {
       if (input.originChecked !== true && input.destinationChecked !== true) fail(400, 'INVALID_INPUT', 'Confirm the pickup origin, the destination, or both.');
       return tx(async t => {
-        const by = await actor(t, secret, 'admin');
+        const by = await operator(t, secret);
         const s = await lockShipment(t, id, input.version);
         if (!PRE_PAYMENT_STATES.has(s.state) && !['paid', 'preparing_parcel', 'ready_for_pickup'].includes(s.state)) fail(409, 'INVALID_STATE', 'Route can no longer be verified.');
         if (input.originChecked === true) { if (!s.origin_area) fail(409, 'ORIGIN_REQUIRED', 'Record the vendor pickup area first.'); await t.query('UPDATE shipments SET origin_verified_at=now(),origin_verified_by=$2 WHERE id=$1', [s.id, by]); }
@@ -453,12 +459,12 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
           if (!zone) fail(409, 'DELIVERY_REQUIRED', 'The customer has not saved a delivery address.');
           await t.query('UPDATE shipments SET destination_zone_id=$2,destination_verified_at=now(),destination_verified_by=$3 WHERE id=$1', [s.id, zone.zone_id, by]);
         }
-        return event(t, s, by, 'admin', 'route_verified', s.state, text(input.note ?? 'Route checked.', 'note', 3, 500));
+        return event(t, s, by, by ? 'admin' : 'system', 'route_verified', s.state, text(input.note ?? 'Route checked.', 'note', 3, 500));
       });
     },
-    async issueQuote(secret: string | undefined, id: string, input: Record<string, unknown>) {
+    async issueQuote(secret: Operator, id: string, input: Record<string, unknown>) {
       return tx(async t => {
-        const by = await actor(t, secret, 'admin');
+        const by = await operator(t, secret);
         const s = await lockShipment(t, id, input.version);
         const late = await lateQuoteAllowed(t, s);
         if (!late && !['awaiting_logistics_quotation', 'awaiting_logistics_acceptance'].includes(s.state)) fail(409, 'INVALID_STATE', 'A quote can only be issued while awaiting logistics quotation or acceptance, or before dispatch when none is accepted.');
@@ -485,9 +491,9 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         await t.query('INSERT INTO shipment_quotes(id,shipment_id,provider_id,rate_card_id,terms_version,route_override_id,zone_code,origin_area,destination_zone_id,breakdown,total_kobo,provider_cost_kobo,expires_at,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)',
           [quoteId, s.id, s.provider_id, live ? null : card!.id, termsVersion, override?.id ?? null, breakdown.zoneCode, s.origin_area, s.destination_zone_id, JSON.stringify(breakdown), breakdown.totalKobo, breakdown.providerCostKobo, expiresAt, by]);
         await t.query('UPDATE shipments SET accepted_quote_id=NULL,provider_accepted_at=NULL,provider_accepted_by=NULL,provider_acceptance_reference=NULL WHERE id=$1', [s.id]);
-        if (late) return { ...(await event(t, s, by, 'admin', 'quote_issued', s.state, `Post-payment provider quote ${breakdown.totalKobo / 100} NGN; customer price unchanged.`)), quote: { id: quoteId, totalKobo: breakdown.totalKobo, expiresAt, breakdown } };
+        if (late) return { ...(await event(t, s, by, by ? 'admin' : 'system', 'quote_issued', s.state, `Post-payment provider quote ${breakdown.totalKobo / 100} NGN; customer price unchanged.`)), quote: { id: quoteId, totalKobo: breakdown.totalKobo, expiresAt, breakdown } };
         assertTransition(s.state === 'awaiting_logistics_acceptance' ? 'awaiting_logistics_quotation' : s.state, 'awaiting_logistics_acceptance', 'admin', { quoteIssued: true });
-        const result = await event(t, s, by, 'admin', 'quote_issued', 'awaiting_logistics_acceptance', `Quote ${breakdown.totalKobo / 100} NGN${unconfirmed.length ? ' (based on unconfirmed terms)' : ''}.`);
+        const result = await event(t, s, by, by ? 'admin' : 'system', 'quote_issued', 'awaiting_logistics_acceptance', `Quote ${breakdown.totalKobo / 100} NGN${unconfirmed.length ? ' (based on unconfirmed terms)' : ''}.`);
         return { ...result, quote: { id: quoteId, totalKobo: breakdown.totalKobo, expiresAt, breakdown } };
       });
     },
@@ -504,13 +510,13 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         return event(t, s, by, 'admin', 'risk_approved', s.state, note);
       });
     },
-    async recordProviderAcceptance(secret: string | undefined, id: string, input: Record<string, unknown>) {
+    async recordProviderAcceptance(secret: Operator, id: string, input: Record<string, unknown>) {
       const reference = text(input.providerReference, 'provider acceptance reference', 3, 200);
       if (input.declaredValueAccepted !== true) fail(400, 'DECLARED_VALUE_UNCONFIRMED', 'The provider must accept the declared value.');
       const windowStart = date(input.windowStart, 'delivery window start'), windowEnd = date(input.windowEnd, 'delivery window end');
       if (windowEnd <= windowStart) fail(400, 'INVALID_INPUT', 'Delivery window must end after it starts.');
       return tx(async t => {
-        const by = await actor(t, secret, 'admin');
+        const by = await operator(t, secret);
         const s = await lockShipment(t, id, input.version);
         const late = LATE_QUOTE_STATES.has(s.state) && !s.accepted_quote_id;
         if (s.state !== 'awaiting_logistics_acceptance' && !late) fail(409, 'INVALID_STATE', 'This shipment is not awaiting provider acceptance.');
@@ -526,9 +532,9 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         await t.query('UPDATE shipments SET accepted_quote_id=$2,provider_accepted_at=now(),provider_accepted_by=$3,provider_acceptance_reference=$4,declared_value_confirmed_at=now(),declared_value_confirmed_by=$3,liability_terms_version=$5,window_start=$6,window_end=$7 WHERE id=$1',
           [s.id, q.id, by, reference, termsVersion, windowStart, windowEnd]);
         const fresh = await lockShipment(t, s.id);
-        if (late) return event(t, s, by, 'admin', 'provider_accepted', s.state, `Provider ref ${reference}${override ? `; unconfirmed terms override: ${override}` : ''}`);
+        if (late) return event(t, s, by, by ? 'admin' : 'system', 'provider_accepted', s.state, `Provider ref ${reference}${override ? `; unconfirmed terms override: ${override}` : ''}`);
         assertTransition(s.state, 'ready_for_payment', 'admin', { quoteIssued: true, providerAccepted: true, declaredValueConfirmed: true, riskCleared: riskCleared(fresh, 'acceptance') });
-        return event(t, s, by, 'admin', 'provider_accepted', 'ready_for_payment', `Provider ref ${reference}${override ? `; unconfirmed terms override: ${override}` : ''}`);
+        return event(t, s, by, by ? 'admin' : 'system', 'provider_accepted', 'ready_for_payment', `Provider ref ${reference}${override ? `; unconfirmed terms override: ${override}` : ''}`);
       });
     },
     async amendQuote(secret: string | undefined, id: string, input: Record<string, unknown>) {
@@ -565,10 +571,10 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         return event(t, s, by, 'admin', 'provider_cost_amended', s.state, reason).then(r => ({ ...r, quoteId }));
       });
     },
-    async reassignProvider(secret: string | undefined, id: string, input: Record<string, unknown>) {
+    async reassignProvider(secret: Operator, id: string, input: Record<string, unknown>) {
       const reason = text(input.reason, 'reason', 10, 500), providerId = text(input.providerId, 'provider', 2, 40);
       return tx(async t => {
-        const by = await actor(t, secret, 'admin');
+        const by = await operator(t, secret);
         const s = await lockShipment(t, id, input.version);
         if (s.provider_id === providerId) fail(409, 'SAME_PROVIDER', 'The shipment already uses this provider.');
         if (RIDER_ENGAGED_STATES.has(s.state) || ['delivery_verified', 'returned', 'cancelled'].includes(s.state)) fail(409, 'INVALID_STATE', 'Cancel the provider booking or open an incident before reassigning.');
@@ -586,7 +592,7 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
         const to: ShipmentState = prePayment && s.state !== 'awaiting_vendor_confirmation' ? 'awaiting_logistics_quotation' : s.state;
         if (to !== s.state) assertTransition(s.state, to, 'admin', { reason });
         // After payment the customer price stands; record the new provider's cost with amendQuote before dispatch.
-        return event(t, s, by, 'admin', 'provider_reassigned', to, `${s.provider_id} → ${providerId}: ${reason}`);
+        return event(t, s, by, by ? 'admin' : 'system', 'provider_reassigned', to, `${s.provider_id} → ${providerId}: ${reason}`);
       });
     },
     async transition(secret: string | undefined, id: string, input: Record<string, unknown>, role: 'admin' | 'vendor' = 'admin') {
@@ -743,22 +749,26 @@ export function logistics(db: Database, key: string, now: () => number = Date.no
     async pickupArea(secret: string | undefined) {
       return tx(async t => {
         const by = await actor(t, secret, 'vendor');
-        const row = (await t.query<{ area: string; version: number }>('SELECT area,version FROM vendor_pickup_areas WHERE vendor_user_id=$1', [by])).rows[0];
-        return { area: row?.area ?? null, version: row?.version ?? null };
+        const row = (await t.query<{ area: string; version: number; private_point: string | null }>('SELECT area,version,private_point FROM vendor_pickup_areas WHERE vendor_user_id=$1', [by])).rows[0];
+        return { area: row?.area ?? null, version: row?.version ?? null, hasPoint: !!row?.private_point };
       });
     },
+    /** mapLocation is optional: a pasted map link or "lat, lng". Left out, a saved pin is kept while it still fits the area. */
     async savePickupArea(secret: string | undefined, input: Record<string, unknown>) {
-      const area = text(input.area, 'pickup area', 2, 120);
+      const area = text(input.area, 'pickup area', 2, 120), given = optionalText(input.mapLocation, 'map location', 5, 2000), pin = given ? parseMapPoint(given) : null;
+      if (given && !pin) fail(400, 'INVALID_MAP_LOCATION', 'That location could not be read. Use the button at your shop, or paste a location shared from WhatsApp or Google Maps.');
+      if (pin && !fitsArea(pin, area)) fail(400, 'MAP_LOCATION_TOO_FAR', `That location is far from ${area}. Check the area and the location.`);
       return tx(async t => {
         const by = await actor(t, secret, 'vendor');
-        const row = (await t.query<{ version: number }>('SELECT version FROM vendor_pickup_areas WHERE vendor_user_id=$1 FOR UPDATE', [by])).rows[0];
+        const row = (await t.query<{ version: number; private_point: string | null }>('SELECT version,private_point FROM vendor_pickup_areas WHERE vendor_user_id=$1 FOR UPDATE', [by])).rows[0];
+        const kept = row?.private_point && fitsArea(unseal(row.private_point, key) as LatLng, area) ? row.private_point : null, sealed = pin ? seal(pin, key) : kept;
         if (row) {
           if (row.version !== int(input.version, 'version')) fail(409, 'STALE_VERSION', 'Reload before saving.');
-          await t.query('UPDATE vendor_pickup_areas SET area=$2,version=version+1,updated_at=now() WHERE vendor_user_id=$1', [by, area]);
-        } else await t.query('INSERT INTO vendor_pickup_areas(vendor_user_id,area) VALUES($1,$2)', [by, area]);
+          await t.query('UPDATE vendor_pickup_areas SET area=$2,private_point=$3,version=version+1,updated_at=now() WHERE vendor_user_id=$1', [by, area, sealed]);
+        } else await t.query('INSERT INTO vendor_pickup_areas(vendor_user_id,area,private_point) VALUES($1,$2,$3)', [by, area, sealed]);
         // Shipments not yet quoted pick up the new area; quoted ones keep the verified origin.
         await t.query("UPDATE shipments s SET origin_area=$2,origin_verified_at=NULL,origin_verified_by=NULL,updated_at=now() FROM order_requests o WHERE o.id=s.order_id AND o.vendor_id=$1 AND s.state IN ('awaiting_vendor_confirmation','awaiting_logistics_quotation') AND s.origin_area IS DISTINCT FROM $2", [by, area]);
-        return { area, version: row ? row.version + 1 : 0 };
+        return { area, version: row ? row.version + 1 : 0, hasPoint: !!sealed };
       });
     },
     /** Records one preparation task (vendor for own shipments, or an admin on their behalf). */

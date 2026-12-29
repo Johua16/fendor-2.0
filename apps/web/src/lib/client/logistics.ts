@@ -27,8 +27,8 @@ export type VendorShipment = {
 export const vendorShipment = (orderId: string) => request<VendorShipment>(`/api/vendor/logistics/orders/${orderId}`);
 export const vendorShipmentTransition = (id: string, version: number, to: 'preparing_parcel' | 'ready_for_pickup') => request<{ version: number; state: string }>(`/api/vendor/logistics/shipments/${id}/transition`, { version, to });
 export const recordPreparation = (id: string, version: number, task: string, fields: Record<string, unknown>) => request<{ version: number; complete: boolean }>(`/api/vendor/logistics/shipments/${id}/preparation`, { version, task, ...fields });
-export const pickupArea = () => request<{ area: string | null; version: number | null }>('/api/vendor/logistics/pickup-area');
-export const savePickupArea = (area: string, version: number | null) => request<{ area: string; version: number }>('/api/vendor/logistics/pickup-area', version === null ? { area } : { area, version });
+export const pickupArea = () => request<{ area: string | null; version: number | null; hasPoint?: boolean }>('/api/vendor/logistics/pickup-area');
+export const savePickupArea = (area: string, version: number | null, mapLocation = '') => request<{ area: string; version: number; hasPoint: boolean }>('/api/vendor/logistics/pickup-area', { area, ...(version === null ? {} : { version }), ...(mapLocation.trim() ? { mapLocation: mapLocation.trim() } : {}) });
 export async function uploadParcelPhoto(file: File): Promise<string> {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Choose a JPEG, PNG or WebP photo.');
   if (file.size === 0 || file.size > 5 * 1024 * 1024) throw new Error('Choose a photo smaller than 5 MB.');

@@ -77,7 +77,7 @@ import { logisticsBundles } from './logistics-bundles.ts';
 //  Customer GET /api/logistics/orders/:orderId                 own order: progress + delivery code once a rider is booked
 //  Vendor GET  /api/vendor/logistics/orders/:orderId
 //         GET  /api/vendor/logistics/pickup-area
-//         POST /api/vendor/logistics/pickup-area                   {area,version?}
+//         POST /api/vendor/logistics/pickup-area                   {area,version?,mapLocation?}
 //         POST /api/vendor/logistics/shipments/:id/preparation     {version,task,...task fields}
 //         POST /api/vendor/logistics/shipments/:id/transition      {version,to,reason?}
 const ACTIONS: Record<string, string[]> = {
@@ -127,7 +127,7 @@ export async function logisticsResponse(req: Request, path: string[], db: Databa
   }
   if (vendor) {
     if (req.method === 'GET' && p.length === 2 && p[0] === 'orders') return json(await service.vendorView(secret, p[1]));
-    if (p.length === 1 && p[0] === 'pickup-area') return json(req.method === 'GET' ? await service.pickupArea(secret) : await service.savePickupArea(secret, await fields(['area', 'version'])));
+    if (p.length === 1 && p[0] === 'pickup-area') return json(req.method === 'GET' ? await service.pickupArea(secret) : await service.savePickupArea(secret, await fields(['area', 'version', 'mapLocation'])));
     if (req.method === 'POST' && p.length === 3 && p[0] === 'shipments' && p[2] === 'preparation') return json(await service.recordPreparation(secret, p[1], await fields(ACTIONS.preparation), 'vendor'));
     if (req.method === 'POST' && p.length === 3 && p[0] === 'shipments' && p[2] === 'transition') return json(await service.transition(secret, p[1], await fields(['version', 'to', 'reason']), 'vendor'));
     fail(404, 'NOT_FOUND', 'Endpoint not found.');

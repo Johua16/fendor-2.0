@@ -147,3 +147,22 @@ Pause new bookings in Providers & pricing (instant; existing parcels are still t
 - A webhook from GoCaby itself: none has been received, so the shape comes from the guide.
 - The booking and cancel calls were tried against the sandbox by hand. The finished client was then
   run there for tracking and error handling only; its other calls are tested against recorded shapes.
+
+## 6. Automatic delivery (29 Dec 2026, off by default)
+
+`LOGISTICS_AUTO_DISPATCH=true` turns on `lib/server/logistics-auto.ts`, run by the 5-minute worker:
+
+1. A newly paid order gets its shipment, so the vendor sees the parcel checklist.
+2. When the vendor marks the parcel ready, Fendora records both map points, asks GoCaby for its price,
+   accepts it and books once.
+
+It books only standard deliveries, between 08:00 and 17:00 in Lagos, up to `LOGISTICS_AUTO_DAILY_LIMIT` a day,
+and never above what the customer paid for delivery. It needs the vendor's exact pickup location (Settings)
+and the recipient's (delivery form). Everything else goes to an admin with the reason: a missing location, a
+higher price, a parcel over the limits, an unclear answer. It never makes a second attempt once a booking
+request may have reached GoCaby.
+
+Still done by a person: recording the rider's name and phone, and confirming delivery with the code.
+
+Order to switch on: database snapshot, migration 036, deploy, then the variable. **Apply 036 before deploying**:
+the pickup-area form reads a new column. To stop: unset the variable, or pause GoCaby in admin.

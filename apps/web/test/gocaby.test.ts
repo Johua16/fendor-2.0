@@ -1,3 +1,5 @@
+import { autoDispatch, riderHours } from '../src/lib/server/logistics-auto.ts';
+import { fitsArea, parseMapPoint } from '../src/lib/logistics/map-point.ts';
 // GoCaby adapter, courier comparison and route comparison. Provider replies are MOCKS shaped like the
 // ones GoCaby's sandbox sent on 22 Dec 2026 (docs/handoffs/gocaby-integration.md). The Vendor ID is fake.
 import { checkout } from '../src/lib/server/checkout.ts';
@@ -448,5 +450,81 @@ test('customer price: GoCaby plus 10%, and the area price whenever GoCaby cannot
     assert.match((await f.db.query<{ note: string }>("SELECT note FROM operation_audit WHERE action='live_delivery_price'")).rows[0].note, /500000 kobo, customer pays 550000/);
     assert.equal((await total({ ...p!, zoneId: '00000000-0000-4000-8000-000000000000' })).deliveryKobo, 700000);
     const plain = await total(null); assert.equal(plain.deliveryKobo, 700000); assert.equal(plain.pricingSource, 'standard_rates');
+  } finally { await x.f.db.close(); }
+}));
+
+test('map locations: WhatsApp and Google Maps links and plain numbers, never a place outside Abuja', () => {
+  const at = { lat: 9.0765, lng: 7.4683 };
+  for (const x of ['9.0765, 7.4683', 'https://maps.google.com/?q=9.0765,7.4683', 'https://www.google.com/maps/search/?api=1&query=9.0765%2C7.4683', 'https://www.google.com/maps/place/Shop/@9.2,7.2,17z/data=!3m1!4b1!4m6!3d9.0765!4d7.4683', 'https://www.google.com/maps/search/9.0765,+7.4683']) assert.deepEqual(parseMapPoint(x), at, x);
+  for (const x of ['', 'Wuse 2', 'https://maps.app.goo.gl/abc123', '7.4683, 9.0765', '6.5244, 3.3792']) assert.equal(parseMapPoint(x), null, x);
+  assert.equal(fitsArea(at, 'Wuse 2'), true); assert.equal(fitsArea(at, 'Gwagwalada'), false); assert.equal(fitsArea(at, 'Dape'), true);
+});
+
+const NINE = (() => { const d = new Date(); d.setUTCHours(9, 0, 0, 0); return d.getTime(); })();
+test('automatic delivery: books once, only within what the customer paid, and hands everything else to an admin', () => flags({ ...ON, LOGISTICS_AUTO_DISPATCH: 'true', LOGISTICS_AUTO_DAILY_LIMIT: undefined }, async () => {
+  assert.equal(riderHours(Date.UTC(2026, 11, 29, 6, 59)), false); assert.equal(riderHours(Date.UTC(2026, 11, 29, 7, 0)), true); assert.equal(riderHours(Date.UTC(2026, 11, 29, 16, 0)), false);
+  const x = await setup();
+  try {
+    const { f, g } = x, factory: ClientFactory = (a, env) => a === 'gocaby' ? goCabyClient({ vendorId: VENDOR, environment: env, timeoutMs: 50, apiKey: 'key-test-only' }, g.fetcher) : null;
+    x.clock.shift = NINE - Date.now();
+    const run = () => autoDispatch(f.db, KEY, 'https://fendora.test', factory, x.now);
+    const state = async (id: string) => (await f.db.query<{ auto_dispatch: string | null; auto_dispatch_note: string | null; booking_reference: string | null; provider_id: string }>('SELECT auto_dispatch,auto_dispatch_note,booking_reference,provider_id FROM shipments WHERE id=$1', [id])).rows[0];
+    const pin = (p: object | null) => f.db.query("INSERT INTO vendor_pickup_areas(vendor_user_id,area,private_point) VALUES($1,'Kubwa',$2) ON CONFLICT(vendor_user_id) DO UPDATE SET private_point=$2", [f.vendor.id, p && seal(p, KEY)]);
+    await f.db.query('UPDATE vendor_profiles SET private_details=$2 WHERE user_id=$1', [f.vendor.id, seal({ phone: '+2348099999999', backupPhone: '', pickupAddress: 'Shop 4, Kubwa market' }, KEY)]);
+    /** A parcel ready for pickup whose customer paid ₦2,000 for delivery. */
+    const parcel = async (plan: Record<string, unknown> = { mapPoint: { lat: 9.0765, lng: 7.4683 } }, paidKobo = 200000) => {
+      const s = await x.ready(plan), q = randomUUID();
+      await f.db.query('INSERT INTO order_quotes(id,order_id,created_by,order_version,details) VALUES($1,$2,$3,99,$4)', [q, s.orderId, f.customer.id, JSON.stringify({ deliveryKobo: paidKobo })]);
+      await f.db.query('UPDATE order_requests SET quote_id=$2,accepted_quote_id=$2 WHERE id=$1', [s.orderId, q]);
+      return s;
+    };
+    await pin({ lat: 9.1555, lng: 7.3311 });
+    const a = await parcel();
+    // Off, paused or out of hours: nothing is touched.
+    process.env.LOGISTICS_AUTO_DISPATCH = ''; assert.equal(await run(), null); process.env.LOGISTICS_AUTO_DISPATCH = 'true';
+    assert.equal((await run())!.booked, 0, 'GoCaby still inactive and paused'); await x.goCabyOn();
+    x.clock.shift += 10 * 3600000; assert.equal((await run())!.booked, 0, 'evening'); x.clock.shift -= 10 * 3600000;
+    process.env.LOGISTICS_AUTO_DAILY_LIMIT = '0'; assert.equal((await run())!.booked, 0, 'daily limit'); delete process.env.LOGISTICS_AUTO_DAILY_LIMIT;
+    assert.equal((await state(a.id)).auto_dispatch, null);
+    // Two runs at once make one booking.
+    await Promise.all([run(), run()]); await run();
+    const done = await state(a.id); assert.equal(done.auto_dispatch, 'booked', done.auto_dispatch_note ?? ''); assert.ok(done.booking_reference); assert.equal(done.provider_id, 'gocaby'); assert.equal(g.count('POST', '/create'), 1);
+    assert.equal((await f.db.query("SELECT 1 FROM shipment_events WHERE shipment_id=$1 AND event_type='provider_accepted' AND actor_role='system' AND actor_id IS NULL", [a.id])).rows.length, 1);
+    // Handed over, nothing booked.
+    const refused = async (why: RegExp, s: { id: string }) => { await run(); const r = await state(s.id); assert.equal(r.auto_dispatch, 'needs_admin'); assert.match(r.auto_dispatch_note!, why); assert.equal(r.booking_reference, null); };
+    g.price = 2500; await refused(/asks ₦2,500, but the customer paid ₦2,000/, await parcel()); g.price = 1600;
+    await refused(/exact map location/, await parcel({}));
+    await refused(/far from the area/, await parcel({ mapPoint: { lat: 8.94, lng: 7.08 } }));
+    await pin(null); await refused(/vendor has not saved an exact pickup/, await parcel()); await pin({ lat: 9.1555, lng: 7.3311 });
+    assert.equal(g.count('POST', '/create'), 1);
+    // A courier that does not answer is asked three times, then handed over.
+    const slow = await parcel(); g.down = true;
+    assert.equal((await run())!.retried, 1); assert.equal((await run())!.retried, 1); await refused(/Price check failed/, slow); g.down = false;
+    // An unclear answer to a booking is never repeated.
+    const unclear = await parcel(); g.onCreate = 'timeout_after'; await refused(/Do not book again/, unclear); g.onCreate = null;
+    const n = g.count('POST', '/create'); await run(); assert.equal(g.count('POST', '/create'), n);
+    // A run that died half-way is not resumed.
+    const died = await parcel(); await f.db.query("UPDATE shipments SET auto_dispatch='working',auto_dispatch_at=$2 WHERE id=$1", [died.id, new Date(x.now() - 3600000)]); await refused(/interrupted/, died);
+    assert.equal(g.count('POST', '/create'), n);
+  } finally { await x.f.db.close(); }
+}));
+
+test('automatic delivery: a newly paid order gets one shipment', () => flags({ ...ON, LOGISTICS_AUTO_DISPATCH: 'true' }, async () => {
+  const x = await setup();
+  try {
+    const { f } = x; const o = await f.api.create(f.customer.secret, f.input()); await f.api.change(f.vendor.secret, o.id, { version: 0 }, 'reserve'); await f.seedDelivery(o.id);
+    const run = () => autoDispatch(f.db, KEY, 'https://fendora.test', () => null, x.now), count = async () => (await f.db.query('SELECT 1 FROM shipments WHERE order_id=$1', [o.id])).rows.length;
+    await run(); assert.equal(await count(), 0, 'not paid');
+    await f.db.query("UPDATE order_requests SET total_kobo=10000,accepted_total_kobo=10000,payment_verified=true,state='confirmed',stock_held=false,reservation_expires_at=NULL WHERE id=$1", [o.id]);
+    await run(); assert.equal(await count(), 0, 'no verified payment on record');
+    await f.db.query("INSERT INTO payment_records(id,order_id,bank_reference,received_kobo,status,verified_by,verified_at,received_by) VALUES($1,$2,'T-1',10000,'verified',$3,now(),$3)", [randomUUID(), o.id, f.admin.id]);
+    await Promise.all([run(), run()]); await run(); assert.equal(await count(), 1);
+    const s = (await f.db.query<{ state: string; provider_id: string }>('SELECT state,provider_id FROM shipments')).rows[0]; assert.deepEqual([s.state, s.provider_id], ['paid', 'jam-forte']);
+    // The vendor's pin: read, kept while it fits, dropped when the area moves away.
+    const save = (i: object) => x.L.savePickupArea(f.vendor.secret, i as Record<string, unknown>);
+    assert.equal((await save({ area: 'Kubwa', mapLocation: 'https://maps.google.com/?q=9.1555,7.3311' })).hasPoint, true);
+    await assert.rejects(save({ area: 'Kubwa', version: 0, mapLocation: 'https://maps.app.goo.gl/x1y2z3' }), { code: 'INVALID_MAP_LOCATION' }); await assert.rejects(save({ area: 'Kubwa', version: 0, mapLocation: '8.94, 7.08' }), { code: 'MAP_LOCATION_TOO_FAR' });
+    assert.equal((await save({ area: 'Kubwa Phase 2', version: 0 })).hasPoint, true); assert.equal((await save({ area: 'Gwagwalada', version: 1 })).hasPoint, false);
+    assert.ok(!JSON.stringify(await x.L.pickupArea(f.vendor.secret)).includes('9.15'));
   } finally { await x.f.db.close(); }
 }));
