@@ -6,15 +6,16 @@ import type { Database, Sql } from './database.ts';
 import { actor, columns, present as presentProduct, publicGate, uuid, type Row } from './catalogue.ts';
 import { fail, text } from './identity.ts';
 import { unseal } from './security.ts';
-import { logistics } from './logistics.ts';
+import { logistics, logisticsEnabled } from './logistics.ts';
 import { apiBookingsEnabled, envClients, type ClientFactory } from './logistics-api.ts';
 import { areaCentre, distanceKm, pickupOrder, routeKey, type LatLng } from '../logistics/areas.ts';
+import { customerDeliveryKobo } from '../logistics/customer-price.ts';
 import { compareOffers, type Offer, type RankedOffer } from '../logistics/compare.ts';
 import { nigerianPhone, type GoCabyClient } from '../logistics/gocaby.ts';
 import { ProviderCallError } from '../logistics/jamforte.ts';
 import { parseZones, zoneForArea } from '../logistics/pricing.ts';
 import { PROVIDER_ADAPTERS, isApiAdapter, readinessMissing, readinessUnconfirmed, type Readiness } from '../logistics/providers.ts';
-import { classifyParcel } from '../logistics/risk.ts';
+import { classifyParcel, HIGH_VALUE_REASON } from '../logistics/risk.ts';
 import { parseTerms } from '../logistics/terms.ts';
 
 /** A choice made on prices older than this must be compared again. */
@@ -26,6 +27,12 @@ type ProviderRow = { id: string; name: string; active: boolean; terms: unknown; 
 type Plan = { recipientName?: string; phone?: string; address?: string; senderPhone?: string; contactBeforeArrival?: string };
 const FACTS = `SELECT s.*,z.name AS zone_name,d.private_details,o.customer_id FROM shipments s JOIN order_requests o ON o.id=s.order_id LEFT JOIN order_deliveries d ON d.order_id=s.order_id LEFT JOIN delivery_zones z ON z.id=coalesce(s.destination_zone_id,d.zone_id)`;
 const naira = (k: number) => `₦${(k / 100).toLocaleString('en-NG')}`;
+
+/** Automatic delivery prices for customers, from the courier's live estimate. Off unless LOGISTICS_LIVE_PRICES=true. */
+export const livePricesEnabled = () => logisticsEnabled() && process.env.LOGISTICS_LIVE_PRICES === 'true';
+/** The customer is waiting on the page: after this the fixed area price is used. */
+const CUSTOMER_PRICE_TIMEOUT_MS = 6000;
+export type CustomerPrice = { zoneId: string; feeKobo: number; courierKobo: number; provider: string };
 
 export function logisticsCompare(db: Database, key: string, clients: ClientFactory = envClients, now: () => number = Date.now) {
   const plan = (s: { private_details: string | null }) => (s.private_details ? unseal(s.private_details, key) : {}) as Plan;
@@ -101,6 +108,42 @@ export function logisticsCompare(db: Database, key: string, clients: ClientFacto
     expired: new Date(c.created_at).getTime() + COMPARISON_VALID_MINUTES * 60000 < now(), selectedProviderId: c.selected_provider_id, selectedAt: c.selected_at, selectionReason: c.selection_reason });
 
   return {
+    /**
+     * The delivery price a customer pays, worked out from the vendor's area to the recipient's area.
+     * Returns null whenever the courier could not take or price this trip (switched off, paused, no map
+     * point, value above its limit, surprise, slow answer): the caller then uses the fixed area price, so
+     * a courier problem never stops a checkout. Read-only at the courier; books nothing.
+     */
+    async customerPrice(secret: string | undefined, orderId: string, preview?: { zoneId: string; mode?: string }): Promise<CustomerPrice | null> {
+      const found = await db.transaction(async t => {
+        const by = await actor(t, secret, 'customer');
+        const o = (await t.query<{ customer_id: string; state: string; quantity: number; product_snapshot: { unitPriceKobo?: number }; area: string | null; zone_id: string | null; private_details: string | null }>(`SELECT o.customer_id,o.state,o.quantity,o.product_snapshot,a.area,d.zone_id,d.private_details
+          FROM order_requests o LEFT JOIN vendor_pickup_areas a ON a.vendor_user_id=o.vendor_id LEFT JOIN order_deliveries d ON d.order_id=o.id WHERE o.id=$1`, [uuid(orderId)])).rows[0];
+        if (!o || o.customer_id !== by) fail(404, 'NOT_FOUND', 'Order not found.');
+        if (!livePricesEnabled() || !['checking_availability', 'reserved'].includes(o.state)) return null;
+        const zoneId = preview ? uuid(preview.zoneId) : o.zone_id;
+        const zone = zoneId ? (await t.query<{ name: string }>('SELECT name FROM delivery_zones WHERE id=$1 AND active', [zoneId])).rows[0] : undefined;
+        const p = (await providers(t)).find(x => x.adapter === 'gocaby');
+        return zoneId && zone && p ? { o, zoneId, zone, p } : null;
+      });
+      if (!found) return null;
+      const { o, zoneId, zone, p } = found, from = areaCentre(o.area), to = areaCentre(zone.name);
+      // Sandbox prices are not real. Within one area the two map points are the same, so there is no trip to price.
+      if (p.environment !== 'live' && process.env.PUBLIC_CHECKOUT_ENABLED === 'true') return null;
+      if (!from || !to || routeKey(from, from) === routeKey(from, to)) return null;
+      const mode = preview ? preview.mode : (plan(o) as { deliveryMode?: string }).deliveryMode, unit = o.product_snapshot?.unitPriceKobo;
+      const facts = { delivery_mode: mode ?? 'standard', origin_area: o.area, destination_zone_id: zoneId, zone_name: zone.name, declared_value_kobo: typeof unit === 'number' ? String(unit * o.quantity) : null,
+        weight_grams: null, length_mm: null, width_mm: null, height_mm: null, categories: [], pickup_point: null, delivery_point: null, private_details: preview ? null : o.private_details } as unknown as ShipmentFacts;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const result = await Promise.race([offer(p, facts, null), new Promise<null>(done => { timer = setTimeout(() => done(null), CUSTOMER_PRICE_TIMEOUT_MS); })]);
+        if (!result || result.blockers.length || result.costSource !== 'live_estimate' || !result.costKobo || result.costKobo < 0) return null;
+        // Above the courier's standard value an admin must get its agreement first, so its price is not promised.
+        if (result.warnings.includes(HIGH_VALUE_REASON)) return null;
+        return { zoneId, feeKobo: customerDeliveryKobo(result.costKobo), courierKobo: result.costKobo, provider: p.name };
+      } catch { return null; }
+      finally { clearTimeout(timer); }
+    },
     /** Asks every configured courier for its price on this shipment and saves the comparison. */
     async compare(secret: string | undefined, shipmentId: string) {
       const { by, s, list } = await db.transaction(async t => {

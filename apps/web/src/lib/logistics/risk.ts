@@ -3,6 +3,7 @@ import type { ProviderTerms } from './terms.ts';
 
 /** Reasons that only mean the vendor has not measured the parcel yet (normal before payment). */
 export const MEASUREMENT_PENDING_REASONS = ['Weight not recorded', 'Dimensions not recorded'];
+export const HIGH_VALUE_REASON = 'Declared value above the provider’s standard limit';
 export type RiskClass = 'standard' | 'review' | 'blocked';
 export type Parcel = { declaredValueKobo: number | null; weightGrams?: number | null; dimensionsMm?: [number, number, number] | null; categories?: string[] };
 export type RiskResult = { riskClass: RiskClass; reasons: string[]; highValue: boolean; providerApprovalRequired: boolean };
@@ -15,7 +16,7 @@ export function classifyParcel(parcel: Parcel, terms: ProviderTerms): RiskResult
   if ((parcel.declaredValueKobo ?? 0) > terms.highValueCeilingKobo.value) return { riskClass: 'blocked', reasons: ['Declared value above Fendora’s high-value ceiling for this provider'], highValue: true, providerApprovalRequired: true };
   if (parcel.declaredValueKobo === null || !Number.isSafeInteger(parcel.declaredValueKobo) || parcel.declaredValueKobo <= 0) reasons.push('Declared value missing');
   const highValue = (parcel.declaredValueKobo ?? 0) > terms.declaredValueLimitKobo.value;
-  if (highValue) reasons.push('Declared value above the provider’s standard limit');
+  if (highValue) reasons.push(HIGH_VALUE_REASON);
   if (parcel.weightGrams == null) reasons.push('Weight not recorded');
   else if (parcel.weightGrams > terms.weightLimitGrams.value) reasons.push('Weight above the standard limit');
   if (parcel.dimensionsMm == null) reasons.push('Dimensions not recorded');

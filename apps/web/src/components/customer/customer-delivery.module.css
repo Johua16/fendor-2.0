@@ -10,3 +10,5 @@
 @media(max-width:560px){.plan{grid-template-columns:1fr}}
 .readyBanner{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin:16px 0;padding:18px 20px;border:1px solid var(--c-fd7a49);border-radius:var(--radius-md);background:var(--c-fd7a4933)}.readyBanner div{display:grid;gap:4px}.readyBanner b{font-size:17px}.readyBanner span{font-size:14px;opacity:.85}.readyBanner a.checkoutButton{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:11px 20px;border-radius:var(--radius-md);font-size:14px;font-weight:700;text-decoration:none;background:var(--c-fd7a49);color:var(--c-2f2623);border:1px solid var(--c-fd7a49)}.readyBanner a.checkoutButton:focus-visible{outline:3px solid var(--c-a63b0c);outline-offset:2px}
 .waitingNote{margin:12px 0;font-size:14px;opacity:.85}
+
+.price { display: block; margin-top: 8px; font-size: 14px; }

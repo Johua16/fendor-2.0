@@ -6,6 +6,7 @@ import { body } from './http-input.ts';
 import { fail } from './identity.ts';
 import { onlinePayments } from './online-payments.ts';
 import { logistics } from './logistics.ts';
+import { livePricesEnabled, logisticsCompare } from './logistics-compare.ts';
 import { checkoutGateEnabled } from './logistics-checkout.ts';
 export async function orderResponse(req:Request,path:string[],db:Database,secret:string|undefined,headers:Headers):Promise<Response|null> {
   const scope=path[0]==='orders'?'customer':path[1]==='orders' && ['vendor','admin'].includes(path[0])?path[0] as 'vendor'|'admin':null;
@@ -15,6 +16,13 @@ export async function orderResponse(req:Request,path:string[],db:Database,secret
   const online=onlinePayments(db,process.env.APP_ORIGIN!);
   if(req.method==='GET') {
     if(rest.length===2 && rest[1]==='checkout' && scope!=='vendor') return Response.json({...await payments.summary(secret,rest[0],scope==='admin'),paymentProviders:scope==='customer'?await online.providers(secret):[]},{headers});
+    if(rest.length===2 && rest[1]==='delivery-price' && scope==='customer') {
+      // Shown while the customer fills in the address. Fendora's own cost is never returned.
+      if(!livePricesEnabled()||checkoutGateEnabled()) return Response.json({feeKobo:null,live:false},{headers});
+      const q=new URL(req.url).searchParams,zoneId=q.get('zoneId')??'',price=await logisticsCompare(db,process.env.OUTBOX_KEY??'').customerPrice(secret,rest[0],{zoneId,mode:q.get('mode')??undefined});
+      const area=price?null:(await db.query<{fee_kobo:string|null}>('SELECT fee_kobo FROM delivery_zones WHERE id=$1 AND active',[zoneId])).rows[0]?.fee_kobo;
+      return Response.json({feeKobo:price?.feeKobo??(area==null?null:Number(area)),live:!!price},{headers});
+    }
     if(rest.length===0) return Response.json(await service.list(secret,scope,new URL(req.url).searchParams),{headers});
     if(rest.length===1) return Response.json({order:await service.detail(secret,rest[0],scope)},{headers});
   } else if(req.method==='POST') {
@@ -31,7 +39,8 @@ export async function orderResponse(req:Request,path:string[],db:Database,secret
       const input=await body(req);if(Object.keys(input).some(k=>!['version','packagingId','promoCode'].includes(k)))fail(400,'UNKNOWN_FIELD','Unexpected request fields.');
       // Checkout gate: make sure Fendora has a shipment to quote before the total is calculated.
       if(checkoutGateEnabled()) await logistics(db,process.env.OUTBOX_KEY??'').ensureCheckoutShipment(secret,rest[0]);
-      return Response.json(await payments.change(secret,rest[0],input,'auto-quote'),{headers});
+      const live=livePricesEnabled()&&!checkoutGateEnabled()?await logisticsCompare(db,process.env.OUTBOX_KEY??'').customerPrice(secret,rest[0]):null;
+      return Response.json(await payments.change(secret,rest[0],input,'auto-quote',live),{headers});
     }
     if(rest.length===2 && (scope==='admin'?['quote','record-payment','reject-payment','verify-payment','simulate-payment'].includes(paymentAction):scope==='customer'&&paymentAction==='accept-quote')) {
       const input=await body(req);

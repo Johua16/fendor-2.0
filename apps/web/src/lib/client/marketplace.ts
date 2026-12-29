@@ -190,6 +190,8 @@ export async function getDeliveryDetails(id: string, signal?: AbortSignal) {
   return requestJson<DeliveryDetails | null>(`/api/orders/${encodeURIComponent(id)}/delivery`, { signal });
 }
 
+/** Delivery price for an area, before the total is calculated. feeKobo is null when none can be shown yet. */
+export const getDeliveryPrice = (id: string, zoneId: string, mode: string, signal?: AbortSignal) => requestJson<{ feeKobo: number | null; live: boolean }>(`/api/orders/${encodeURIComponent(id)}/delivery-price?${new URLSearchParams({ zoneId, mode })}`, { signal });
 export async function saveDeliveryDetails(id: string, input: DeliveryPlan & { version: number; zoneId: string; recipientName: string; phone: string; address: string; instructions: string; deliveryDate: string }) {
   return requestJson<{ orderId: string; state: string; version: number }>(`/api/orders/${encodeURIComponent(id)}/delivery`, { method: 'POST', body: JSON.stringify(input) });
 }
