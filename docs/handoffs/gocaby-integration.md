@@ -157,8 +157,9 @@ Pause new bookings in Providers & pricing (instant; existing parcels are still t
    accepts it and books once.
 
 It books only standard deliveries, between 08:00 and 17:00 in Lagos, up to `LOGISTICS_AUTO_DAILY_LIMIT` a day,
-and never above what the customer paid for delivery. It needs the vendor's exact pickup location (Settings)
-and the recipient's (delivery form). Everything else goes to an admin with the reason: a missing location, a
+and never above what the customer paid for delivery. It needs the vendor's exact pickup location (Settings).
+The recipient's (delivery form) is optional: without it the pin is the middle of the area and the rider is
+told to use the written address and call (founder decision, 29 Dec 2026). Everything else goes to an admin with the reason: a missing location, a
 higher price, a parcel over the limits, an unclear answer. It never makes a second attempt once a booking
 request may have reached GoCaby.
 

@@ -10,7 +10,7 @@
 //
 // GoCaby does not sign webhooks, so its webhooks are hints: they only trigger a status read from
 // GoCaby, and that reply is what gets recorded. A background sync covers webhooks that never arrive.
-import { operator, type Operator } from './logistics.ts';
+import { operator, SYSTEM, type Operator } from './logistics.ts';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Database, Sql } from './database.ts';
 import { actor } from './catalogue.ts';
@@ -27,7 +27,9 @@ export const apiBookingsEnabled = (adapter: ApiAdapter = 'jamforte') => process.
 const WEBHOOK_ATTEMPTS = 5, SYNC_EVERY_MINUTES = 10, STUCK_BOOKING_MINUTES = 5;
 type ApiRow = { provider_id: string; adapter: ApiAdapter; environment: 'sandbox' | 'live'; bookings_paused: boolean; paused_reason: string | null; checked_at: Date | null; billing_mode: string | null; dispatch_suspended: boolean | null; receiver_notifications: { sendEmailToReceiver: boolean | null; sendSmsToReceiver: boolean | null } | null; account_snapshot: unknown; webhook_url: string | null; webhook_secret_sealed: string | null; webhook_registered_at: Date | null; version: number; readiness?: Readiness };
 type BundleStop = { shipmentId: string; reference: string; name: string; lat: number; lng: number; note: string; tellNumber: string };
-type Point = { lat: number; lng: number; address?: string; city?: string; state?: string; contactName?: string; contactPhone?: string };
+type Point = { lat: number; lng: number; address?: string; city?: string; state?: string; contactName?: string; contactPhone?: string;
+  /** The middle of the area, used because the customer gave no exact place (automatic booking only). */
+  approximate?: boolean };
 export type ClientFactory = (adapter: ApiAdapter, environment: 'sandbox' | 'live') => JamForteClient | GoCabyClient | null;
 /** Real clients from Worker secrets. The configured environment must match the provider row (no accidental live calls). */
 export const envClients: ClientFactory = (adapter, environment) => {
@@ -288,8 +290,9 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
         if (!s) fail(404, 'NOT_FOUND', 'Shipment not found.');
         if (input.version !== s.version) fail(409, 'STALE_VERSION', 'Reload and try again.');
         const pickup = point(input.pickup, 'pickup', true), delivery = point(input.delivery, 'delivery', false);
+        if (secret === SYSTEM && (input.delivery as Point).approximate === true) delivery.approximate = true;
         await t.query('UPDATE shipments SET pickup_point=$2,delivery_point=$3 WHERE id=$1', [shipmentId, JSON.stringify(pickup), JSON.stringify(delivery)]);
-        await audit(t, shipmentId, by, 'route_points_recorded', `Pickup ${pickup.lat},${pickup.lng}; delivery ${delivery.lat},${delivery.lng}`);
+        await audit(t, shipmentId, by, 'route_points_recorded', `Pickup ${pickup.lat},${pickup.lng}; delivery ${delivery.lat},${delivery.lng}${delivery.approximate ? ' (middle of the area; no exact place given)' : ''}`);
         return { ok: true };
       });
     },
@@ -408,7 +411,7 @@ export function logisticsApi(db: Database, key: string, clients: ClientFactory =
       if (row.adapter === 'gocaby') {
         let c: GoCabyClient;
         try { c = gocaby(row); } catch { return refuse('PROVIDER_CREDENTIALS_MISSING', `No ${row.environment} credentials are configured for this provider.`, 503); }
-        const fee = await freshFee(), request = { ...requestFor(fee), reference: s.reference, landmark: plan.landmark, instructions: plan.instructions, surprise: s.delivery_mode === 'surprise', categories: s.categories,
+        const fee = await freshFee(), request = { ...requestFor(fee), reference: s.reference, landmark: plan.landmark, instructions: plan.instructions, surprise: s.delivery_mode === 'surprise', approximateDelivery: s.delivery_point!.approximate === true, categories: s.categories,
           ...(extras.length ? { extraPickups: extras.map(x => ({ name: x.name, lat: x.lat, lng: x.lng, note: x.note, tellNumber: x.tellNumber })), extraReferences: extras.map(x => x.reference) } : {}) };
         await recordRequest(request, fee);
         let created: Awaited<ReturnType<GoCabyClient['createShipment']>>;

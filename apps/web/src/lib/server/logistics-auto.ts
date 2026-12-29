@@ -11,7 +11,7 @@ import { createShipment, logistics, logisticsEnabled, SYSTEM } from './logistics
 import { apiBookingsEnabled, envClients, logisticsApi, type ClientFactory } from './logistics-api.ts';
 import { logisticsCompare } from './logistics-compare.ts';
 import { fitsArea } from '../logistics/map-point.ts';
-import type { LatLng } from '../logistics/areas.ts';
+import { areaCentre, type LatLng } from '../logistics/areas.ts';
 
 export const autoDispatchEnabled = () => logisticsEnabled() && process.env.LOGISTICS_AUTO_DISPATCH === 'true';
 const dailyLimit = () => { const n = Number(process.env.LOGISTICS_AUTO_DAILY_LIMIT); return Number.isSafeInteger(n) && n >= 0 && process.env.LOGISTICS_AUTO_DAILY_LIMIT?.trim() ? n : 10; };
@@ -88,10 +88,12 @@ export async function autoDispatch(db: Database, key: string, origin: string, cl
       FROM shipments s JOIN order_requests o ON o.id=s.order_id LEFT JOIN order_deliveries d ON d.order_id=o.id LEFT JOIN delivery_zones z ON z.id=d.zone_id LEFT JOIN order_quotes q ON q.id=o.accepted_quote_id
       LEFT JOIN vendor_profiles v ON v.user_id=o.vendor_id LEFT JOIN vendor_pickup_areas a ON a.vendor_user_id=o.vendor_id WHERE s.id=$1`, [id])).rows[0];
     const read = <T>(x: string | null) => (x ? unseal(x, key) : null) as T | null;
-    const from = read<LatLng>(s.pin), vendor = read<{ phone?: string; pickupAddress?: string }>(s.profile), to = read<{ mapPoint?: LatLng }>(s.private_details)?.mapPoint;
+    const from = read<LatLng>(s.pin), vendor = read<{ phone?: string; pickupAddress?: string }>(s.profile), pin = read<{ mapPoint?: LatLng }>(s.private_details)?.mapPoint;
+    // Founder decision 29 Dec 2026: without the recipient's exact place, the rider goes by the address and phone.
+    const centre = areaCentre(s.zone_name), to = pin ?? (centre && { ...centre, approximate: true });
     if (!from) throw new NeedsAdmin('The vendor has not saved an exact pickup location in Settings.');
     if (!vendor?.pickupAddress || !vendor.phone) throw new NeedsAdmin('The vendor has not saved a pickup address and phone number in Settings.');
-    if (!to) throw new NeedsAdmin('The customer did not give the recipient’s exact map location. Record it, then compare couriers.');
+    if (!to) throw new NeedsAdmin('The customer gave no map location, and Fendora has no map point for this area. Record the delivery point, then compare couriers.');
     if (!fitsArea(from, s.origin_area) || !fitsArea(to, s.zone_name)) throw new NeedsAdmin('A map location is far from the area it should be in. Check both points.');
     const paidKobo = s.quote?.deliveryKobo;
     if (typeof paidKobo !== 'number') throw new NeedsAdmin('The delivery charge the customer paid could not be read.');
