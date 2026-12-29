@@ -20,7 +20,8 @@ import { compareOffers, type Offer } from '../src/lib/logistics/compare.ts';
 import { areaCentre, distanceKm, pickupOrder } from '../src/lib/logistics/areas.ts';
 import { PROVIDER_ADAPTERS } from '../src/lib/logistics/providers.ts';
 
-const KEY = 'ab'.repeat(32), VENDOR = '00000000-0000-4000-8000-00000000abcd', TOKEN = 'test-token-'.padEnd(40, 'x'), PIN = '4821';
+// Longer than a real 4-digit PIN, so random ids and sealed text can never contain it by chance.
+const KEY = 'ab'.repeat(32), VENDOR = '00000000-0000-4000-8000-00000000abcd', TOKEN = 'test-token-'.padEnd(40, 'x'), PIN = 'PIN-4821-TEST';
 const json = (status: number, body: unknown) => new Response(body === null ? '' : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 type Ship = Record<string, unknown> & { id: string; trackingNumber: string; status: string; driverId: string | null };
 
