@@ -1,5 +1,7 @@
 // GoCaby adapter, courier comparison and route comparison. Provider replies are MOCKS shaped like the
 // ones GoCaby's sandbox sent on 22 Dec 2026 (docs/handoffs/gocaby-integration.md). The Vendor ID is fake.
+import { checkout } from '../src/lib/server/checkout.ts';
+import { customerDeliveryKobo } from '../src/lib/logistics/customer-price.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
@@ -409,5 +411,42 @@ test('signed GoApp webhooks: register + rotate stores the secret sealed, signatu
     const pinned = await x.A.acceptWebhook('gocaby', body, signed(body, 'dlv_bbbb', undefined, 'pinned-secret-for-tests-only'));
     assert.ok(pinned);
     await assert.rejects(x.A.registerWebhook(x.admin, 'gocaby', { url: 'https://fendoraworld.com/api/logistics/webhooks/gocaby', rotateSecret: true }), { code: 'WEBHOOK_SECRET_PINNED' });
+  } finally { await x.f.db.close(); }
+}));
+
+test('customer price: GoCaby plus 10%, and the area price whenever GoCaby cannot take or price the trip', () => flags({ ...ON, LOGISTICS_LIVE_PRICES: 'true' }, async () => {
+  assert.equal(customerDeliveryKobo(500000), 550000); assert.equal(customerDeliveryKobo(270000), 300000); assert.throws(() => customerDeliveryKobo(0));
+  const x = await setup();
+  try {
+    const { f, g, C } = x, pay = checkout(f.db);
+    const o = await f.api.create(f.customer.secret, f.input()); await f.api.change(f.vendor.secret, o.id, { version: 0 }, 'reserve'); await f.seedDelivery(o.id);
+    const zoneId = (await f.db.query<{ zone_id: string }>('SELECT zone_id FROM order_deliveries WHERE order_id=$1', [o.id])).rows[0].zone_id;
+    const plan = (p: object) => f.db.query('UPDATE order_deliveries SET private_details=$2 WHERE order_id=$1', [o.id, seal({ recipientName: 'R', phone: '+2348012345678', address: 'Private address, Abuja', ...p }, KEY)]);
+    await f.db.query("UPDATE delivery_zones SET name='Kuje',fee_kobo=700000 WHERE id=$1", [zoneId]); await plan({});
+    await f.db.query("INSERT INTO vendor_pickup_areas(vendor_user_id,area) VALUES($1,'Gwagwalada')", [f.vendor.id]);
+    const price = () => C.customerPrice(f.customer.secret, o.id);
+    g.price = 5000;
+    assert.equal(await price(), null, 'inactive and paused'); await x.goCabyOn();
+    const p = await price(); assert.deepEqual([p?.feeKobo, p?.courierKobo, p?.zoneId], [550000, 500000, zoneId]);
+    assert.equal(g.count('POST', '/create'), 0);
+    await assert.rejects(C.customerPrice(f.other.secret, o.id), { code: 'NOT_FOUND' });
+    // Every reason to fall back.
+    g.down = true; assert.equal(await price(), null); g.down = false;
+    process.env.PUBLIC_CHECKOUT_ENABLED = 'true'; assert.equal(await price(), null, 'a sandbox price is never charged'); delete process.env.PUBLIC_CHECKOUT_ENABLED;
+    process.env.LOGISTICS_LIVE_PRICES = ''; assert.equal(await price(), null); process.env.LOGISTICS_LIVE_PRICES = 'true';
+    delete process.env.GOCABY_BOOKINGS; assert.equal(await price(), null, 'cannot be booked'); process.env.GOCABY_BOOKINGS = 'true';
+    await plan({ deliveryMode: 'surprise', senderPhone: '+2348012345678' }); assert.equal(await price(), null); await plan({ phone: '+447700900123' }); assert.equal(await price(), null); await plan({});
+    await f.db.query("UPDATE vendor_pickup_areas SET area='Atlantis'"); assert.equal(await price(), null); await f.db.query("UPDATE vendor_pickup_areas SET area='Kuje'"); assert.equal(await price(), null, 'same area'); await f.db.query("UPDATE vendor_pickup_areas SET area='Gwagwalada'");
+    await f.db.query("UPDATE order_requests SET product_snapshot=jsonb_set(product_snapshot,'{unitPriceKobo}','9000000') WHERE id=$1", [o.id]); assert.equal(await price(), null, 'worth more than the limit'); await f.db.query("UPDATE order_requests SET product_snapshot=jsonb_set(product_snapshot,'{unitPriceKobo}','10000') WHERE id=$1", [o.id]);
+    // The preview needs no saved phone and prices the area being looked at.
+    assert.equal((await C.customerPrice(f.customer.secret, o.id, { zoneId, mode: 'standard' }))?.feeKobo, 550000);
+    // Checkout charges it, keeps the courier's cost out of the quote, and ignores a price for another area.
+    await f.db.query("INSERT INTO packaging_options(id,name,price_kobo) VALUES('wrap','Gift wrap',50000)");
+    const pack = 'wrap', version = async () => (await f.db.query<{ version: number }>('SELECT version FROM order_requests WHERE id=$1', [o.id])).rows[0].version;
+    const total = async (live: Awaited<ReturnType<typeof price>>) => { await pay.change(f.customer.secret, o.id, { version: await version(), packagingId: pack }, 'auto-quote', live); return (await pay.summary(f.customer.secret, o.id)).quote!.details as Record<string, unknown>; };
+    const q = await total(p); assert.equal(q.deliveryKobo, 550000); assert.equal(q.pricingSource, 'live_courier_price'); assert.ok(!JSON.stringify(q).includes('500000'));
+    assert.match((await f.db.query<{ note: string }>("SELECT note FROM operation_audit WHERE action='live_delivery_price'")).rows[0].note, /500000 kobo, customer pays 550000/);
+    assert.equal((await total({ ...p!, zoneId: '00000000-0000-4000-8000-000000000000' })).deliveryKobo, 700000);
+    const plain = await total(null); assert.equal(plain.deliveryKobo, 700000); assert.equal(plain.pricingSource, 'standard_rates');
   } finally { await x.f.db.close(); }
 }));

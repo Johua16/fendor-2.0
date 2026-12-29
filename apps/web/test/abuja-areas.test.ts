@@ -1,3 +1,4 @@
+import { areaCentre, distanceKm } from '../src/lib/logistics/areas.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './order-fixture.ts';
@@ -22,4 +23,10 @@ test('Abuja areas: planned first, added once, existing prices updated, listed by
     assert.deepEqual(listed, [...listed].sort());
     await assert.rejects(seedAbujaAreas(f.db, 5000, { only: ['Atlantis'], apply: true }));
   } finally { await f.db.close(); }
+});
+
+test('every area customers can choose has a map point, except the ones that could not be placed', () => {
+  assert.deepEqual(ABUJA_AREAS.flatMap(g => g.areas).filter(a => !areaCentre(a)), ['Dape', 'Gishiri', 'Aleita', 'Iddo', 'Dobi']);
+  for (const a of ABUJA_AREAS.flatMap(g => g.areas)) { const c = areaCentre(a); if (c) assert.ok(c.lat > 8.4 && c.lat < 9.35 && c.lng > 6.8 && c.lng < 7.7, a); }
+  assert.ok(distanceKm(areaCentre('Gwagwalada')!, areaCentre('Giri')!) < 12);
 });

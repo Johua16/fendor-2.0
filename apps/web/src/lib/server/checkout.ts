@@ -1,5 +1,6 @@
 import {assertPaymentGate,checkoutGateEnabled,confirmedDeliveryQuote,shipmentPaymentVerified} from './logistics-checkout.ts';
 import {bundleDelivery} from './logistics-bundles.ts';
+import type { CustomerPrice } from './logistics-compare.ts';
 import { balances } from './refunds.ts';
 import { payoutHook } from './payout-ledger.ts';
 import { randomUUID } from 'node:crypto';
@@ -52,7 +53,7 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
     return {orderId:id,version:row.version,state:row.state,quote,acceptedQuoteId:row.accepted_quote_id,orderConfirmed:row.payment_verified,financialHold:row.financial_hold,reservationExpiresAt:row.reservation_expires_at,reservationActive:row.stock_held && !!row.reservation_expires_at && new Date(row.reservation_expires_at).getTime()>now(),fundsRecorded:recorded,netReceivedKobo:ledger.net.toString(),refundedKobo:ledger.rows.reduce((sum,p)=>sum+BigInt(p.refunded_kobo),0n).toString(),reviewMode,latestPayment,receipt,...(!admin&&row.accepted_quote_id&&!reviewMode?{paymentInstructions:paymentInstructions()}:{}),...(admin?{payments,paymentAttempts:attempts,refunds:refundRows}:{})};
    });
   },
-  async change(secret:string|undefined,id:string,input:Record<string,unknown>,action:'quote'|'auto-quote'|'accept-quote'|'record-payment'|'reject-payment'|'verify-payment'|'simulate-payment') {
+  async change(secret:string|undefined,id:string,input:Record<string,unknown>,action:'quote'|'auto-quote'|'accept-quote'|'record-payment'|'reject-payment'|'verify-payment'|'simulate-payment',live:CustomerPrice|null=null) {
    uuid(id);const version=amount(input.version),customer=action==='accept-quote'||action==='auto-quote';
    return db.transaction(async tx=>{
     const by=await actor(tx,secret,customer?'customer':'admin'),initial=await load(tx,id);authorise(initial,by,customer);
@@ -120,24 +121,28 @@ export function checkout(db:Database,now:()=>number=Date.now,options:{reviewMode
      if((await tx.query("SELECT id FROM payment_attempts WHERE order_id=$1 AND status IN ('initializing','pending')",[id])).rows.length)fail(409,'PAYMENT_PENDING','Resolve the current payment attempt before changing the total.');
      if(row.state!=='reserved') fail(409,'INVALID_STATE','Confirm stock before calculating checkout.');
      const pack=(await tx.query<{id:string;name:string;price_kobo:string}>('SELECT id,name,price_kobo FROM packaging_options WHERE id=$1 AND active FOR SHARE',[text(input.packagingId,'packaging option',1,80)])).rows[0];
-     const zone=(await tx.query<{name:string;fee_kobo:string|null}>('SELECT z.name,z.fee_kobo FROM order_deliveries d JOIN delivery_zones z ON z.id=d.zone_id WHERE d.order_id=$1 AND z.active FOR SHARE OF z',[id])).rows[0];
+     const zone=(await tx.query<{id:string;name:string;fee_kobo:string|null}>('SELECT z.id,z.name,z.fee_kobo FROM order_deliveries d JOIN delivery_zones z ON z.id=d.zone_id WHERE d.order_id=$1 AND z.active FOR SHARE OF z',[id])).rows[0];
      if(!pack) fail(400,'PACKAGING_REQUIRED','Choose an available packaging option.');
      // Checkout gate: the delivery price is the provider-confirmed logistics quote, not the zone's flat fee.
      // A gift in a combined delivery pays its share of the one courier price instead (LOGISTICS_BUNDLES).
      const bundle=await bundleDelivery(tx,id,now());
      const logistics=!bundle&&checkoutGateEnabled()?await confirmedDeliveryQuote(tx,id,now()):null;
-     if(!zone || (zone.fee_kobo===null&&!logistics&&!bundle)) fail(409,'DELIVERY_REQUIRED','Save an address in a delivery area with a configured price.');
-     const packaging=amount(Number(pack.price_kobo)),delivery=amount(bundle?bundle.shareKobo:logistics?logistics.totalKobo:Number(zone.fee_kobo)),subtotal=amount(row.product_snapshot.unitPriceKobo*row.quantity,1);
+     // The courier's live price, fetched just before this transaction. Ignored if the area changed meanwhile.
+     const courier=!bundle&&!logistics&&live&&zone&&live.zoneId===zone.id?live:null;
+     if(!zone || (zone.fee_kobo===null&&!logistics&&!bundle&&!courier)) fail(409,'DELIVERY_REQUIRED','Save an address in a delivery area with a configured price.');
+     const packaging=amount(Number(pack.price_kobo)),delivery=amount(bundle?bundle.shareKobo:logistics?logistics.totalKobo:courier?courier.feeKobo:Number(zone.fee_kobo)),subtotal=amount(row.product_snapshot.unitPriceKobo*row.quantity,1);
      // Optional promo code: reduces the product subtotal only. Validated and limit-checked here, under the order lock.
      const promo=input.promoCode===undefined||input.promoCode===null||input.promoCode===''?null:await applyPromo(tx,{code:input.promoCode,orderId:id,customerId:row.customer_id,vendorId:row.vendor_id,subtotalKobo:subtotal,at:new Date(now())});
      const discount=promo?amount(promo.discountKobo,1):0,total=amount(subtotal-discount+packaging+delivery,1);
      const flash=row.product_snapshot.flashSale,listSubtotal=flash&&row.product_snapshot.listPriceKobo?row.product_snapshot.listPriceKobo*row.quantity:null;
-     const quoteId=randomUUID(),details={productSubtotalKobo:subtotal,packagingKobo:packaging,deliveryKobo:delivery,totalKobo:total,currency:'NGN',fulfilmentPlan:bundle?`${pack.name}; delivered together with ${bundle.orders-1} other gift${bundle.orders===2?'':'s'} to ${zone.name} (${bundle.reference}).`:`${pack.name}; delivery to ${zone.name}.`,fulfilmentChecked:true,pricingSource:bundle?'bundle_quote':logistics?'logistics_quote':'standard_rates',packagingId:pack.id,
+     const quoteId=randomUUID(),details={productSubtotalKobo:subtotal,packagingKobo:packaging,deliveryKobo:delivery,totalKobo:total,currency:'NGN',fulfilmentPlan:bundle?`${pack.name}; delivered together with ${bundle.orders-1} other gift${bundle.orders===2?'':'s'} to ${zone.name} (${bundle.reference}).`:`${pack.name}; delivery to ${zone.name}.`,fulfilmentChecked:true,pricingSource:bundle?'bundle_quote':logistics?'logistics_quote':courier?'live_courier_price':'standard_rates',packagingId:pack.id,
       ...(bundle?{bundle:{id:bundle.bundleId,reference:bundle.reference,deliveryTotalKobo:bundle.totalKobo,orders:bundle.orders,quotedAt:bundle.quotedAt}}:{}),
       ...(logistics?{logisticsQuoteId:logistics.quoteId,shipmentReference:logistics.reference,logisticsQuoteExpiresAt:logistics.expiresAt.toISOString()}:{}),
       ...(flash&&listSubtotal?{flashSale:{title:flash.title,percentOff:flash.percentOff,savedKobo:listSubtotal-subtotal,fundedBy:flash.fundedBy}}:{}),
       ...(promo?{discountKobo:discount,promoCode:promo.code,promoFundedBy:promo.fundedBy}:{})};
      await tx.query('INSERT INTO order_quotes(id,order_id,created_by,order_version,details) VALUES($1,$2,$3,$4,$5)',[quoteId,id,by,version+1,JSON.stringify(details)]);
+     // The courier's own price stays out of the quote the customer can read.
+     if(courier) await tx.query('INSERT INTO operation_audit(id,actor_id,subject_id,action,note) VALUES($1,$2,$3,$4,$5)',[randomUUID(),by,id,'live_delivery_price',`${courier.provider} ${courier.courierKobo} kobo, customer pays ${courier.feeKobo} kobo (area price ${zone.fee_kobo??'none'})`]);
      if(promo) await tx.query('INSERT INTO promo_redemptions(id,promo_id,order_id,quote_id,customer_id,discount_kobo) VALUES($1,$2,$3,$4,$5,$6)',[randomUUID(),promo.promoId,id,quoteId,row.customer_id,discount]);
      await tx.query("UPDATE order_requests SET quote_id=$2,accepted_quote_id=NULL,total_kobo=$3,accepted_total_kobo=NULL,version=version+1 WHERE id=$1",[id,quoteId,total]);
      await audit(tx,row,by,'reserved','quote_created');return {orderId:id,quoteId,version:version+1,totalKobo:total};
