@@ -4,6 +4,7 @@ import {actor,uuid} from './catalogue.ts';
 import {fail,text} from './identity.ts';
 import {seal,unseal} from './security.ts';
 import {integer,lockOrder,orderEvent,audit} from './operations-common.ts';
+import {fitsArea,parseMapPoint} from '../logistics/map-point.ts';
 import {logisticsEnabled} from './logistics.ts';
 import {shipmentDeliveryChanged} from './logistics-checkout.ts';
 import {payoutHook} from './payout-ledger.ts';
@@ -33,13 +34,15 @@ export function fulfilment(db:Database,key:string) {
   async delivery(secret:string|undefined,id:string,input:Record<string,unknown>) {
    const zoneId=uuid(input.zoneId),recipientName=text(input.recipientName,'recipient name',2,100),phone=text(input.phone,'phone',7,25),address=text(input.address,'address',10,1000),instructions=text(input.instructions??'','instructions',0,1000);
    if(!/^\+?[0-9 ()-]+$/.test(phone)) fail(400,'INVALID_INPUT','Invalid phone.');
-   const recipientPlan=deliveryPlan(input);
+   const recipientPlan=deliveryPlan(input),place=text(input.mapLocation??'','map location',0,2000),mapPoint=place?parseMapPoint(place):null;
+   if(place&&!mapPoint) fail(400,'INVALID_MAP_LOCATION','That map location could not be read. Paste a location shared from WhatsApp or Google Maps, or leave it empty.');
    // Delivery timing is coordinated by Fendora; customer input is not a promised date.
    const day=null;
    return db.transaction(async tx=>{const {by,row}=await lockOrder(tx,id,secret,'customer',input.version);
     if(!['checking_availability','reserved'].includes(row.state)||row.payment_verified||(await tx.query('SELECT id FROM payment_records WHERE order_id=$1 AND status<>$$discrepancy$$',[id])).rows.length) fail(409,'DELIVERY_LOCKED','Contact Fendor to change this delivery.');
-    const zone=(await tx.query('SELECT id,state,city FROM delivery_zones WHERE id=$1 AND active FOR SHARE',[zoneId])).rows[0];if(!zone) fail(400,'UNSUPPORTED_ZONE','Delivery zone unavailable.');
-    const details=seal({recipientName,phone,address,instructions,...recipientPlan,state:zone.state,city:zone.city,country:'NG'},key);
+    const zone=(await tx.query('SELECT id,name,state,city FROM delivery_zones WHERE id=$1 AND active FOR SHARE',[zoneId])).rows[0];if(!zone) fail(400,'UNSUPPORTED_ZONE','Delivery zone unavailable.');
+    if(mapPoint&&!fitsArea(mapPoint,String(zone.name))) fail(400,'MAP_LOCATION_TOO_FAR',`That map location is far from ${zone.name}. Check the delivery area and the location.`);
+    const details=seal({recipientName,phone,address,instructions,...recipientPlan,...(mapPoint?{mapPoint,mapLocation:`${mapPoint.lat}, ${mapPoint.lng}`}:{}),state:zone.state,city:zone.city,country:'NG'},key);
     await tx.query('INSERT INTO order_deliveries(order_id,zone_id,private_details,delivery_date) VALUES($1,$2,$3,$4) ON CONFLICT(order_id) DO UPDATE SET zone_id=$2,private_details=$3,delivery_date=$4',[id,zoneId,details,day]);
     await tx.query('UPDATE order_requests SET quote_id=NULL,accepted_quote_id=NULL,total_kobo=NULL,accepted_total_kobo=NULL WHERE id=$1',[id]);
     if(logisticsEnabled()) await shipmentDeliveryChanged(tx,id,zoneId,recipientPlan.deliveryMode);

@@ -81,15 +81,23 @@ function Task({ index, task, editable, busy, reference, onSave }: { index: numbe
 }
 
 /** Pickup area used for delivery pricing (Settings). Hidden when logistics is off. */
-export function PickupAreaForm({ initial }: { initial: { area: string | null; version: number | null } }) {
-  const [area, setArea] = useState(initial.area ?? ''), [version, setVersion] = useState(initial.version), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
+export function PickupAreaForm({ initial }: { initial: { area: string | null; version: number | null; hasPoint?: boolean } }) {
+  const [area, setArea] = useState(initial.area ?? ''), [version, setVersion] = useState(initial.version), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [place, setPlace] = useState(''), [hasPoint, setHasPoint] = useState(!!initial.hasPoint);
+  function locate() {
+    setMsg('Finding your location…');
+    if (!navigator.geolocation) { setMsg('This phone or browser cannot share its location. Paste a map link instead.'); return; }
+    navigator.geolocation.getCurrentPosition(p => { setPlace(`${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)}`); setMsg('Location found. Press Save pickup area.'); }, () => setMsg('Your location was not shared. Allow location and try again, or paste a map link.'), { enableHighAccuracy: true, timeout: 15000 });
+  }
   async function submit(e: FormEvent) {
     e.preventDefault(); setBusy(true); setMsg('');
-    try { const saved = await savePickupArea(area, version); setVersion(saved.version); setMsg('Pickup area saved.'); }
+    try { const saved = await savePickupArea(area, version, place); setVersion(saved.version); setHasPoint(saved.hasPoint); setPlace(''); setMsg('Pickup area saved.'); }
     catch (err) { setMsg(err instanceof Error ? err.message : 'Could not save.'); }
     finally { setBusy(false); }
   }
   return <form className={styles.areaForm} onSubmit={submit}><h2>Delivery pickup area</h2><p>The neighbourhood riders collect from, for example Kubwa or Wuse 2. Fendora uses it to price delivery. Your full address stays private.</p>
     <label>Pickup area<input required minLength={2} maxLength={120} value={area} onChange={e => setArea(e.target.value)} /></label>
+    <label>Exact pickup location {hasPoint ? '(saved)' : '(not saved yet)'}<input maxLength={2000} placeholder="Paste a WhatsApp or Google Maps location" value={place} onChange={e => setPlace(e.target.value)} /></label>
+    <p>Riders use this to find you. If you are at the shop now, use the button.</p>
+    <button type="button" onClick={locate} disabled={busy}>Use my current location</button>
     <button className={styles.primary} disabled={busy}>{busy ? 'Saving…' : 'Save pickup area'}</button>{msg && <small role="status">{msg}</small>}</form>;
 }

@@ -11,9 +11,9 @@ import styles from './customer-delivery.module.css';
 import { GiftNote } from './gift-note';
 import { customerShipment, logisticsEnabled, type CustomerShipment } from '../../lib/client/logistics';
 
-type Plan = { landmark: string; deliveryMode: 'standard' | 'scheduled' | 'surprise'; preferredTime: string; contactBeforeArrival: 'recipient' | 'sender'; senderPhone: string; photoConsent: boolean };
+type Plan = { landmark: string; mapLocation: string; deliveryMode: 'standard' | 'scheduled' | 'surprise'; preferredTime: string; contactBeforeArrival: 'recipient' | 'sender'; senderPhone: string; photoConsent: boolean };
 type Form = Plan & { zoneId: string; recipientName: string; phone: string; address: string; instructions: string; deliveryDate: string };
-const blankPlan: Plan = { landmark: '', deliveryMode: 'standard', preferredTime: '', contactBeforeArrival: 'recipient', senderPhone: '', photoConsent: false };
+const blankPlan: Plan = { landmark: '', mapLocation: '', deliveryMode: 'standard', preferredTime: '', contactBeforeArrival: 'recipient', senderPhone: '', photoConsent: false };
 const blank: Form = { zoneId: '', recipientName: '', phone: '', address: '', instructions: '', deliveryDate: '', ...blankPlan };
 const labels: Record<string, string> = { request_created: 'Request received', personalisation_saved: 'Gift details saved', delivery_saved: 'Delivery details saved', reserve: 'Availability confirmed', reservation_expired: 'Availability needs reconfirmation', quote_created: 'Fendora quote prepared', quote_accepted: 'Quote accepted', funds_recorded: 'Funds recorded for review', online_payment_verified: 'Payment verified — order confirmed', online_payment_review_required: 'Payment under review', payment_verified: 'Payment verified', prepare: 'Preparation started', ready: 'Ready for dispatch', dispatch: 'Out for delivery', 'delivery-failed': 'Delivery attempt needs attention', delivered: 'Delivered', returned: 'Returned', cancel: 'Request cancelled', decline: 'Product unavailable' };
 const dateOnly = (value: string | null) => value ? new Date(value).toISOString().slice(0, 10) : '';
@@ -47,7 +47,7 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
         if (delivery) {
           const zone = zoneResult.zones.find((item) => item.id === delivery.zoneId);
           setForm({ zoneId: zone?.id ?? '', recipientName: delivery.recipientName, phone: delivery.phone, address: delivery.address, instructions: delivery.instructions ?? '', deliveryDate: dateOnly(delivery.deliveryDate),
-            landmark: delivery.landmark ?? '', deliveryMode: delivery.deliveryMode ?? 'standard', preferredTime: delivery.preferredTime ?? '', contactBeforeArrival: delivery.contactBeforeArrival ?? 'recipient', senderPhone: delivery.senderPhone ?? '', photoConsent: delivery.photoConsent === true });
+            landmark: delivery.landmark ?? '', mapLocation: delivery.mapLocation ?? '', deliveryMode: delivery.deliveryMode ?? 'standard', preferredTime: delivery.preferredTime ?? '', contactBeforeArrival: delivery.contactBeforeArrival ?? 'recipient', senderPhone: delivery.senderPhone ?? '', photoConsent: delivery.photoConsent === true });
         }
       }).catch((reason: unknown) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason : new Error('Fendora could not load delivery information.')); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -82,8 +82,8 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
     try {
       const updated=await saveOrderPersonalisation(order.id,order.version,{...gift,recipientName:form.recipientName});
       giftSaved=true;setOrder(updated.order);
-      const { landmark, deliveryMode, preferredTime, contactBeforeArrival, senderPhone, photoConsent, ...base } = form;
-      await saveDeliveryDetails(order.id, { version: updated.order.version, ...base, ...(logisticsOn ? { landmark, deliveryMode, preferredTime, contactBeforeArrival: deliveryMode === 'surprise' ? 'sender' : contactBeforeArrival, senderPhone, photoConsent } : {}) });
+      const { landmark, mapLocation, deliveryMode, preferredTime, contactBeforeArrival, senderPhone, photoConsent, ...base } = form;
+      await saveDeliveryDetails(order.id, { version: updated.order.version, ...base, ...(logisticsOn ? { landmark, mapLocation, deliveryMode, preferredTime, contactBeforeArrival: deliveryMode === 'surprise' ? 'sender' : contactBeforeArrival, senderPhone, photoConsent } : {}) });
       setNotice('Gift and delivery details saved. Once stock is confirmed, continue to checkout.');
       setReload((value) => value + 1);
     } catch (reason) {
@@ -140,6 +140,7 @@ function RecipientPlan({ form, setForm, editable }: { form: Form; setForm: (form
   const callSender = surprise || form.contactBeforeArrival === 'sender';
   return <>
     <label className={styles.full}>Nearby landmark <small>Helps the rider find the door</small><input disabled={!editable} maxLength={300} placeholder="e.g. Opposite the pharmacy, blue gate" value={form.landmark} onChange={e => setForm({ ...form, landmark: e.target.value })} /></label>
+    <label className={styles.full}>Recipient’s map location <small>Optional, helps the rider arrive faster</small><input disabled={!editable} maxLength={2000} placeholder="Paste the location they share on WhatsApp" value={form.mapLocation} onChange={e => setForm({ ...form, mapLocation: e.target.value })} /><small>In WhatsApp, open the shared location, copy the map link and paste it here.</small></label>
     <fieldset className={`${styles.full} ${styles.plan}`} disabled={!editable}><legend>Delivery type</legend>
       {([['standard', 'Standard', 'Delivered when the courier is in the area.'], ['scheduled', 'Scheduled', 'Tell us when the recipient will be in.'], ['surprise', 'Surprise', 'The recipient is not called ahead. The rider calls you, and the parcel shows no price or sender details.']] as const).map(([value, label, help]) =>
         <label key={value} className={styles.choice} data-on={form.deliveryMode === value}><input type="radio" name="deliveryMode" value={value} checked={form.deliveryMode === value} onChange={() => setForm({ ...form, deliveryMode: value, contactBeforeArrival: value === 'surprise' ? 'sender' : form.contactBeforeArrival })} /><span><b>{label}</b><small>{help}</small></span></label>)}

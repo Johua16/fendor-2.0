@@ -6,7 +6,7 @@ import type { Database, Sql } from './database.ts';
 import { actor, columns, present as presentProduct, publicGate, uuid, type Row } from './catalogue.ts';
 import { fail, text } from './identity.ts';
 import { unseal } from './security.ts';
-import { logistics, logisticsEnabled } from './logistics.ts';
+import { logistics, logisticsEnabled, operator, SYSTEM, type Operator } from './logistics.ts';
 import { apiBookingsEnabled, envClients, type ClientFactory } from './logistics-api.ts';
 import { areaCentre, distanceKm, pickupOrder, routeKey, type LatLng } from '../logistics/areas.ts';
 import { customerDeliveryKobo } from '../logistics/customer-price.ts';
@@ -145,9 +145,9 @@ export function logisticsCompare(db: Database, key: string, clients: ClientFacto
       finally { clearTimeout(timer); }
     },
     /** Asks every configured courier for its price on this shipment and saves the comparison. */
-    async compare(secret: string | undefined, shipmentId: string) {
+    async compare(secret: Operator, shipmentId: string) {
       const { by, s, list } = await db.transaction(async t => {
-        const by = await actor(t, secret, 'admin'), s = await facts(t, shipmentId), rows = await providers(t);
+        const by = await operator(t, secret), s = await facts(t, shipmentId), rows = await providers(t);
         if (!CHOOSABLE.includes(s.state)) fail(409, 'INVALID_STATE', 'A courier can only be chosen before a rider is assigned.');
         // Providers with neither a rate card nor an API (for example Fendora's own, not set up) are left out.
         const list = [];
@@ -167,9 +167,9 @@ export function logisticsCompare(db: Database, key: string, clients: ClientFacto
      * The administrator's choice. Taking the recommendation needs no reason; overriding it does. If the
      * courier changes, the usual reassignment rules apply (no open booking, no rider, fresh quote).
      */
-    async select(secret: string | undefined, comparisonId: string, input: Record<string, unknown>) {
+    async select(secret: Operator, comparisonId: string, input: Record<string, unknown>) {
       const providerId = text(input.providerId, 'provider', 2, 40);
-      const c = await db.transaction(async t => { await actor(t, secret, 'admin'); return (await t.query<Saved & { shipment_id: string }>('SELECT * FROM shipment_provider_comparisons WHERE id=$1', [uuid(comparisonId)])).rows[0]; });
+      const c = await db.transaction(async t => { await operator(t, secret); return (await t.query<Saved & { shipment_id: string }>('SELECT * FROM shipment_provider_comparisons WHERE id=$1', [uuid(comparisonId)])).rows[0]; });
       if (!c) fail(404, 'NOT_FOUND', 'Comparison not found.');
       if (c.selected_provider_id) fail(409, 'ALREADY_SELECTED', 'A courier was already chosen from this comparison. Compare again to change it.');
       if (present(c).expired) fail(409, 'COMPARISON_EXPIRED', 'These prices are old. Compare again first.');
@@ -179,15 +179,15 @@ export function logisticsCompare(db: Database, key: string, clients: ClientFacto
       const s = await db.transaction(t => facts(t, c.shipment_id));
       if (input.version !== s.version) fail(409, 'STALE_VERSION', 'Reload and try again.');
       if (!CHOOSABLE.includes(s.state)) fail(409, 'INVALID_STATE', 'A courier can only be chosen before a rider is assigned.');
-      const why = `${override ? `Admin override: ${reason}` : 'Recommended courier'} (${chosen.costKobo === null ? 'no price' : naira(chosen.costKobo)}).`;
+      const why = `${override ? `${secret === SYSTEM ? 'Override' : 'Admin override'}: ${reason}` : 'Recommended courier'} (${chosen.costKobo === null ? 'no price' : naira(chosen.costKobo)}).`;
       if (s.provider_id !== providerId) await logistics(db, key, now).reassignProvider(secret, s.id, { version: s.version, providerId, reason: why });
       return db.transaction(async t => {
-        const by = await actor(t, secret, 'admin');
+        const by = await operator(t, secret);
         const saved = (await t.query('UPDATE shipment_provider_comparisons SET selected_provider_id=$2,selected_by=$3,selected_at=$4,selection_reason=$5 WHERE id=$1 AND selected_provider_id IS NULL RETURNING id', [c.id, providerId, by, new Date(now()), reason])).rows;
         if (!saved.length) fail(409, 'ALREADY_SELECTED', 'A courier was already chosen from this comparison.');
         const row = (await t.query<{ state: string; version: number }>('SELECT state,version FROM shipments WHERE id=$1 FOR UPDATE', [s.id])).rows[0];
         await t.query('UPDATE shipments SET version=version+1,updated_at=now() WHERE id=$1', [s.id]);
-        await t.query("INSERT INTO shipment_events(id,shipment_id,shipment_version,actor_id,actor_role,event_type,from_state,to_state,note) VALUES($1,$2,$3,$4,'admin',$5,$6,$6,$7)", [randomUUID(), s.id, row.version + 1, by, override ? 'courier_overridden' : 'courier_selected', row.state, `${chosen.name}. ${why}`]);
+        await t.query("INSERT INTO shipment_events(id,shipment_id,shipment_version,actor_id,actor_role,event_type,from_state,to_state,note) VALUES($1,$2,$3,$4,$8,$5,$6,$6,$7)", [randomUUID(), s.id, row.version + 1, by, override ? 'courier_overridden' : 'courier_selected', row.state, `${chosen.name}. ${why}`, by ? 'admin' : 'system']);
         return { providerId, override, version: row.version + 1 };
       });
     },
