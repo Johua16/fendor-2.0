@@ -87,7 +87,7 @@ export function CustomerDeliveryPage({ id }: { id: string }) {
       setNotice('Gift and delivery details saved. Once stock is confirmed, continue to checkout.');
       setReload((value) => value + 1);
     } catch (reason) {
-      setNotice(giftSaved ? `Gift details were saved, but delivery details were not: ${!form.zoneId ? 'choose a delivery area from the suggestions.' : reason instanceof Error ? reason.message : 'please try again.'} Your entries are still here.` : reason instanceof MarketplaceApiError && reason.code === 'STALE_VERSION' ? 'This request changed. Reload before saving; your unsaved entries may be lost.' : reason instanceof Error ? reason.message : 'Fendora could not save these details.');
+      setNotice(giftSaved ? `Gift details were saved, but delivery details were not: ${!form.zoneId ? 'choose a delivery area from the list.' : reason instanceof Error ? reason.message : 'please try again.'} Your entries are still here.` : reason instanceof MarketplaceApiError && reason.code === 'STALE_VERSION' ? 'This request changed. Reload before saving; your unsaved entries may be lost.' : reason instanceof Error ? reason.message : 'Fendora could not save these details.');
     } finally { setSaving(false); }
   }
 
@@ -107,16 +107,6 @@ type DeliveryFormProps = { order: OrderRequest; details: DeliveryDetails | null;
 function DeliveryForm({ order, grouped, form, setForm, gift,setGift,packaging,editable, saving, save,saveGiftForLater, logisticsOn }: DeliveryFormProps) {
   const zones = Object.values(grouped).flat();
   const selected = zones.find(zone => zone.id === form.zoneId);
-  const areaLabel = (zone: DeliveryZone) => `${zone.city}, ${zone.state} — ${zone.name}`;
-  const [area, setArea] = useState('');
-  useEffect(() => { setArea(selected ? areaLabel(selected) : ''); }, [form.zoneId]);
-  function chooseArea(value: string) {
-    setArea(value);
-    const typed = value.trim().toLowerCase();
-    const exact = zones.filter(zone => areaLabel(zone).toLowerCase() === typed || zone.city.toLowerCase() === typed || zone.name.toLowerCase() === typed);
-    const matches = exact.length ? exact : zones.filter(zone => zone.state.toLowerCase() === typed);
-    setForm({...form, zoneId: matches.length === 1 ? matches[0].id : ''});
-  }
   return <form className={styles.form} onSubmit={save}><div className={styles.formHead}><div><h2>Gift and recipient details</h2><p>Save your gift and delivery details together. Your recipient’s phone and street address stay private from the vendor.</p></div>{editable && <button disabled={saving}>{saving ? 'Saving…' : 'Save details'}</button>}</div>{order.quoteId && editable && <div className={styles.quoteWarning}><b>Changing details removes the current total.</b><span>Calculate and review the updated total before paying.</span></div>}<div className={styles.fields}>
     <label>Occasion<input disabled={!editable} maxLength={100} value={gift.occasion??''} onChange={e=>setGift({...gift,occasion:e.target.value})}/></label>
     <label>Relationship<input disabled={!editable} maxLength={100} value={gift.relationship??''} onChange={e=>setGift({...gift,relationship:e.target.value})}/></label>
@@ -125,7 +115,7 @@ function DeliveryForm({ order, grouped, form, setForm, gift,setGift,packaging,ed
     {!!gift.giftMessage?.trim() && <div className={styles.full}><GiftNote message={gift.giftMessage} recipient={gift.recipientName} /></div>}
     {editable && <div className={styles.full}><button type="button" disabled={saving} onClick={saveGiftForLater}>Save gift details for later</button><small>You can add the recipient’s address later.</small></div>}
     <label className={styles.full}>Full delivery address<textarea required disabled={!editable} autoComplete="street-address" placeholder="House number, street, neighbourhood, city and state" minLength={10} maxLength={1000} value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} /><small>Include the house or building number and a nearby landmark.</small></label>
-    <label className={styles.full}>Delivery city / area<input required disabled={!editable || !zones.length} list="delivery-area-options" value={area} placeholder={zones.length ? 'Type your city, e.g. Abuja' : 'Delivery coverage is awaiting setup'} onChange={event => chooseArea(event.target.value)} onBlur={event => event.currentTarget.setCustomValidity(form.zoneId ? '' : 'Choose a matching supported delivery area.')} onInput={event => event.currentTarget.setCustomValidity('')} /><datalist id="delivery-area-options">{zones.map(zone => <option key={zone.id} value={areaLabel(zone)}/>)}</datalist><small>{!zones.length ? 'Fendora has not configured delivery coverage yet. Contact support before proceeding.' : selected ? 'Area matched. Fendora will confirm the exact address, delivery fee and feasibility before payment.' : 'Choose a suggested area after typing. An address alone does not confirm delivery coverage.'}</small></label>
+    <label className={styles.full}>Delivery area<select required disabled={!editable || !zones.length} value={selected ? form.zoneId : ''} onChange={event => setForm({ ...form, zoneId: event.target.value })}><option value="">{zones.length ? 'Choose the recipient’s area' : 'Delivery coverage is awaiting setup'}</option>{Object.entries(grouped).map(([state, list]) => <optgroup key={state} label={state}>{list.map(zone => <option key={zone.id} value={zone.id}>{zone.name.toLowerCase().includes(zone.city.toLowerCase()) ? zone.name : `${zone.name}, ${zone.city}`}</option>)}</optgroup>)}</select><small>{!zones.length ? 'Fendora has not configured delivery coverage yet. Contact support before proceeding.' : 'Choose the area that matches the address. If it is not listed, Fendora does not deliver there yet, so contact support before you pay.'}</small></label>
     <p className={styles.full}>Fendora will confirm delivery timing after the order is placed.</p>
     <label>Recipient name<input required disabled={!editable} minLength={2} maxLength={100} value={form.recipientName} onChange={(event) => setForm({ ...form, recipientName: event.target.value })} /></label>
     <label>Recipient phone<input required disabled={!editable} minLength={7} maxLength={25} inputMode="tel" placeholder="+234…" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>
