@@ -48,7 +48,7 @@ export function seoCategory(value: string | string[] | undefined) {
 // fetch a page to see its noindex.
 export const PRIVATE_PATH_PREFIXES = [
   '/account', '/admin', '/cart', '/forgot-password', '/login', '/messages', '/notifications', '/orders',
-  '/password-created', '/reset-password', '/review-access', '/saved', '/share-location', '/signup', '/support', '/vendor',
+  '/password-created', '/reset-password', '/review-access', '/saved', '/signup', '/support', '/vendor',
   '/verify-email', '/welcome', '/api',
 ] as const;
 

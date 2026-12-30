@@ -6,7 +6,6 @@ import {seal,unseal} from './security.ts';
 import {integer,lockOrder,orderEvent,audit} from './operations-common.ts';
 import {fitsArea,parseMapPoint} from '../logistics/map-point.ts';
 import {logisticsEnabled} from './logistics.ts';
-import {hideSharedPoint,keepSharedPoint} from './recipient-location.ts';
 import {shipmentDeliveryChanged} from './logistics-checkout.ts';
 import {payoutHook} from './payout-ledger.ts';
 /** Optional recipient plan (logistics PR 4). Absent fields keep today's behaviour: standard delivery, rider calls the recipient, no recipient photo. */
@@ -43,9 +42,7 @@ export function fulfilment(db:Database,key:string) {
     if(!['checking_availability','reserved'].includes(row.state)||row.payment_verified||(await tx.query('SELECT id FROM payment_records WHERE order_id=$1 AND status<>$$discrepancy$$',[id])).rows.length) fail(409,'DELIVERY_LOCKED','Contact Fendor to change this delivery.');
     const zone=(await tx.query('SELECT id,name,state,city FROM delivery_zones WHERE id=$1 AND active FOR SHARE',[zoneId])).rows[0];if(!zone) fail(400,'UNSUPPORTED_ZONE','Delivery zone unavailable.');
     if(mapPoint&&!fitsArea(mapPoint,String(zone.name))) fail(400,'MAP_LOCATION_TOO_FAR',`That map location is far from ${zone.name}. Check the delivery area and the location.`);
-    const old=(await tx.query<{zone_id:string;private_details:string}>('SELECT zone_id,private_details FROM order_deliveries WHERE order_id=$1',[id])).rows[0];
-    const kept=mapPoint||!old?{}:keepSharedPoint(unseal(old.private_details,key) as Record<string,unknown>,old.zone_id===zoneId,{phone,address,deliveryMode:recipientPlan.deliveryMode});
-    const details=seal({recipientName,phone,address,instructions,...recipientPlan,...(mapPoint?{mapPoint,mapLocation:`${mapPoint.lat}, ${mapPoint.lng}`}:kept),state:zone.state,city:zone.city,country:'NG'},key);
+    const details=seal({recipientName,phone,address,instructions,...recipientPlan,...(mapPoint?{mapPoint,mapLocation:`${mapPoint.lat}, ${mapPoint.lng}`}:{}),state:zone.state,city:zone.city,country:'NG'},key);
     await tx.query('INSERT INTO order_deliveries(order_id,zone_id,private_details,delivery_date) VALUES($1,$2,$3,$4) ON CONFLICT(order_id) DO UPDATE SET zone_id=$2,private_details=$3,delivery_date=$4',[id,zoneId,details,day]);
     await tx.query('UPDATE order_requests SET quote_id=NULL,accepted_quote_id=NULL,total_kobo=NULL,accepted_total_kobo=NULL WHERE id=$1',[id]);
     if(logisticsEnabled()) await shipmentDeliveryChanged(tx,id,zoneId,recipientPlan.deliveryMode);
@@ -54,8 +51,7 @@ export function fulfilment(db:Database,key:string) {
   async read(secret:string|undefined,id:string,scope:'customer'|'admin'|'vendor') {
    return db.transaction(async tx=>{const {row}=await lockOrder(tx,id,secret,scope);const d=(await tx.query<{zone_id:string;private_details:string;delivery_date:Date|null;proof_id:string|null;tracking_reference:string|null;attempts:number}>('SELECT * FROM order_deliveries WHERE order_id=$1',[id])).rows[0];if(!d)return null;
     if(scope==='vendor')return {state:row.state,deliveryDate:d.delivery_date};
-    const saved=unseal(d.private_details,key) as Record<string,unknown>;
-    return {...(scope==='customer'?hideSharedPoint(saved):saved),zoneId:d.zone_id,deliveryDate:d.delivery_date,proofId:d.proof_id,trackingReference:d.tracking_reference,attempts:d.attempts};});
+    return {...unseal(d.private_details,key) as Record<string,unknown>,zoneId:d.zone_id,deliveryDate:d.delivery_date,proofId:d.proof_id,trackingReference:d.tracking_reference,attempts:d.attempts};});
   },
   async advance(secret:string|undefined,id:string,input:Record<string,unknown>,action:string,scope:'vendor'|'admin') {
    const note=text(input.note,'operation note',5,1000);
