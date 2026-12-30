@@ -1,0 +1,15 @@
+{
+ "lesson": "C05",
+ "language": "en",
+ "strings": {
+  "C05.T1": "Paystack payments are verified automatically",
+  "C05.T2": "Exact reference, amount and currency",
+  "C05.T3": "Mismatch or duplicate → financial hold",
+  "C05.T4": "The money is kept, the order waits",
+  "C05.T5": "Check Paystack first",
+  "C05.T6": "Refund excess, correct, or reconcile",
+  "C05.T7": "Recorded by one admin, verified by another",
+  "C05.T8": "Only if Fendora offers bank transfer",
+  "C05.T9": "Never verify a payment you haven't checked"
+ }
+}

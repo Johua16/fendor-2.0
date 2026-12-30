@@ -1,0 +1,19 @@
+{
+ "lesson": "B05",
+ "language": "en",
+ "strings": {
+  "B05.T1": "Accurate listings win orders",
+  "B05.T2": "Clear title: what, how many, which size",
+  "B05.T3": "The right category",
+  "B05.T4": "Description: what's included, size, materials, care",
+  "B05.T5": "Up to 8 photos · first one is the cover",
+  "B05.T6": "JPEG, PNG or WebP, up to 5 MB",
+  "B05.T7": "Your own photos of the real item",
+  "B05.T8": "Price in naira",
+  "B05.T9": "Real stock only",
+  "B05.T10": "Original price must be higher",
+  "B05.T11": "Publish now or save as a draft",
+  "B05.T12": "Listed by an approved Fendora vendor",
+  "B05.T13": "Next: Manage your listings"
+ }
+}

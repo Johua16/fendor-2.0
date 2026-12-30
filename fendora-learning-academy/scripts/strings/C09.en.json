@@ -1,0 +1,9 @@
+{
+ "lesson": "C09",
+ "language": "en",
+ "strings": {
+  "C09.T1": "Reply = customer sees it",
+  "C09.T2": "Internal note = staff only",
+  "C09.T3": "Payment or delivery issue? Open the order"
+ }
+}

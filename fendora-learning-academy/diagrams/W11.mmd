@@ -1,0 +1,7 @@
+flowchart LR
+  O[out_for_delivery] -->|Admin: Delivery failed| DF[delivery_failed]
+  DF -->|Admin: Dispatch again| O
+  O -->|Admin: Delivered + proof| D[delivered]
+  DF -->|Admin: Returned + proof| R[returned]
+  O -->|Returned + proof| R
+  D -->|Returned + proof| R

@@ -1,0 +1,14 @@
+{
+ "lesson": "C14",
+ "language": "en",
+ "strings": {
+  "C14.T1": "Any partner, same workflow",
+  "C14.T2": "Terms, rates and zones are versioned",
+  "C14.T3": "Open shipment → quote → partner accepts",
+  "C14.T4": "Book through the partner's channel",
+  "C14.T5": "Rider identity before pickup",
+  "C14.T6": "Delivery code, signature, or approved exception",
+  "C14.T7": "High value needs written partner acceptance",
+  "C14.T8": "Never promise delivery times or unlimited compensation"
+ }
+}

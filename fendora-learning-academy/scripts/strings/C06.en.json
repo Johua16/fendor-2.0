@@ -1,0 +1,12 @@
+{
+ "lesson": "C06",
+ "language": "en",
+ "strings": {
+  "C06.T1": "Paid · waiting for vendor → Delivered",
+  "C06.T2": "Assign an operator + tracking reference",
+  "C06.T3": "Delivered needs approved proof",
+  "C06.T4": "Failed? Record it, then dispatch again",
+  "C06.T5": "A second person verifies delivery",
+  "C06.T6": "Courier partners: see the logistics lessons"
+ }
+}

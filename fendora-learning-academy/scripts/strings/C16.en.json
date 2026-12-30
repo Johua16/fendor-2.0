@@ -1,0 +1,24 @@
+{
+ "lesson": "C16",
+ "language": "en",
+ "strings": {
+  "C16.Q1": "\"Verify actual receipt in Fendor's bank account.\"",
+  "C16.A1": "Tick the bank check only after checking the statement.",
+  "C16.Q2": "\"Received funds exceed the supported quote range.\"",
+  "C16.A2": "Mismatch: investigate in Payment exceptions; refund the excess or correct.",
+  "C16.Q3": "\"Only excess funds can be refunded here after confirmation…\"",
+  "C16.A3": "Approve a remedy first.",
+  "C16.Q4": "\"Record completed refunds of all remaining funds first.\"",
+  "C16.A4": "Record each refund before closing.",
+  "C16.Q5": "\"Confirm physical return with evidence first.\"",
+  "C16.A5": "Mark returned with approved proof.",
+  "C16.Q6": "\"Assign a Fendor operator.\"",
+  "C16.A6": "Dispatch needs an operator and tracking reference.",
+  "C16.Q7": "Delivered refused",
+  "C16.A7": "Approve the proof upload, inspect, tick proof checked.",
+  "C16.Q8": "\"A vendor payout for this order is in progress…\"",
+  "C16.A8": "Wait or cancel the payout before refunding.",
+  "C16.Q9": "\"Test payment simulation is disabled.\"",
+  "C16.A9": "Never simulate in production."
+ }
+}

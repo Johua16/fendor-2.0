@@ -1,0 +1,52 @@
+1
+00:00:00,000 --> 00:00:04,682
+Only one message means "go": Payment is
+verified.
+
+2
+00:00:04,682 --> 00:00:07,548
+Never start before you see it.
+
+3
+00:00:07,548 --> 00:00:11,943
+If you see "Fendora is reviewing this
+payment.
+
+4
+00:00:11,943 --> 00:00:15,000
+Do not start preparation", wait.
+
+5
+00:00:15,000 --> 00:00:31,667
+Open the order and tap Start preparation,
+with a short note.
+
+6
+00:00:31,667 --> 00:00:45,000
+The customer can see the gift is being
+prepared.
+
+7
+00:00:45,000 --> 00:00:53,242
+When the gift is fully ready, tap Mark
+ready for collection.
+
+8
+00:00:53,242 --> 00:00:59,973
+Fendora then coordinates collection and
+delivery,
+
+9
+00:00:59,973 --> 00:01:10,000
+and you'll see each step on the order
+until Fendora records the delivery.
+
+10
+00:01:10,000 --> 00:01:20,000
+Keep the finished gift safe and ready at
+your pickup address.
+
+11
+00:01:20,000 --> 00:01:30,000
+Next, how to prepare and package a gift
+that arrives perfect.

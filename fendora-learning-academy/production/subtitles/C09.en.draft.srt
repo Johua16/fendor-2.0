@@ -1,0 +1,38 @@
+1
+00:00:00,000 --> 00:00:04,272
+Open Customer support.
+
+2
+00:00:04,272 --> 00:00:08,932
+Write in the shared box,
+
+3
+00:00:08,932 --> 00:00:23,689
+then choose carefully: Reply to customer
+sends it to them and marks the case
+
+4
+00:00:23,689 --> 00:00:28,544
+waiting for the customer.
+
+5
+00:00:28,544 --> 00:00:35,534
+Add internal note is for staff only.
+
+6
+00:00:35,534 --> 00:00:40,000
+Resolve when it's done.
+
+7
+00:00:40,000 --> 00:00:48,750
+If it's about a payment or delivery, open
+the order and work it there,
+
+8
+00:00:48,750 --> 00:00:51,875
+then come back and reply.
+
+9
+00:00:51,875 --> 00:01:00,000
+Never promise refunds or delivery times
+before they're confirmed.

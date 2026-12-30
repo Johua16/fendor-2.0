@@ -1,0 +1,16 @@
+{
+ "lesson": "B02",
+ "language": "en",
+ "strings": {
+  "B02.T1": "Apply in five steps",
+  "B02.T2": "Choose Vendor",
+  "B02.T3": "Verify your email",
+  "B02.T4": "Nigeria-based businesses",
+  "B02.T5": "You must be 18 or older",
+  "B02.T6": "Business name, location, registration number",
+  "B02.T7": "Keep the page open until you submit",
+  "B02.T8": "Fendora reviews your application",
+  "B02.T9": "Approved · Changes requested · Rejected",
+  "B02.T10": "Next: Your workspace"
+ }
+}

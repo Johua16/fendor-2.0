@@ -1,0 +1,19 @@
+{
+ "lesson": "B10",
+ "language": "en",
+ "strings": {
+  "B10.T1": "Handing over to Fendora's delivery partner",
+  "B10.T2": "Set your pickup area",
+  "B10.T3": "Inspect the product",
+  "B10.T4": "Photograph the product",
+  "B10.T5": "Record serial numbers (if any)",
+  "B10.T6": "Record packaging condition",
+  "B10.T7": "Photograph the sealed parcel",
+  "B10.T8": "Weigh and measure the parcel",
+  "B10.T9": "Label the parcel",
+  "B10.T10": "Confirm the parcel is ready",
+  "B10.T11": "Hand over only to the identified rider",
+  "B10.T12": "Parcel details lock once a rider is assigned",
+  "B10.T13": "Big or valuable parcel? Tell Fendora before pickup"
+ }
+}

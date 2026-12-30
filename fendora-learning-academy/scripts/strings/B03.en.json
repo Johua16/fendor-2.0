@@ -1,0 +1,13 @@
+{
+ "lesson": "B03",
+ "language": "en",
+ "strings": {
+  "B03.T1": "Overview · My store · Products · Promotions · Orders · Messages · Customers · Sales · Payments & Revenue · Settings",
+  "B03.T2": "Share your store link or QR code",
+  "B03.T3": "Attention cards show what needs you now",
+  "B03.T4": "Add a backup phone",
+  "B03.T5": "Pickup address",
+  "B03.T6": "Upload a business document for Fendora to check",
+  "B03.T7": "Away? Close your store for now"
+ }
+}

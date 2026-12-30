@@ -1,0 +1,887 @@
+{
+ "meta": {
+  "audited_repository": "Johua16/fendor-2.0",
+  "audited_branch": "codex/cloudflare-aws-pilot",
+  "audited_commit": "0cd7d518853473b3d04f5c85bcd7e2c773441f7c",
+  "audit_date": "2026-12-17",
+  "environment": "Local Next.js dev server + PostgreSQL 16 with fictional demo data; no production access"
+ },
+ "workflows": [
+  {
+   "id": "W01",
+   "name": "Customer registration and email verification",
+   "initiator": "Customer",
+   "initial_screen": "/signup",
+   "required_information": "Full name, email, password (12–128 chars, typed twice), account type Customer, Terms/Privacy tick",
+   "steps": [
+    {
+     "actor": "Customer",
+     "action": "Fill the form and tap Create account",
+     "screen": "/signup",
+     "backend": "POST /api/auth/signup",
+     "db_change": "users row (unverified), user_roles customer, policy_acceptances (terms, privacy), identity_tokens verify",
+     "notifications": "Verification email queued in email_outbox",
+     "next": "Open email link"
+    },
+    {
+     "actor": "Customer",
+     "action": "Open the verification link",
+     "screen": "/verify-email",
+     "backend": "POST /api/auth/verify-email",
+     "db_change": "users.email_verified_at set; token consumed",
+     "notifications": "none",
+     "next": "Sign in"
+    },
+    {
+     "actor": "Customer",
+     "action": "Sign in",
+     "screen": "/login",
+     "backend": "POST /api/auth/login",
+     "db_change": "sessions row",
+     "notifications": "none",
+     "next": "Account hub /account"
+    }
+   ],
+   "success": "Verified customer signed in",
+   "failure": "Unverified accounts get \"Verify your email first.\" on protected actions; expired link: \"This link is invalid or expired. Request a new one.\"",
+   "exceptions": "Resend link on /verify-email; signup answer is the same whether or not the email exists (privacy).",
+   "status": "IMPLEMENTED (email delivery not exercised in audit)",
+   "admin_involvement": "None",
+   "diagram": "W01"
+  },
+  {
+   "id": "W02",
+   "name": "Vendor onboarding and approval",
+   "initiator": "Vendor applicant",
+   "initial_screen": "/signup (Vendor) or /welcome → /vendor/onboarding",
+   "required_information": "Country (Nigeria), date of birth (18+), Nigerian phone, business name, business location, registration number, business type (individual/company), Terms + Vendor Agreement tick",
+   "steps": [
+    {
+     "actor": "Applicant",
+     "action": "Create a vendor-intent account and verify email",
+     "screen": "/signup",
+     "backend": "POST /api/auth/signup",
+     "db_change": "users.onboarding_intent=vendor",
+     "notifications": "Verification email",
+     "next": "/vendor/onboarding"
+    },
+    {
+     "actor": "Applicant",
+     "action": "Complete 5-step wizard and submit",
+     "screen": "/vendor/onboarding",
+     "backend": "POST /api/auth/profile; POST /api/vendor/application",
+     "db_change": "vendor_applications status submitted; policy_acceptances vendor_terms",
+     "notifications": "Admins see the application in queue",
+     "next": "Application submitted screen"
+    },
+    {
+     "actor": "Admin",
+     "action": "Open Vendor applications, write a review note, choose Approve / Request changes / Reject",
+     "screen": "/admin/vendors",
+     "backend": "POST /api/admin/vendor-applications/:id/review",
+     "db_change": "status approved → user_roles vendor granted (or changes_requested / rejected)",
+     "notifications": "Email/in-app to applicant",
+     "next": "Vendor workspace /vendor"
+    },
+    {
+     "actor": "Vendor",
+     "action": "Complete readiness settings, store customiser, first product",
+     "screen": "/vendor/settings, /vendor/store, /vendor/products/new",
+     "backend": "POST /api/vendor/profile, /api/vendor/store, /api/vendor/products",
+     "db_change": "vendor_profiles, store_profiles, products",
+     "notifications": "Document upload goes to admin review",
+     "next": "Live store /store/[slug]"
+    }
+   ],
+   "success": "Approved vendor with a live store",
+   "failure": "Self-review is blocked; non-Nigerian country refused; under-18 refused (\"Vendors must be at least 18 years old.\")",
+   "exceptions": "Changes requested lets the vendor resubmit; suspended vendors can be reinstated (vendor is emailed).",
+   "status": "VERIFIED_LOCAL",
+   "admin_involvement": "Admin approves, requests changes, rejects, suspends, reinstates",
+   "diagram": "W02"
+  },
+  {
+   "id": "W03",
+   "name": "Vendor publishes a product (and admin take-down)",
+   "initiator": "Vendor",
+   "initial_screen": "/vendor/products/new",
+   "required_information": "Title, category, description, at least one photo, price, stock; optional original price and extra photos",
+   "steps": [
+    {
+     "actor": "Vendor",
+     "action": "Add photos (re-encoded to WebP, metadata stripped)",
+     "screen": "/vendor/products/new",
+     "backend": "POST /api/uploads?purpose=product",
+     "db_change": "uploads row status approved",
+     "notifications": "none",
+     "next": "Fill details"
+    },
+    {
+     "actor": "Vendor",
+     "action": "Tap Publish now (or Save as draft)",
+     "screen": "/vendor/products/new",
+     "backend": "POST /api/vendor/products; POST …/:id/submit",
+     "db_change": "products status approved (live), SKU generated",
+     "notifications": "Admins notified \"Vendor published a product\" (in-app)",
+     "next": "Listing visible on /shop and store"
+    },
+    {
+     "actor": "Admin (optional)",
+     "action": "Pause or Take down with a note",
+     "screen": "/admin/products",
+     "backend": "POST /api/admin/products/:id/review",
+     "db_change": "status paused / rejected",
+     "notifications": "Vendor sees note on Products page",
+     "next": "Vendor must edit before republishing"
+    }
+   ],
+   "success": "Product live in the catalogue",
+   "failure": "Validation errors (e.g. \"Choose a supported category.\", \"Owned product image required.\")",
+   "exceptions": "Editing a product changes its version: open requests for it need a new request (PRODUCT_CHANGED).",
+   "status": "VERIFIED_LOCAL",
+   "admin_involvement": "Monitoring and take-down only",
+   "diagram": "W03"
+  },
+  {
+   "id": "W04",
+   "name": "Core gifting order (happy path, online payment)",
+   "initiator": "Customer",
+   "initial_screen": "/product/[slug]",
+   "required_information": "Product and quantity; then recipient name, phone, address, delivery area; optional occasion, relationship, gift message, landmark, delivery mode; packaging; optional promo code",
+   "steps": [
+    {
+     "actor": "Customer",
+     "action": "Add to cart (optionally \"Prepare as a gift\" with message)",
+     "screen": "/product/[slug] → /cart",
+     "backend": "none (browser storage)",
+     "db_change": "none",
+     "notifications": "none",
+     "next": "Continue to order request"
+    },
+    {
+     "actor": "Customer",
+     "action": "Send availability request(s)",
+     "screen": "/orders/new",
+     "backend": "POST /api/orders",
+     "db_change": "order_requests state checking_availability, availability_deadline = now + 60 min; order_events request_created",
+     "notifications": "Customer \"Your availability request has been received.\"; vendor \"Confirm and reserve the requested stock, or decline if unavailable.\" (in-app + email, worker every 5 min)",
+     "next": "Order detail"
+    },
+    {
+     "actor": "Vendor",
+     "action": "Confirm availability",
+     "screen": "/vendor/orders",
+     "backend": "POST /api/vendor/orders/:id/reserve",
+     "db_change": "state reserved; stock reserved_quantity += qty; reservation_expires_at = now + 60 min",
+     "notifications": "Customer \"Your product is available. Continue to checkout…\"",
+     "next": "—"
+    },
+    {
+     "actor": "Customer",
+     "action": "Save gift and recipient details",
+     "screen": "/orders/[id]/delivery",
+     "backend": "POST /api/orders/:id/personalise, /delivery",
+     "db_change": "gift_details; order_deliveries (encrypted)",
+     "notifications": "none",
+     "next": "Checkout"
+    },
+    {
+     "actor": "Customer",
+     "action": "Choose packaging (+promo) and Calculate my total, then Accept this quote",
+     "screen": "/orders/[id]/checkout",
+     "backend": "POST /api/orders/:id/auto-quote, /accept-quote",
+     "db_change": "order_quotes row; quote_acceptances; state awaiting_payment",
+     "notifications": "Customer \"Your complete total is ready to review.\"",
+     "next": "Secure online checkout"
+    },
+    {
+     "actor": "Customer",
+     "action": "Pay with Paystack",
+     "screen": "/orders/[id]/checkout → checkout.paystack.com",
+     "backend": "POST /api/orders/:id/pay; callback + signed webhook",
+     "db_change": "payment_attempts pending → succeeded; payment_records verified; stock deducted; state confirmed; payment_verified=true; vendor earning recorded (if ledger on)",
+     "notifications": "Customer \"Payment verified. Your order is confirmed…\"; vendor \"Payment is verified. Open Orders and start preparation.\"; admins \"Payment verified; monitor preparation…\"",
+     "next": "Order confirmed"
+    },
+    {
+     "actor": "Vendor",
+     "action": "Start preparation, then Mark ready for collection (note required)",
+     "screen": "/vendor/orders",
+     "backend": "POST /api/vendor/orders/:id/prepare, /ready",
+     "db_change": "state preparing → ready_for_dispatch",
+     "notifications": "Customer and admins notified at each step",
+     "next": "Awaiting Fendora collection"
+    },
+    {
+     "actor": "Admin",
+     "action": "Record dispatch: assign operator, tracking reference, note",
+     "screen": "/admin/orders drawer",
+     "backend": "POST /api/admin/orders/:id/dispatch",
+     "db_change": "state out_for_delivery; order_deliveries.assigned_to, tracking_reference, attempts+1",
+     "notifications": "Customer \"Your order is out for delivery.\"",
+     "next": "—"
+    },
+    {
+     "actor": "Admin",
+     "action": "Upload proof, tick evidence checked, mark Delivered",
+     "screen": "/admin/orders drawer",
+     "backend": "POST /api/uploads?purpose=proof; POST /api/admin/orders/:id/delivered",
+     "db_change": "state delivered; proof_id; earning updated",
+     "notifications": "Customer \"Your order has been marked delivered…\"; vendor \"Fendora has recorded delivery.\"",
+     "next": "Customer can review"
+    },
+    {
+     "actor": "Customer",
+     "action": "Rate and review",
+     "screen": "/orders/[id]",
+     "backend": "POST /api/reviews/orders/:id",
+     "db_change": "product_reviews published",
+     "notifications": "none",
+     "next": "Review on product/store pages"
+    },
+    {
+     "actor": "Second admin",
+     "action": "Verify delivery for vendor payout (ledger on)",
+     "screen": "/admin/payouts",
+     "backend": "POST /api/admin/payouts/orders/:id/verify-delivery",
+     "db_change": "earning delivery_verified → payout_eligible after release window (default 48 h) and no holds",
+     "notifications": "—",
+     "next": "Payout (W17)"
+    }
+   ],
+   "success": "Delivered gift, review recorded, vendor earning ready for payout",
+   "failure": "Any check failing at payment time puts the order on financial hold instead of confirming (see W12)",
+   "exceptions": "Reservation expiry (W08), vendor decline (W06), no vendor response (W07), failed delivery (W11)",
+   "status": "LIVE_REPORTED (online payment); rest VERIFIED_LOCAL with manual bank verification",
+   "admin_involvement": "Quote (optional manual), payment exceptions, dispatch, delivery evidence, delivery verification",
+   "diagram": "W04"
+  },
+  {
+   "id": "W05",
+   "name": "Manual bank-transfer payment verification",
+   "initiator": "Admin",
+   "initial_screen": "/admin/orders drawer",
+   "required_information": "Bank reference (3–160), amount received, review note (5–1000); a second admin verifies",
+   "steps": [
+    {
+     "actor": "Customer",
+     "action": "Accepts quote (state awaiting_payment) and transfers to Fendora’s bank account if instructions are shown",
+     "screen": "/orders/[id]/checkout",
+     "backend": "—",
+     "db_change": "—",
+     "notifications": "—",
+     "next": "—"
+    },
+    {
+     "actor": "Admin A",
+     "action": "Record observed bank receipt",
+     "screen": "/admin/orders drawer",
+     "backend": "POST /api/admin/orders/:id/record-payment",
+     "db_change": "payment_records under_review",
+     "notifications": "none",
+     "next": "Verify"
+    },
+    {
+     "actor": "Admin B (not the order’s customer or vendor)",
+     "action": "Verify against bank (bank receipt checked)",
+     "screen": "/admin/orders drawer",
+     "backend": "POST /api/admin/orders/:id/verify-payment",
+     "db_change": "payment verified; stock deducted; state confirmed",
+     "notifications": "Same as online payment",
+     "next": "Preparation"
+    },
+    {
+     "actor": "Admin",
+     "action": "Reject receipt typed in error (manual only)",
+     "screen": "/admin/orders drawer",
+     "backend": "POST /api/admin/orders/:id/reject-payment",
+     "db_change": "payment_records discrepancy (kept for audit)",
+     "notifications": "none",
+     "next": "Record again"
+    }
+   ],
+   "success": "Order confirmed",
+   "failure": "\"Resolve the payment discrepancy before confirming.\" when net received ≠ accepted total; \"Reconfirm availability…\" when the hold expired",
+   "exceptions": "Duplicate bank reference refused (REFERENCE_CONFLICT)",
+   "status": "VERIFIED_LOCAL",
+   "admin_involvement": "Entirely admin-run",
+   "diagram": "W05"
+  },
+  {
+   "id": "W06",
+   "name": "Vendor declines (product unavailable)",
+   "initiator": "Vendor",
+   "initial_screen": "/vendor/orders",
+   "required_information": "None",
+   "steps": [
+    {
+     "actor": "Vendor",
+     "action": "Tap Decline",
+     "screen": "/vendor/orders",
+     "backend": "POST /api/vendor/orders/:id/decline",
+     "db_change": "state unavailable; reserved stock released if held",
+     "notifications": "Customer \"The requested product is unavailable. Open your order to review the next step.\"",
+     "next": "Customer sees \"Need help with this request?\""
+    }
+   ],
+   "success": "Customer informed; no money taken",
+   "failure": "—",
+   "exceptions": "No substitute/alternative suggestion feature exists; customer can browse, chat or open a support case.",
+   "status": "VERIFIED_LOCAL",
+   "admin_involvement": "None",
+   "diagram": "W06"
+  },
+  {
+   "id": "W07",
+   "name": "Vendor does not respond in time",
+   "initiator": "System",
+   "initial_screen": "(automatic)",
+   "required_information": "VENDOR_RESPONSE_MINUTES (production 60)",
+   "steps": [
+    {
+     "actor": "System",
+     "action": "5 minutes before the deadline",
+     "screen": "—",
+     "backend": "worker produceNotifications",
+     "db_change": "reminder_sent=true",
+     "notifications": "Vendor \"Availability response needed\"",
+     "next": "—"
+    },
+    {
+     "actor": "System",
+     "action": "At the deadline",
+     "screen": "—",
+     "backend": "worker",
+     "db_change": "escalated_at set",
+     "notifications": "All admins \"Vendor response overdue … Do not promise availability without confirmation.\"; customer \"Fendora is checking availability … you may review or cancel\"",
+     "next": "Admin follows up; customer may cancel"
+    },
+    {
+     "actor": "Admin",
+     "action": "Follow up with vendor (outside the system or via notes)",
+     "screen": "/admin/operations (overdue list)",
+     "backend": "GET /api/admin/operations",
+     "db_change": "—",
+     "notifications": "—",
+     "next": "Vendor can still confirm late"
+    }
+   ],
+   "success": "Vendor confirms late or customer cancels",
+   "failure": "The request is not cancelled automatically",
+   "exceptions": "No automatic reassignment to another vendor.",
+   "status": "IMPLEMENTED",
+   "admin_involvement": "Operator follow-up",
+   "diagram": "W07"
+  },
+  {
+   "id": "W08",
+   "name": "Stock hold expires before payment",
+   "initiator": "System",
+   "initial_screen": "(automatic)",
+   "required_information": "RESERVATION_MINUTES (production 60)",
+   "steps": [
+    {
+     "actor": "System",
+     "action": "Hold passes its expiry (worker every 5 min, or lazily on next action)",
+     "screen": "—",
+     "backend": "orders.expireBatch",
+     "db_change": "state back to checking_availability; reserved stock released; quote cleared; availability_deadline = now",
+     "notifications": "Vendor \"The stock hold expired. Check the request before acting.\"",
+     "next": "Vendor must confirm again; customer must re-accept a new quote"
+    }
+   ],
+   "success": "Request returns to the vendor",
+   "failure": "Payment attempts after expiry go to financial review instead of confirming",
+   "exceptions": "—",
+   "status": "IMPLEMENTED",
+   "admin_involvement": "None unless a late payment arrives (W12)",
+   "diagram": "W08"
+  },
+  {
+   "id": "W09",
+   "name": "Customer cancels before payment",
+   "initiator": "Customer",
+   "initial_screen": "/orders/[id]",
+   "required_information": "None",
+   "steps": [
+    {
+     "actor": "Customer",
+     "action": "Tap Cancel request",
+     "screen": "/orders/[id]",
+     "backend": "POST /api/orders/:id/cancel",
+     "db_change": "state cancelled; reserved stock released",
+     "notifications": "Customer \"Your request has been cancelled.\"",
+     "next": "—"
+    }
+   ],
+   "success": "Request cancelled",
+   "failure": "\"Paid orders require a reviewed cancellation or refund.\" once paid",
+   "exceptions": "—",
+   "status": "VERIFIED_LOCAL",
+   "admin_involvement": "None",
+   "diagram": "W09"
+  },
+  {
+   "id": "W10",
+   "name": "Paid-order cancellation / return and refund",
+   "initiator": "Customer",
+   "initial_screen": "/orders/[id]/remedy",
+   "required_information": "Kind (cancel before dispatch / return), reason 10–1000 chars",
+   "steps": [
+    {
+     "actor": "Customer",
+     "action": "Send for Fendora review",
+     "screen": "/orders/[id]/remedy",
+     "backend": "POST /api/orders/:id/request-remedy",
+     "db_change": "order_remedies requested; preparation and fulfilment blocked",
+     "notifications": "Customer \"Your cancellation or return request has been received.\"",
+     "next": "Pending review"
+    },
+    {
+     "actor": "Admin",
+     "action": "Approve or reject with note",
+     "screen": "/admin/orders drawer",
+     "backend": "POST /api/admin/orders/:id/review-remedy",
+     "db_change": "remedy approved (refund limit = accepted total) / rejected",
+     "notifications": "—",
+     "next": "—"
+    },
+    {
+     "actor": "Admin",
+     "action": "Refund in Paystack Dashboard or bank (outside Fendora)",
+     "screen": "Paystack Dashboard",
+     "backend": "—",
+     "db_change": "—",
+     "notifications": "—",
+     "next": "Record it"
+    },
+    {
+     "actor": "Second admin",
+     "action": "Record refund (reference, amount, bank-refund checked, payout acknowledged)",
+     "screen": "/admin/orders drawer",
+     "backend": "POST /api/admin/orders/:id/record-refund",
+     "db_change": "payment_refunds row",
+     "notifications": "Customer \"Fendora recorded your completed refund…\"",
+     "next": "Close"
+    },
+    {
+     "actor": "Admin",
+     "action": "Close remedy (stock inspected, restock quantity) — for returns the order must be marked returned with evidence first",
+     "screen": "/admin/orders drawer",
+     "backend": "POST /api/admin/orders/:id/close-remedy",
+     "db_change": "state refunded; stock restored; hold cleared",
+     "notifications": "Customer \"Your order review has been resolved…\"; vendor notified",
+     "next": "—"
+    }
+   ],
+   "success": "Order refunded and closed",
+   "failure": "\"Record completed refunds of all remaining funds first.\"; \"Dispatched goods need a return review.\"",
+   "exceptions": "Vendor already paid → refund funded by Fendora until allocated (VENDOR_ALREADY_PAID); payout in progress blocks refund.",
+   "status": "LIVE_REPORTED (refund drill 15–16 Dec); request step VERIFIED_LOCAL",
+   "admin_involvement": "Approves, records refund, closes",
+   "diagram": "W10"
+  },
+  {
+   "id": "W11",
+   "name": "Failed delivery",
+   "initiator": "Admin",
+   "initial_screen": "/admin/orders drawer",
+   "required_information": "Note; for re-dispatch a new operator assignment and tracking reference",
+   "steps": [
+    {
+     "actor": "Admin",
+     "action": "Mark delivery failed",
+     "screen": "/admin/orders drawer",
+     "backend": "POST /api/admin/orders/:id/delivery-failed",
+     "db_change": "state delivery_failed",
+     "notifications": "Customer \"Delivery could not be completed. Fendora will coordinate the next step.\"; vendor and admins notified",
+     "next": "Resolve"
+    },
+    {
+     "actor": "Admin",
+     "action": "Dispatch again, or record a return with evidence",
+     "screen": "/admin/orders drawer",
+     "backend": "POST /api/admin/orders/:id/dispatch | /returned",
+     "db_change": "out_for_delivery (attempts+1) | returned",
+     "notifications": "Customer notified",
+     "next": "Delivered or remedy"
+    }
+   ],
+   "success": "Delivered on retry or returned",
+   "failure": "—",
+   "exceptions": "Who pays re-delivery is only modelled in the flagged logistics charges (W18).",
+   "status": "VERIFIED_LOCAL (failed state)",
+   "admin_involvement": "Entirely admin-run",
+   "diagram": "W11"
+  },
+  {
+   "id": "W12",
+   "name": "Payment exception and financial hold",
+   "initiator": "System",
+   "initial_screen": "(provider callback / webhook)",
+   "required_information": "Provider verification result",
+   "steps": [
+    {
+     "actor": "System",
+     "action": "Verify charge with provider; compare reference, amount (kobo) and currency NGN",
+     "screen": "—",
+     "backend": "online-payments.ts complete",
+     "db_change": "payment_attempts succeeded",
+     "notifications": "—",
+     "next": "—"
+    },
+    {
+     "actor": "System",
+     "action": "If amount/currency differ, a second distinct charge arrives, the provider id is linked elsewhere, or the order is no longer eligible (hold expired, quote changed, vendor/product/delivery/remedy)",
+     "screen": "—",
+     "backend": "—",
+     "db_change": "order financial_hold=true; event online_payment_mismatch_received / duplicate_online_payment_received / online_payment_review_required; money kept, order not confirmed",
+     "notifications": "Customer, vendor (\"Do not start preparation\") and admins alerted",
+     "next": "Admin review"
+    },
+    {
+     "actor": "Admin",
+     "action": "Reconcile (bank checked), correct receipt, or refund",
+     "screen": "/admin/orders drawer; /admin/operations",
+     "backend": "POST reconcile / correct-receipt / record-refund",
+     "db_change": "hold cleared or refunded",
+     "notifications": "—",
+     "next": "—"
+    }
+   ],
+   "success": "Hold resolved",
+   "failure": "Pending provider status: customer told \"Do not pay again yet.\"",
+   "exceptions": "Webhook failures retried by the worker; listed in Operations.",
+   "status": "IMPLEMENTED (tests); not exercised live",
+   "admin_involvement": "Mandatory admin review",
+   "diagram": "W12"
+  },
+  {
+   "id": "W13",
+   "name": "Buyer–vendor chat and report",
+   "initiator": "Customer",
+   "initial_screen": "/product/[slug] \"Ask the vendor\"",
+   "required_information": "Message (no phone numbers)",
+   "steps": [
+    {
+     "actor": "Customer",
+     "action": "Start conversation",
+     "screen": "/messages",
+     "backend": "POST /api/chat",
+     "db_change": "chat_conversations, chat_messages",
+     "notifications": "Vendor unread badge",
+     "next": "—"
+    },
+    {
+     "actor": "Vendor",
+     "action": "Reply (quick replies available)",
+     "screen": "/vendor/messages",
+     "backend": "POST /api/vendor/chat/:id/messages",
+     "db_change": "chat_messages",
+     "notifications": "Customer unread",
+     "next": "—"
+    },
+    {
+     "actor": "Either",
+     "action": "Report the conversation",
+     "screen": "/messages",
+     "backend": "POST …/report",
+     "db_change": "chat_reports open",
+     "notifications": "Admin queue",
+     "next": "—"
+    },
+    {
+     "actor": "Admin",
+     "action": "Dismiss, close or reopen",
+     "screen": "/admin/messages",
+     "backend": "POST /api/admin/chat/reports/:id",
+     "db_change": "report reviewed; conversation closed/reopened",
+     "notifications": "—",
+     "next": "—"
+    }
+   ],
+   "success": "Question answered inside Fendora",
+   "failure": "Phone numbers refused and repeat attempts flagged; rate limits",
+   "exceptions": "Closed conversations refuse new messages.",
+   "status": "VERIFIED_LOCAL (chat); report review IMPLEMENTED",
+   "admin_involvement": "Moderation of reported chats only",
+   "diagram": "W13"
+  },
+  {
+   "id": "W14",
+   "name": "Customer support case",
+   "initiator": "Customer",
+   "initial_screen": "/support",
+   "required_information": "Subject, message, optional related order",
+   "steps": [
+    {
+     "actor": "Customer",
+     "action": "Send case",
+     "screen": "/support",
+     "backend": "POST /api/support",
+     "db_change": "support_cases open",
+     "notifications": "Admins see Open support count",
+     "next": "—"
+    },
+    {
+     "actor": "Admin",
+     "action": "Reply / internal note / resolve",
+     "screen": "/admin/support",
+     "backend": "POST /api/admin/support/:id",
+     "db_change": "case status waiting_customer / resolved",
+     "notifications": "Customer notified",
+     "next": "—"
+    },
+    {
+     "actor": "Customer",
+     "action": "Reply in thread",
+     "screen": "/support/[id]",
+     "backend": "POST /api/support/:id",
+     "db_change": "support_messages",
+     "notifications": "—",
+     "next": "—"
+    }
+   ],
+   "success": "Case resolved",
+   "failure": "—",
+   "exceptions": "Internal notes are never shown to the customer.",
+   "status": "VERIFIED_LOCAL (create)",
+   "admin_involvement": "Customer care",
+   "diagram": "W14"
+  },
+  {
+   "id": "W15",
+   "name": "Review and moderation",
+   "initiator": "Customer",
+   "initial_screen": "/orders/[id] (delivered)",
+   "required_information": "Rating 1–5, text ≤1000",
+   "steps": [
+    {
+     "actor": "Customer",
+     "action": "Rate the delivered order",
+     "screen": "/orders/[id]",
+     "backend": "POST /api/reviews/orders/:id",
+     "db_change": "product_reviews published",
+     "notifications": "—",
+     "next": "Shows on product and store"
+    },
+    {
+     "actor": "Admin",
+     "action": "Take down / restore with 5–500 char note",
+     "screen": "/admin/reviews",
+     "backend": "POST /api/admin/reviews/:id/remove|restore",
+     "db_change": "status removed/published",
+     "notifications": "—",
+     "next": "—"
+    }
+   ],
+   "success": "Review live",
+   "failure": "\"You can rate this order after it has been delivered.\"",
+   "exceptions": "A removed review cannot be edited by the customer.",
+   "status": "VERIFIED_LOCAL",
+   "admin_involvement": "Moderation",
+   "diagram": "W15"
+  },
+  {
+   "id": "W16",
+   "name": "Promotion (promo code / flash sale)",
+   "initiator": "Vendor or admin",
+   "initial_screen": "/vendor/promotions or /admin/promotions",
+   "required_information": "Code or sale name, discount, dates, products (sale), limits",
+   "steps": [
+    {
+     "actor": "Vendor/Admin",
+     "action": "Create code or flash sale",
+     "screen": "promotions page",
+     "backend": "POST …/promotions/codes | flash-sales",
+     "db_change": "promotions rows",
+     "notifications": "—",
+     "next": "—"
+    },
+    {
+     "actor": "Customer",
+     "action": "Enter code at Calculate my total, or request during a live sale",
+     "screen": "/orders/[id]/checkout",
+     "backend": "auto-quote {promoCode}",
+     "db_change": "promo_redemptions; quote details discount/flashSale",
+     "notifications": "—",
+     "next": "Accept quote"
+    }
+   ],
+   "success": "Discount applied to product price",
+   "failure": "PROMO_EXPIRED / PROMO_MINIMUM / PROMO_USED_UP / PROMO_ALREADY_USED",
+   "exceptions": "Vendor promotions are funded by the vendor; admin ones by Fendora.",
+   "status": "VERIFIED_LOCAL",
+   "admin_involvement": "Optional platform promotions",
+   "diagram": "W16"
+  },
+  {
+   "id": "W17",
+   "name": "Vendor payout (switched off)",
+   "initiator": "Admin",
+   "initial_screen": "/admin/payouts",
+   "required_information": "Vendor agreement accepted, verified bank account, delivery verified, release window passed, no holds",
+   "steps": [
+    {
+     "actor": "System",
+     "action": "Payment verified → earning recorded (commission v2)",
+     "screen": "—",
+     "backend": "payoutHook",
+     "db_change": "vendor_earnings earnings_pending",
+     "notifications": "—",
+     "next": "—"
+    },
+    {
+     "actor": "Second admin",
+     "action": "Verify delivery with evidence (not the person who marked delivered)",
+     "screen": "/admin/payouts",
+     "backend": "verify-delivery",
+     "db_change": "delivery_verified",
+     "notifications": "—",
+     "next": "—"
+    },
+    {
+     "actor": "Admin",
+     "action": "Verify bank account (identity checked)",
+     "screen": "/admin/payouts → Bank accounts",
+     "backend": "accounts/:id/review",
+     "db_change": "payout account verified",
+     "notifications": "Vendor told",
+     "next": "—"
+    },
+    {
+     "actor": "Admin",
+     "action": "Create payout for vendor",
+     "screen": "/admin/payouts",
+     "backend": "POST payouts",
+     "db_change": "payout pending_approval",
+     "notifications": "—",
+     "next": "—"
+    },
+    {
+     "actor": "Approver (PAYOUT_APPROVER_IDS, second person)",
+     "action": "Approve, then record bank transfer as paid (or failed/cancel)",
+     "screen": "/admin/payouts",
+     "backend": "approve / paid / failed / cancel",
+     "db_change": "payout paid; ledger journals",
+     "notifications": "Vendor sees Paid to you",
+     "next": "—"
+    }
+   ],
+   "success": "Vendor paid",
+   "failure": "Many guards: PAYOUT_LEDGER_OFF, agreement not published, bank unverified, FOUR_EYES",
+   "exceptions": "Refund allocation, holds, recoveries.",
+   "status": "FLAGGED_OFF (ledger partly exercised locally; paying is off)",
+   "admin_involvement": "Finance team",
+   "diagram": "W17"
+  },
+  {
+   "id": "W18",
+   "name": "Logistics shipment chain (switched off)",
+   "initiator": "Admin",
+   "initial_screen": "/admin/logistics",
+   "required_information": "Provider, rate card, parcel facts, route verification, quote, provider acceptance",
+   "steps": [
+    {
+     "actor": "Admin",
+     "action": "Open shipment for an order and provider",
+     "screen": "/admin/logistics",
+     "backend": "POST orders/:id/shipment",
+     "db_change": "shipments awaiting_*",
+     "notifications": "—",
+     "next": "—"
+    },
+    {
+     "actor": "Admin",
+     "action": "Parcel facts, verify route, quote, risk approval, provider acceptance",
+     "screen": "/admin/logistics shipment detail",
+     "backend": "POST shipments/:id/parcel…",
+     "db_change": "quote / acceptance",
+     "notifications": "—",
+     "next": "ready_for_payment"
+    },
+    {
+     "actor": "Vendor",
+     "action": "Parcel checklist (8 tasks with photos)",
+     "screen": "/vendor/orders",
+     "backend": "POST vendor/logistics/shipments/:id/preparation",
+     "db_change": "shipment_preparation_entries",
+     "notifications": "—",
+     "next": "ready_for_pickup"
+    },
+    {
+     "actor": "Admin",
+     "action": "Rider assigned, collected, in transit, delivered pending verification, delivery verified (delivery code check)",
+     "screen": "/admin/logistics",
+     "backend": "transition, delivery-code",
+     "db_change": "custody events",
+     "notifications": "Customer sees progress and code",
+     "next": "—"
+    }
+   ],
+   "success": "Delivery verified with chain of custody",
+   "failure": "PROVIDER_INACTIVE; terms unconfirmed",
+   "exceptions": "Charges, incidents, invoices, retention purge.",
+   "status": "FLAGGED_OFF",
+   "admin_involvement": "Logistics operations",
+   "diagram": "W18"
+  },
+  {
+   "id": "W19",
+   "name": "Vendor closes and reopens the store",
+   "initiator": "Vendor",
+   "initial_screen": "/vendor/settings",
+   "required_information": "None",
+   "steps": [
+    {
+     "actor": "Vendor",
+     "action": "Close my store for now",
+     "screen": "/vendor/settings",
+     "backend": "POST /api/vendor/store-status",
+     "db_change": "vendor_store_status accepting_orders=false",
+     "notifications": "—",
+     "next": "New requests refused: \"This vendor is not taking orders right now…\""
+    }
+   ],
+   "success": "Store paused for new requests",
+   "failure": "—",
+   "exceptions": "Existing requests continue.",
+   "status": "VERIFIED_LOCAL (setting shown)",
+   "admin_involvement": "None",
+   "diagram": "W19"
+  },
+  {
+   "id": "W20",
+   "name": "Vendor suspension and reinstatement",
+   "initiator": "Admin",
+   "initial_screen": "/admin/vendors",
+   "required_information": "Review note",
+   "steps": [
+    {
+     "actor": "Admin",
+     "action": "Suspend access",
+     "screen": "/admin/vendors",
+     "backend": "review decision suspended",
+     "db_change": "vendor role/access removed",
+     "notifications": "Vendor notified",
+     "next": "—"
+    },
+    {
+     "actor": "Admin",
+     "action": "Reinstate access",
+     "screen": "/admin/vendors",
+     "backend": "review decision approved",
+     "db_change": "access restored",
+     "notifications": "Vendor emailed",
+     "next": "—"
+    }
+   ],
+   "success": "Access changed",
+   "failure": "—",
+   "exceptions": "Customers cannot be suspended.",
+   "status": "IMPLEMENTED",
+   "admin_involvement": "Trust & safety",
+   "diagram": "W20"
+  }
+ ]
+}

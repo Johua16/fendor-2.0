@@ -1,0 +1,6 @@
+flowchart LR
+  A[Request created: deadline = now + 60 min] --> B{5 min left?}
+  B -->|yes| C[Vendor reminder]
+  C --> D{Deadline passed and still checking?}
+  D -->|yes| E[All admins: Vendor response overdue + customer: taking longer, may cancel]
+  E --> F[Operator follow-up; vendor may still confirm; customer may cancel]

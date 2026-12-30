@@ -1,0 +1,15 @@
+{
+ "lesson": "A07",
+ "language": "en",
+ "strings": {
+  "A07.T1": "Your product is available",
+  "A07.T2": "Choose packaging",
+  "A07.T3": "Demo prices",
+  "A07.T4": "Total = gift − discount + packaging + delivery",
+  "A07.T5": "Promo codes reduce the product price",
+  "A07.T6": "One use per customer",
+  "A07.T7": "Accept this quote",
+  "A07.T8": "Change something? You'll get a new quote",
+  "A07.T9": "Next: Pay securely with Paystack"
+ }
+}

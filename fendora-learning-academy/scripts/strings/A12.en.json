@@ -1,0 +1,13 @@
+{
+ "lesson": "A12",
+ "language": "en",
+ "strings": {
+  "A12.T1": "Don't panic. Here's what to do.",
+  "A12.T2": "Unavailable: nothing was charged",
+  "A12.T3": "Hold expired: the vendor confirms again",
+  "A12.T4": "Then accept the new quote",
+  "A12.T5": "Pending: do not pay again",
+  "A12.T6": "Under review: your money is safe; Fendora will contact you",
+  "A12.T7": "Next: Getting help"
+ }
+}

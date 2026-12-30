@@ -1,0 +1,26 @@
+{
+ "lesson": "A15",
+ "language": "en",
+ "strings": {
+  "A15.Q1": "Why can't I pay straight away?",
+  "A15.A1": "Fendora first asks the vendor to confirm the exact item, so you never pay for something unavailable.",
+  "A15.Q2": "How long is my item held?",
+  "A15.A2": "Sixty minutes after the vendor confirms. After that, the vendor confirms again.",
+  "A15.Q3": "Where do you deliver?",
+  "A15.A3": "Within Abuja for now.",
+  "A15.Q4": "Can I choose the delivery date?",
+  "A15.A4": "You can suggest a preferred time; Fendora coordinates the actual timing.",
+  "A15.Q5": "How do I pay?",
+  "A15.A5": "Through Paystack, in naira, using the options Paystack shows you. Never pay a vendor directly.",
+  "A15.Q6": "Can I keep it a surprise?",
+  "A15.A6": "Yes. Choose Surprise, and the rider calls you, not the recipient.",
+  "A15.Q7": "Can I cancel?",
+  "A15.A7": "Before paying, yes. After paying, send a cancellation or return request for Fendora to review.",
+  "A15.Q8": "How do refunds work?",
+  "A15.A8": "If approved, Fendora sends the refund through Paystack or the bank and records it on your order.",
+  "A15.Q9": "Can I talk to the vendor?",
+  "A15.A9": "Yes, with Ask the vendor. Phone numbers are blocked in chat for your safety.",
+  "A15.Q10": "Do you send text or WhatsApp updates?",
+  "A15.A10": "Not yet. Use notifications and email."
+ }
+}

@@ -1,0 +1,4 @@
+flowchart LR
+  C[Customer: new case] --> O[open] -->|Admin reply| W[waiting_customer] -->|Customer reply| O
+  O -->|Resolve| R[resolved]
+  O -->|Internal note| O

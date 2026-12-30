@@ -1,0 +1,59 @@
+WEBVTT
+
+NOTE DRAFT — C04. Timing estimated from the storyboard; re-time to the recorded voice-over before release.
+
+00:00:00.000 --> 00:00:09.145
+Orders and finance lists every order with
+its product, quantity, value and status.
+
+00:00:09.145 --> 00:00:12.156
+Open one to see the drawer.
+
+00:00:12.156 --> 00:00:14.610
+At the top: the state,
+
+00:00:14.610 --> 00:00:21.636
+and a version number that changes every
+time the order changes.
+
+00:00:21.636 --> 00:00:30.000
+If someone else changes it while you're
+looking, you'll be asked to reload.
+
+00:00:30.000 --> 00:00:41.434
+Customers create requests, add details,
+accept quotes and pay.
+
+00:00:41.434 --> 00:00:51.762
+Vendors confirm or decline, then prepare
+and mark ready.
+
+00:00:51.762 --> 00:01:02.275
+Fendora records dispatch, delivery,
+failures and returns.
+
+00:01:02.275 --> 00:01:15.000
+The system expires holds, and verifies
+online payments with Paystack.
+
+00:01:15.000 --> 00:01:22.097
+Customers normally calculate their own
+total from standard prices.
+
+00:01:22.097 --> 00:01:27.043
+You can create or replace a quote when
+needed,
+
+00:01:27.043 --> 00:01:34.462
+but replacing an accepted quote means the
+customer must accept again.
+
+00:01:34.462 --> 00:01:41.237
+The Payment review panel shows every
+Paystack attempt, receipt,
+
+00:01:41.237 --> 00:01:45.000
+refund and the net amount received.
+
+00:01:45.000 --> 00:02:00.000
+Next: payment verification and exceptions.

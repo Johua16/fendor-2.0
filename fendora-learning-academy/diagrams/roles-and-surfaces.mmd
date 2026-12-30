@@ -1,0 +1,15 @@
+flowchart TB
+  subgraph Customer
+   C1[Shop, stores, product] --> C2[Cart → availability requests] --> C3[Details, checkout, Paystack] --> C4[Track, review, support]
+  end
+  subgraph Vendor
+   V1[Apply] --> V2[Store + products] --> V3[Confirm availability] --> V4[Prepare → ready]
+  end
+  subgraph Admin
+   A1[Approve vendors] --> A2[Watch products] --> A3[Payments, holds, refunds] --> A4[Dispatch, delivery proof] --> A5[Payouts, logistics: flagged]
+  end
+  C2 -. request .-> V3
+  V3 -. available .-> C3
+  C3 -. paid .-> V4
+  V4 -. ready .-> A4
+  A4 -. delivered .-> C4

@@ -1,0 +1,11 @@
+sequenceDiagram
+  actor C as Customer
+  participant F as Fendora web
+  participant W as Worker (5 min)
+  C->>F: /signup Create account (name, email, password, Terms)
+  F-->>C: 202 "If eligible, Fendora has queued an email"
+  W-->>C: Verification email
+  C->>F: /verify-email (token)
+  F-->>C: Email verified
+  C->>F: /login
+  F-->>C: Session cookie, /account

@@ -1,0 +1,11 @@
+{
+ "lesson": "B16",
+ "language": "en",
+ "strings": {
+  "B16.T1": "Answer within 60 minutes",
+  "B16.T2": "Keep listings and stock true",
+  "B16.T3": "Keep payment and contact on Fendora",
+  "B16.T4": "Suspension comes with a note",
+  "B16.T5": "Fendora can reinstate access"
+ }
+}

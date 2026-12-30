@@ -1,0 +1,16 @@
+{
+ "lesson": "A09",
+ "language": "en",
+ "strings": {
+  "A09.T1": "Where is my gift?",
+  "A09.T2": "Confirmed",
+  "A09.T3": "Preparing",
+  "A09.T4": "Ready for dispatch",
+  "A09.T5": "Out for delivery",
+  "A09.T6": "Delivered",
+  "A09.T7": "Notifications and email",
+  "A09.T8": "Updates can take a few minutes",
+  "A09.T9": "Delivery failed? Fendora arranges the next step",
+  "A09.T10": "Next: Rate and review"
+ }
+}

@@ -1,0 +1,21 @@
+{
+  "_note": "Rules shown in graphics. Sources: wrangler.jsonc (60-minute windows), commission schedule v2 (migration 030), founder decision 18 Dec 2026 (payout 24 h).",
+  "vendorResponseMinutes": 60,
+  "reservationMinutes": 60,
+  "vendorReminderMinutesBefore": 5,
+  "commission": [
+    { "upToKobo": 10000000, "rate": 0.10, "label": "10% of the product price up to ₦100,000" },
+    { "upToKobo": null, "rate": 0.03, "label": "3% above ₦100,000" }
+  ],
+  "commissionExcludes": ["delivery", "packaging"],
+  "payout": {
+    "approvedPolicyHoursAfterVerifiedDelivery": 24,
+    "liveSettingHours_2026_12_18": 48,
+    "releasedForTraining": false,
+    "forbiddenWords": ["escrow", "48 hours"]
+  },
+  "launchArea": "Abuja",
+  "paymentProvidersToTeach": ["Paystack"],
+  "listingWording": { "use": "Listed by an approved Fendora vendor", "never": "Verified listing: reviewed before publication" },
+  "deliveryTiming": "Coordinated by Fendora; never guaranteed"
+}

@@ -1,0 +1,30 @@
+{
+ "lesson": "B15",
+ "language": "en",
+ "strings": {
+  "B15.Q1": "\"Add a product image before publishing.\"",
+  "B15.A1": "Upload at least one photo (JPEG, PNG or WebP, up to 5 MB).",
+  "B15.Q2": "\"Upload a valid JPEG, PNG or WebP image within the supported dimensions.\"",
+  "B15.A2": "Re-export the photo and try again.",
+  "B15.Q3": "\"Replace or remove the rejected product image before publishing.\"",
+  "B15.A3": "Fendora rejected a photo; swap it.",
+  "B15.Q4": "\"Fendora took this listing down…\"",
+  "B15.A4": "Read the note, edit, publish again.",
+  "B15.Q5": "Reserved stock warning when editing",
+  "B15.A5": "A customer is holding stock; contact support first.",
+  "B15.Q6": "\"Product changed. Ask the customer to create a new request.\"",
+  "B15.A6": "You edited after the request; decline or ask the customer to request again.",
+  "B15.Q7": "\"Not enough unreserved stock…\"",
+  "B15.A7": "Other customers hold the rest; update stock if you have more.",
+  "B15.Q8": "Missed the 60-minute deadline",
+  "B15.A8": "Respond as soon as you can; close your store when away.",
+  "B15.Q9": "\"The stock hold expired.\"",
+  "B15.A9": "Confirm again only if you still have it.",
+  "B15.Q10": "\"Fendora is reviewing this payment. Do not start preparation.\"",
+  "B15.A10": "Wait for \"Payment is verified\".",
+  "B15.Q11": "Phone number blocked in chat",
+  "B15.A11": "By design. Share prices and quantities only.",
+  "B15.Q12": "\"Your store settings changed. Reload before saving.\"",
+  "B15.A12": "You edited in two tabs; reload and redo."
+ }
+}

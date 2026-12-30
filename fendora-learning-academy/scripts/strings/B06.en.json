@@ -1,0 +1,12 @@
+{
+ "lesson": "B06",
+ "language": "en",
+ "strings": {
+  "B06.T1": "Edits show straight away",
+  "B06.T2": "Reserved stock? Contact support first",
+  "B06.T3": "Keep stock true",
+  "B06.T4": "Pause instead of deleting",
+  "B06.T5": "Taken down? Read the note, fix it, publish again",
+  "B06.T6": "Next: Answer availability requests"
+ }
+}

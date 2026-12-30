@@ -1,0 +1,2378 @@
+{
+ "meta": {
+  "audited_repository": "Johua16/fendor-2.0",
+  "audited_branch": "codex/cloudflare-aws-pilot",
+  "audited_commit": "0cd7d518853473b3d04f5c85bcd7e2c773441f7c",
+  "audit_date": "2026-12-17",
+  "environment": "Local Next.js dev server + PostgreSQL 16 with fictional demo data; no production access"
+ },
+ "screens": [
+  {
+   "id": "S-P01",
+   "role": "public",
+   "name": "Home",
+   "route": "/",
+   "purpose": "Discover gifts: hero, categories, deals, popular products, newsletter box",
+   "navigation": "Logo / bottom menu Home",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C06,C07",
+   "api": "GET /api/products",
+   "captures": [
+    "home"
+   ],
+   "states": "Hero loading skeleton; empty catalogue falls back to brand photos",
+   "screenshots": [
+    "screenshots/customer/home-desktop.jpg",
+    "screenshots/customer/home-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Find Your Next Favourite Thing",
+     "Browse popular categories",
+     "Deals worth discovering",
+     "Chocolate Celebration Cake",
+     "Abuja Family Hamper",
+     "Personalised Name Mug",
+     "Adire Silk Scarf",
+     "Red Rose Celebration Bouquet",
+     "Lavender Calm Candle Set",
+     "Popular right now",
+     "Fresh approved products",
+     "Made for thoughtful gifting",
+     "From a thoughtful idea to a coordinated delivery",
+     "1. Choose an approved product",
+     "2. Personalise the request",
+     "3. Vendor confirms exact stock",
+     "4. Review, pay and follow delivery",
+     "Why shop on Fendora",
+     "Approved vendors",
+     "Stock confirmation",
+     "Clear order updates",
+     "Fendora support",
+     "Have products to sell? Meet Fendora.",
+     "WHAT WE LOOK FOR",
+     "Stay in the loop",
+     "SHOPPING",
+     "SELLING",
+     "CUSTOMER CARE",
+     "TRUST & POLICIES"
+    ],
+    "buttons": [
+     "Previous slide",
+     "Next slide",
+     "Curated",
+     "Gifting",
+     "Vendors",
+     "Add to cart",
+     "Subscribe"
+    ],
+    "inputs": [
+     "Search Fendora",
+     "Email address"
+    ]
+   }
+  },
+  {
+   "id": "S-P02",
+   "role": "public",
+   "name": "Shop (full collection)",
+   "route": "/shop",
+   "purpose": "Browse and filter all live products",
+   "navigation": "Header MARKETPLACE / bottom menu Shop",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C08,C09",
+   "api": "GET /api/products",
+   "captures": [
+    "shop"
+   ],
+   "states": "No-results state",
+   "screenshots": [
+    "screenshots/customer/shop-desktop.jpg",
+    "screenshots/customer/shop-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Thoughtful gifts from vendors we’ve checked",
+     "The full collection",
+     "Red Rose Celebration Bouquet",
+     "Personalised Name Mug",
+     "Abuja Family Hamper",
+     "Chocolate Celebration Cake",
+     "Adire Silk Scarf",
+     "Lavender Calm Candle Set",
+     "Stay in the loop",
+     "SHOPPING",
+     "SELLING",
+     "CUSTOMER CARE",
+     "TRUST & POLICIES"
+    ],
+    "buttons": [
+     "Flowers",
+     "Cakes",
+     "Hampers",
+     "Personalised gifts",
+     "Fashion",
+     "All products",
+     "Home",
+     "Other",
+     "Apply",
+     "Under ₦10,000",
+     "₦10,000 – ₦25,000",
+     "₦25,000 – ₦50,000",
+     "Over ₦50,000",
+     "Add to cart",
+     "Subscribe"
+    ],
+    "inputs": [
+     "Sort by Popular Newest Price: low to high Price: high to low Top rated",
+     "Minimum price in naira",
+     "Maximum price in naira",
+     "Rating Any rating 4★ & up 3★ & up",
+     "Email address"
+    ]
+   }
+  },
+  {
+   "id": "S-P03",
+   "role": "public",
+   "name": "Vendor stores directory",
+   "route": "/stores",
+   "purpose": "Find a vendor store",
+   "navigation": "Header \"Vendor stores\"",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C10",
+   "api": "GET /api/stores",
+   "captures": [
+    "stores"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/stores-desktop.jpg",
+    "screenshots/customer/stores-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Shop by vendor",
+     "Bloom & Bow Abuja (demo)",
+     "Golden Oven Cakes (demo)",
+     "SHOPPING",
+     "SELLING",
+     "CUSTOMER CARE",
+     "TRUST & POLICIES"
+    ],
+    "buttons": [],
+    "inputs": [
+     "Find a vendor"
+    ]
+   }
+  },
+  {
+   "id": "S-P04",
+   "role": "public",
+   "name": "Vendor storefront",
+   "route": "/store/[slug]",
+   "purpose": "A vendor’s branded store page",
+   "navigation": "Stores directory, product vendor card, shared links/QR",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C11,C14",
+   "api": "GET /api/stores/:slug",
+   "captures": [
+    "store"
+   ],
+   "states": "Store not found page",
+   "screenshots": [
+    "screenshots/customer/store-desktop.jpg",
+    "screenshots/customer/store-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Flowers and keepsakes for every Abuja celebration",
+     "Bloom & Bow Abuja (demo)",
+     "Meet Bloom & Bow Abuja (demo)",
+     "Shop Bloom & Bow Abuja (demo)",
+     "Adire Silk Scarf",
+     "Red Rose Celebration Bouquet",
+     "Lavender Calm Candle Set",
+     "What customers say about Bloom & Bow Abuja (demo)",
+     "How ordering from Bloom & Bow Abuja (demo) works",
+     "Choose and request",
+     "Bloom & Bow Abuja (demo) confirms",
+     "Pay and relax",
+     "SHOPPING",
+     "SELLING",
+     "CUSTOMER CARE",
+     "TRUST & POLICIES"
+    ],
+    "buttons": [
+     "All 3",
+     "Fashion 1",
+     "Flowers 1",
+     "Home 1",
+     "Add to cart"
+    ],
+    "inputs": [
+     "Search this store",
+     "Sort Featured Price: low to high Price: high to low"
+    ]
+   }
+  },
+  {
+   "id": "S-P05",
+   "role": "public",
+   "name": "Product details",
+   "route": "/product/[slug]",
+   "purpose": "Inspect a product and start a request",
+   "navigation": "Product cards",
+   "permission": "none (sign-in needed to request)",
+   "status": "VERIFIED_LOCAL",
+   "features": "C12,C13,C14,C15",
+   "api": "GET /api/products/:id",
+   "captures": [
+    "product",
+    "product-signed-in",
+    "product-gift-option"
+   ],
+   "states": "Product not found page; out of stock shows Notify me",
+   "screenshots": [
+    "screenshots/customer/product-desktop.jpg",
+    "screenshots/customer/product-phone.jpg",
+    "screenshots/customer/product-signed-in-desktop.jpg",
+    "screenshots/customer/product-signed-in-phone.jpg",
+    "screenshots/customer/product-gift-option-desktop.jpg",
+    "screenshots/customer/product-gift-option-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Red Rose Celebration Bouquet",
+     "PRODUCT HIGHLIGHTS",
+     "Bloom & Bow Abuja (demo)",
+     "FULFILMENT",
+     "Product details",
+     "Availability and fulfilment",
+     "Customer reviews",
+     "SHOPPING",
+     "SELLING",
+     "CUSTOMER CARE",
+     "TRUST & POLICIES"
+    ],
+    "buttons": [
+     "Save to wishlist",
+     "Standard order Product only",
+     "Prepare as a gift Packaging confirmed later",
+     "−",
+     "+",
+     "Add to cart",
+     "Request to order"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-P06",
+   "role": "public",
+   "name": "Cart",
+   "route": "/cart",
+   "purpose": "Review items before sending availability requests",
+   "navigation": "Header Cart / bottom menu Cart",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C17",
+   "api": "local storage",
+   "captures": [
+    "cart-empty",
+    "cart-with-item"
+   ],
+   "states": "Empty cart",
+   "screenshots": [
+    "screenshots/customer/cart-empty-desktop.jpg",
+    "screenshots/customer/cart-empty-phone.jpg",
+    "screenshots/customer/cart-with-item-desktop.jpg",
+    "screenshots/customer/cart-with-item-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Your cart is waiting for something special",
+     "SHOPPING",
+     "SELLING",
+     "CUSTOMER CARE",
+     "TRUST & POLICIES"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-P07",
+   "role": "public",
+   "name": "Sign in",
+   "route": "/login",
+   "purpose": "Sign in",
+   "navigation": "Header Account",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C03",
+   "api": "POST /api/auth/login",
+   "captures": [
+    "login"
+   ],
+   "states": "Wrong password error",
+   "screenshots": [
+    "screenshots/customer/login-desktop.jpg",
+    "screenshots/customer/login-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Welcome back"
+    ],
+    "buttons": [
+     "Show",
+     "Sign in"
+    ],
+    "inputs": [
+     "Email address",
+     "Password Show"
+    ]
+   }
+  },
+  {
+   "id": "S-P08",
+   "role": "public",
+   "name": "Create account",
+   "route": "/signup",
+   "purpose": "Register as customer or vendor",
+   "navigation": "Sign in page; Sell on Fendora",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C01",
+   "api": "POST /api/auth/signup",
+   "captures": [
+    "signup"
+   ],
+   "states": "Terms not ticked error",
+   "screenshots": [
+    "screenshots/customer/signup-desktop.jpg",
+    "screenshots/customer/signup-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Create an account"
+    ],
+    "buttons": [
+     "Customer",
+     "Vendor",
+     "Show",
+     "Create account"
+    ],
+    "inputs": [
+     "Full name",
+     "Email address",
+     "Password Show Use at least 12 characters.",
+     "Confirm password",
+     "I agree to Fendora’s Terms, Privacy Notice."
+    ]
+   }
+  },
+  {
+   "id": "S-P09",
+   "role": "public",
+   "name": "Forgot password",
+   "route": "/forgot-password",
+   "purpose": "Request reset link",
+   "navigation": "Sign in page",
+   "permission": "none",
+   "status": "IMPLEMENTED",
+   "features": "C04",
+   "api": "POST /api/auth/forgot-password",
+   "captures": [
+    "forgot-password"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/forgot-password-desktop.jpg",
+    "screenshots/customer/forgot-password-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Forgot password?"
+    ],
+    "buttons": [
+     "Send reset link"
+    ],
+    "inputs": [
+     "Email address"
+    ]
+   }
+  },
+  {
+   "id": "S-P10",
+   "role": "public",
+   "name": "Create new password",
+   "route": "/reset-password",
+   "purpose": "Set a new password from email link",
+   "navigation": "Email link",
+   "permission": "reset token",
+   "status": "IMPLEMENTED",
+   "features": "C04",
+   "api": "POST /api/auth/reset-password",
+   "captures": [
+    "reset-password"
+   ],
+   "states": "Invalid/expired link",
+   "screenshots": [
+    "screenshots/customer/reset-password-desktop.jpg",
+    "screenshots/customer/reset-password-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Create new password"
+    ],
+    "buttons": [
+     "Show",
+     "Reset password"
+    ],
+    "inputs": [
+     "New password Show Use at least 12 characters.",
+     "Confirm password"
+    ]
+   }
+  },
+  {
+   "id": "S-P11",
+   "role": "public",
+   "name": "Verify your email",
+   "route": "/verify-email",
+   "purpose": "Confirm email / resend link",
+   "navigation": "Email link; after signup",
+   "permission": "token",
+   "status": "IMPLEMENTED",
+   "features": "C02",
+   "api": "POST /api/auth/verify-email",
+   "captures": [
+    "verify-email"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/verify-email-desktop.jpg",
+    "screenshots/customer/verify-email-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Verify your email"
+    ],
+    "buttons": [
+     "Resend verification link"
+    ],
+    "inputs": [
+     "Email address"
+    ]
+   }
+  },
+  {
+   "id": "S-P12",
+   "role": "public",
+   "name": "Password created",
+   "route": "/password-created",
+   "purpose": "Confirmation after reset",
+   "navigation": "After reset",
+   "permission": "none",
+   "status": "IMPLEMENTED",
+   "features": "C04",
+   "api": "",
+   "captures": [
+    "password-created"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/password-created-desktop.jpg",
+    "screenshots/customer/password-created-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Password created"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-P13",
+   "role": "public",
+   "name": "Choose how to use Fendora",
+   "route": "/welcome",
+   "purpose": "Customer or vendor choice",
+   "navigation": "Footer / signup",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C01",
+   "api": "",
+   "captures": [
+    "welcome"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/welcome-desktop.jpg",
+    "screenshots/customer/welcome-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "How would you like to use Fendora?",
+     "I’m a customer",
+     "I’m a vendor"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-P14",
+   "role": "public",
+   "name": "Help centre",
+   "route": "/help",
+   "purpose": "Help topics and policy links",
+   "navigation": "Header Help & Support",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C35",
+   "api": "",
+   "captures": [
+    "help"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/help-desktop.jpg",
+    "screenshots/customer/help-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "What do you need help with?",
+     "Before payment",
+     "After payment",
+     "Order problem",
+     "Account access",
+     "Policies and service rules"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-P15",
+   "role": "public",
+   "name": "Marketplace terms",
+   "route": "/policies/terms",
+   "purpose": "Terms of Service",
+   "navigation": "Footer",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C35",
+   "api": "",
+   "captures": [
+    "policy-terms"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/policy-terms-desktop.jpg",
+    "screenshots/customer/policy-terms-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Fendora Terms of Service",
+     "Who we are and acceptance",
+     "Our role; vendors and couriers",
+     "Accounts and accurate information",
+     "Product listings, availability and substitutions",
+     "Pricing, currency and payments",
+     "Delivery, surprises and recipients",
+     "Cancellations, returns, refunds and complaints",
+     "Gift messages, intellectual property and prohibited use",
+     "Vendors and third-party services",
+     "Service availability and liability",
+     "Privacy, security and communications",
+     "Governing law, disputes and contact",
+     "Vendor-specific terms and commission transparency",
+     "Refund and complaints policy incorporated",
+     "Acceptance, changes and records"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-P16",
+   "role": "public",
+   "name": "Privacy notice",
+   "route": "/policies/privacy",
+   "purpose": "Privacy Policy",
+   "navigation": "Footer",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C35",
+   "api": "",
+   "captures": [
+    "policy-privacy"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/policy-privacy-desktop.jpg",
+    "screenshots/customer/policy-privacy-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Fendora Privacy Policy",
+     "Who controls your personal data",
+     "Information we collect",
+     "Where the information comes from",
+     "Why we process information and our legal bases",
+     "Special rules for gift recipients",
+     "Who receives information",
+     "International processing and transfers",
+     "Security measures",
+     "How long we keep personal data",
+     "Cookies and optional tracking",
+     "Your privacy rights",
+     "Children and sensitive information",
+     "Automated processing, marketing and updates",
+     "Contact and complaints",
+     "Vendor contracting, commission and compliance records",
+     "Contract acceptance and electronic evidence",
+     "Vendor, courier and partner privacy safeguards"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-P17",
+   "role": "public",
+   "name": "Refunds and cancellations",
+   "route": "/policies/refunds",
+   "purpose": "Returns, refunds and complaints policy",
+   "navigation": "Footer",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C35",
+   "api": "",
+   "captures": [
+    "policy-refunds"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/policy-refunds-desktop.jpg",
+    "screenshots/customer/policy-refunds-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Returns, refunds and complaints policy",
+     "Purpose, audience and overriding law",
+     "Before payment: availability and pricing",
+     "Cancellation after payment",
+     "Product problems; perishables and personalised items",
+     "Lost, damaged, delayed and misdelivered parcels",
+     "Customer complaint procedure",
+     "Refund method, time and records",
+     "Vendor settlement adjustments",
+     "Fraud and abuse safeguards",
+     "Escalation and consumer authority"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-P18",
+   "role": "public",
+   "name": "Returns and remedies",
+   "route": "/policies/returns",
+   "purpose": "Short guide to remedies",
+   "navigation": "Footer",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C35",
+   "api": "",
+   "captures": [
+    "policy-returns"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/policy-returns-desktop.jpg",
+    "screenshots/customer/policy-returns-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "When an order does not go as planned",
+     "Start with the affected order",
+     "What we review",
+     "What happens next",
+     "Read the complete policy"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-P19",
+   "role": "public",
+   "name": "Vendor agreement",
+   "route": "/policies/vendor-agreement",
+   "purpose": "Vendor Marketplace Agreement and Commission Schedule",
+   "navigation": "Footer SELLING",
+   "permission": "none",
+   "status": "VERIFIED_LOCAL",
+   "features": "C35",
+   "api": "",
+   "captures": [
+    "policy-vendor-agreement"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/policy-vendor-agreement-desktop.jpg",
+    "screenshots/customer/policy-vendor-agreement-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Vendor Marketplace Agreement and Commission Schedule",
+     "Parties, application and definitions",
+     "Appointment; independent businesses",
+     "Eligibility and onboarding",
+     "Accurate listings, stock and pricing",
+     "Commission and the agreed commercial basis",
+     "Scope of deductions and transparent statements",
+     "Payment collection and settlement",
+     "Vendor preparation and handover to courier",
+     "Customer rights; returns, refunds and claims",
+     "Data protection, confidentiality and solicitation",
+     "Licences, product safety and intellectual property",
+     "Complaints, warranties and accountability",
+     "Commission changes, policy versions and re-acceptance",
+     "Account suspension, termination and reconciliation",
+     "Liability, indemnities and dispute resolution"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-P20",
+   "role": "public",
+   "name": "Private review access",
+   "route": "/review-access",
+   "purpose": "Code gate for private review mode",
+   "navigation": "Direct link only",
+   "permission": "code",
+   "status": "DISABLED",
+   "features": "C46",
+   "api": "POST /api/review-access",
+   "captures": [
+    "review-access"
+   ],
+   "states": "Redirects to home while REVIEW_ACCESS_CODE is unset",
+   "screenshots": [
+    "screenshots/customer/review-access-desktop.jpg",
+    "screenshots/customer/review-access-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Find Your Next Favourite Thing",
+     "Browse popular categories",
+     "Deals worth discovering",
+     "Chocolate Celebration Cake",
+     "Abuja Family Hamper",
+     "Personalised Name Mug",
+     "Adire Silk Scarf",
+     "Red Rose Celebration Bouquet",
+     "Lavender Calm Candle Set",
+     "Popular right now",
+     "Fresh approved products",
+     "Made for thoughtful gifting",
+     "From a thoughtful idea to a coordinated delivery",
+     "1. Choose an approved product",
+     "2. Personalise the request",
+     "3. Vendor confirms exact stock",
+     "4. Review, pay and follow delivery",
+     "Why shop on Fendora",
+     "Approved vendors",
+     "Stock confirmation",
+     "Clear order updates",
+     "Fendora support",
+     "Have products to sell? Meet Fendora.",
+     "WHAT WE LOOK FOR",
+     "Stay in the loop",
+     "SHOPPING",
+     "SELLING",
+     "CUSTOMER CARE",
+     "TRUST & POLICIES"
+    ],
+    "buttons": [
+     "Previous slide",
+     "Next slide",
+     "Curated",
+     "Gifting",
+     "Vendors",
+     "Add to cart",
+     "Subscribe"
+    ],
+    "inputs": [
+     "Search Fendora",
+     "Email address"
+    ]
+   }
+  },
+  {
+   "id": "S-C01",
+   "role": "customer",
+   "name": "Account hub",
+   "route": "/account",
+   "purpose": "Shortcuts, latest requests, saved count, sign out",
+   "navigation": "Header Account / bottom menu Account",
+   "permission": "customer",
+   "status": "VERIFIED_LOCAL",
+   "features": "C05",
+   "api": "GET /api/auth/me",
+   "captures": [
+    "account"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/account-desktop.jpg",
+    "screenshots/customer/account-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "A little thought. A lot of meaning.",
+     "What would you like to do?",
+     "Track a request",
+     "Saved favourites (2)",
+     "Your cart",
+     "Talk to Fendora",
+     "Your latest requests"
+    ],
+    "buttons": [
+     "Sign out"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-C02",
+   "role": "customer",
+   "name": "Send your products for confirmation",
+   "route": "/orders/new",
+   "purpose": "Turn the cart into availability requests",
+   "navigation": "Cart → Continue to order request",
+   "permission": "customer",
+   "status": "VERIFIED_LOCAL",
+   "features": "C18",
+   "api": "POST /api/orders",
+   "captures": [
+    "order-request-builder",
+    "order-new"
+   ],
+   "states": "\"Your cart has no products to request\"",
+   "screenshots": [
+    "screenshots/customer/order-request-builder-desktop.jpg",
+    "screenshots/customer/order-request-builder-phone.jpg",
+    "screenshots/customer/order-new-desktop.jpg",
+    "screenshots/customer/order-new-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Send your products for confirmation",
+     "Your cart has no products to request"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-C03",
+   "role": "customer",
+   "name": "Order requests list",
+   "route": "/orders",
+   "purpose": "All of the customer’s requests and statuses",
+   "navigation": "Account → Track a request; header",
+   "permission": "customer",
+   "status": "VERIFIED_LOCAL",
+   "features": "C19",
+   "api": "GET /api/orders",
+   "captures": [
+    "orders",
+    "orders-list",
+    "orders-signed-out"
+   ],
+   "states": "Signed-out prompt",
+   "screenshots": [
+    "screenshots/customer/orders-desktop.jpg",
+    "screenshots/customer/orders-phone.jpg",
+    "screenshots/customer/orders-list-desktop.jpg",
+    "screenshots/customer/orders-list-phone.jpg",
+    "screenshots/customer/orders-signed-out-desktop.jpg",
+    "screenshots/customer/orders-signed-out-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Order requests",
+     "Personalised Name Mug",
+     "Chocolate Celebration Cake",
+     "Red Rose Celebration Bouquet",
+     "Adire Silk Scarf",
+     "Lavender Calm Candle Set",
+     "Abuja Family Hamper",
+     "SHOPPING",
+     "SELLING",
+     "CUSTOMER CARE",
+     "TRUST & POLICIES",
+     "Sign in to view your requests"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-C04",
+   "role": "customer",
+   "name": "Order request detail",
+   "route": "/orders/[id]",
+   "purpose": "Status, next step, progress, summary, review",
+   "navigation": "Orders list, notifications",
+   "permission": "customer (owner)",
+   "status": "VERIFIED_LOCAL",
+   "features": "C19,C28,C36",
+   "api": "GET /api/orders/:id",
+   "captures": [
+    "order-checking-availability",
+    "order-reserved-quoted",
+    "order-awaiting-payment",
+    "order-confirmed",
+    "order-preparing",
+    "order-out-for-delivery",
+    "order-delivered",
+    "order-delivery-failed",
+    "order-unavailable",
+    "order-cancelled",
+    "order-remedy-requested"
+   ],
+   "states": "One capture per order state",
+   "screenshots": [
+    "screenshots/customer/order-checking-availability-desktop.jpg",
+    "screenshots/customer/order-checking-availability-phone.jpg",
+    "screenshots/customer/order-reserved-quoted-desktop.jpg",
+    "screenshots/customer/order-reserved-quoted-phone.jpg",
+    "screenshots/customer/order-awaiting-payment-desktop.jpg",
+    "screenshots/customer/order-awaiting-payment-phone.jpg",
+    "screenshots/customer/order-confirmed-desktop.jpg",
+    "screenshots/customer/order-confirmed-phone.jpg",
+    "screenshots/customer/order-preparing-desktop.jpg",
+    "screenshots/customer/order-preparing-phone.jpg",
+    "screenshots/customer/order-out-for-delivery-desktop.jpg",
+    "screenshots/customer/order-out-for-delivery-phone.jpg",
+    "screenshots/customer/order-delivered-desktop.jpg",
+    "screenshots/customer/order-delivered-phone.jpg",
+    "screenshots/customer/order-delivery-failed-desktop.jpg",
+    "screenshots/customer/order-delivery-failed-phone.jpg",
+    "screenshots/customer/order-unavailable-desktop.jpg",
+    "screenshots/customer/order-unavailable-phone.jpg",
+    "screenshots/customer/order-cancelled-desktop.jpg",
+    "screenshots/customer/order-cancelled-phone.jpg",
+    "screenshots/customer/order-remedy-requested-desktop.jpg",
+    "screenshots/customer/order-remedy-requested-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Abuja Family Hamper",
+     "Tell us about your gift",
+     "Request progress",
+     "Request summary",
+     "Chocolate Celebration Cake",
+     "Your product is available",
+     "Adire Silk Scarf",
+     "Ready for payment",
+     "Lavender Calm Candle Set",
+     "Your order is confirmed",
+     "Personalised Name Mug",
+     "Red Rose Celebration Bouquet",
+     "Your review",
+     "Need help with this request?"
+    ],
+    "buttons": [
+     "Cancel request",
+     "Edit review"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-C05",
+   "role": "customer",
+   "name": "Gift, recipient and delivery details + tracking",
+   "route": "/orders/[id]/delivery",
+   "purpose": "Save gift and recipient details; follow delivery",
+   "navigation": "Order detail \"Add gift and recipient details\" / \"Track delivery\"",
+   "permission": "customer (owner)",
+   "status": "VERIFIED_LOCAL",
+   "features": "C20,C21,C22,C26,C30,C31",
+   "api": "POST /api/orders/:id/personalise, /delivery",
+   "captures": [
+    "delivery-awaiting-payment",
+    "delivery-delivered"
+   ],
+   "states": "Locked after payment (\"Contact Fendor to change this delivery\")",
+   "screenshots": [
+    "screenshots/customer/delivery-awaiting-payment-desktop.jpg",
+    "screenshots/customer/delivery-awaiting-payment-phone.jpg",
+    "screenshots/customer/delivery-delivered-desktop.jpg",
+    "screenshots/customer/delivery-delivered-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Adire Silk Scarf",
+     "Gift and recipient details",
+     "Order tracking",
+     "Red Rose Celebration Bouquet"
+    ],
+    "buttons": [
+     "Refresh order status"
+    ],
+    "inputs": [
+     "Occasion",
+     "Relationship",
+     "Packaging Choose packaging No packaging — ₦0 Gift wrap — ₦2,000 Premium gift box",
+     "Gift message Optional",
+     "Full delivery address Include the house or building number and a nearby landmark",
+     "Delivery city / area Area matched. Fendora will confirm the exact address, deliv",
+     "Recipient name",
+     "Recipient phone",
+     "Delivery instructions Optional",
+     "Nearby landmark Helps the rider find the door",
+     "Standard Delivered when the courier is in the area.",
+     "Scheduled Tell us when the recipient will be in.",
+     "Surprise The recipient is not called ahead. The rider calls you, and the parcel ",
+     "Your phone number for the rider Used only by Fendora and the courier for this de",
+     "The recipient is happy to appear in a delivery photo. Optional. Without this, th",
+     "Who should the rider call before arriving? The recipient Me (the sender)"
+    ]
+   }
+  },
+  {
+   "id": "S-C06",
+   "role": "customer",
+   "name": "Checkout (review quote)",
+   "route": "/orders/[id]/checkout",
+   "purpose": "Calculate total, accept quote, pay",
+   "navigation": "Order detail \"Continue to checkout\"",
+   "permission": "customer (owner)",
+   "status": "VERIFIED_LOCAL",
+   "features": "C23,C24,C27,C37",
+   "api": "POST auto-quote, accept-quote, pay",
+   "captures": [
+    "checkout-quoted",
+    "checkout-awaiting-payment"
+   ],
+   "states": "No provider configured: \"Online payments are being connected\"",
+   "screenshots": [
+    "screenshots/customer/checkout-quoted-desktop.jpg",
+    "screenshots/customer/checkout-quoted-phone.jpg",
+    "screenshots/customer/checkout-awaiting-payment-desktop.jpg",
+    "screenshots/customer/checkout-awaiting-payment-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Review the complete order amount",
+     "Packaging and delivery",
+     "Secure online checkout"
+    ],
+    "buttons": [
+     "Calculate my total",
+     "Accept this quote"
+    ],
+    "inputs": [
+     "Choose packaging Choose an option No packaging — ₦0 Gift wrap — ₦2,000 Premium g",
+     "Promo code (optional)"
+    ]
+   }
+  },
+  {
+   "id": "S-C07",
+   "role": "customer",
+   "name": "Cancellation and return review",
+   "route": "/orders/[id]/remedy",
+   "purpose": "Ask Fendora to review a paid order",
+   "navigation": "Order detail \"Request cancellation or return\"",
+   "permission": "customer (owner)",
+   "status": "VERIFIED_LOCAL",
+   "features": "C29",
+   "api": "POST request-remedy",
+   "captures": [
+    "remedy-delivered",
+    "remedy-requested"
+   ],
+   "states": "Pending review state",
+   "screenshots": [
+    "screenshots/customer/remedy-delivered-desktop.jpg",
+    "screenshots/customer/remedy-delivered-phone.jpg",
+    "screenshots/customer/remedy-requested-desktop.jpg",
+    "screenshots/customer/remedy-requested-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Cancellation and return review",
+     "Ask Fendora to review this order",
+     "How Fendora protects this process",
+     "Fendora review pending"
+    ],
+    "buttons": [
+     "Send for Fendora review"
+    ],
+    "inputs": [
+     "Cancel before dispatch Available only while the paid order is still with the ven",
+     "Return or post-dispatch review Use this once the goods have entered delivery or ",
+     "Why are you requesting this review?"
+    ]
+   }
+  },
+  {
+   "id": "S-C08",
+   "role": "customer",
+   "name": "Notifications",
+   "route": "/notifications",
+   "purpose": "All in-app updates",
+   "navigation": "Account; header",
+   "permission": "signed in",
+   "status": "VERIFIED_LOCAL",
+   "features": "C32",
+   "api": "GET /api/notifications",
+   "captures": [
+    "notifications"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/notifications-desktop.jpg",
+    "screenshots/customer/notifications-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Notifications"
+    ],
+    "buttons": [
+     "● Fendora order update Request <id>: View your order for the latest update. 12/17/2026, ",
+     "● Fendora order update Request <id>: Your product is available. Continue to checkout to ",
+     "● Fendora order update Request <id>: Your order is ready for Fendora to arrange dispatch",
+     "● Fendora order update Request <id>: Your order is being prepared. 12/17/2026, 10:13:29 ",
+     "● Fendora order update Request <id>: Payment verified. Your order is confirmed and await",
+     "● Fendora order update Request <id>: Your complete total is ready to review. 12/17/2026,",
+     "● Fendora order update Request <id>: Your availability request has been received. 12/17/",
+     "● Fendora order update Request <id>: Your order is out for delivery. 12/17/2026, 10:13:2",
+     "● New message from a store Bloom & Bow Abuja (demo) replied to your message on Fendora. 12"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-C09",
+   "role": "customer",
+   "name": "Messages",
+   "route": "/messages",
+   "purpose": "Chat with vendors",
+   "navigation": "Header Messages; Ask the vendor",
+   "permission": "customer",
+   "status": "VERIFIED_LOCAL",
+   "features": "C33",
+   "api": "GET/POST /api/chat",
+   "captures": [
+    "messages"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/messages-desktop.jpg",
+    "screenshots/customer/messages-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Your messages",
+     "Bloom & Bow Abuja (demo)"
+    ],
+    "buttons": [
+     "Unread 0",
+     "All 1",
+     "B Bloom & Bow Abuja (demo) Red Rose Celebration Bouquet Yes, we can add a handwritten card",
+     "Report",
+     "Is this available?",
+     "Can you deliver in Abuja on my chosen date?",
+     "Can you add a gift note or special wrapping?",
+     "Can this be customised?",
+     "What sizes, colours or flavours do you have?",
+     "What is in the package?",
+     "Thank you!",
+     "Send"
+    ],
+    "inputs": [
+     "Message"
+    ]
+   }
+  },
+  {
+   "id": "S-C10",
+   "role": "customer",
+   "name": "Customer care",
+   "route": "/support",
+   "purpose": "Updates, support cases, new case form",
+   "navigation": "Header Help & Support",
+   "permission": "customer",
+   "status": "VERIFIED_LOCAL",
+   "features": "C34",
+   "api": "GET/POST /api/support",
+   "captures": [
+    "support"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/customer/support-desktop.jpg",
+    "screenshots/customer/support-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Updates and support",
+     "Notifications",
+     "Your support cases",
+     "How can we help?"
+    ],
+    "buttons": [
+     "Fendora order update Request <id>: View your order for the latest update. 17 Dec 2026, 2",
+     "Fendora order update Request <id>: Your product is available. Continue to checkout to co",
+     "Fendora order update Request <id>: Your order is ready for Fendora to arrange dispatch. ",
+     "Fendora order update Request <id>: Your order is being prepared. 17 Dec 2026, 22:13",
+     "Fendora order update Request <id>: Payment verified. Your order is confirmed and awaitin",
+     "Fendora order update Request <id>: Your complete total is ready to review. 17 Dec 2026, ",
+     "Fendora order update Request <id>: Your availability request has been received. 17 Dec 2",
+     "Fendora order update Request <id>: Your order is out for delivery. 17 Dec 2026, 22:13",
+     "New message from a store Bloom & Bow Abuja (demo) replied to your message on Fendora. 17 D",
+     "Open support case"
+    ],
+    "inputs": [
+     "Related order Optional General support Personalised Name Mug · 401aa966 Chocolat",
+     "Subject",
+     "Message"
+    ]
+   }
+  },
+  {
+   "id": "S-C11",
+   "role": "customer",
+   "name": "Support conversation",
+   "route": "/support/[id]",
+   "purpose": "One support case thread",
+   "navigation": "Customer care list",
+   "permission": "customer (owner)",
+   "status": "IMPLEMENTED",
+   "features": "C34",
+   "api": "GET/POST /api/support/:id",
+   "captures": [],
+   "states": "Not captured",
+   "screenshots": [],
+   "observed_ui": {
+    "headings": [],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-C12",
+   "role": "customer",
+   "name": "Saved products",
+   "route": "/saved",
+   "purpose": "Wishlist",
+   "navigation": "Bottom menu Saved; heart icons",
+   "permission": "signed in for server list",
+   "status": "VERIFIED_LOCAL",
+   "features": "C15",
+   "api": "GET /api/wishlist",
+   "captures": [
+    "saved",
+    "saved-signed-out"
+   ],
+   "states": "Nothing saved yet",
+   "screenshots": [
+    "screenshots/customer/saved-desktop.jpg",
+    "screenshots/customer/saved-phone.jpg",
+    "screenshots/customer/saved-signed-out-desktop.jpg",
+    "screenshots/customer/saved-signed-out-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Products you want to revisit",
+     "Adire Silk Scarf",
+     "Abuja Family Hamper",
+     "Nothing saved yet"
+    ],
+    "buttons": [
+     "Add to cart",
+     "Remove"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-V01",
+   "role": "vendor",
+   "name": "Vendor application wizard",
+   "route": "/vendor/onboarding",
+   "purpose": "Apply to sell; see application status",
+   "navigation": "Sell on Fendora; vendor signup",
+   "permission": "verified account",
+   "status": "VERIFIED_LOCAL",
+   "features": "V01,V02",
+   "api": "POST /api/vendor/application",
+   "captures": [
+    "vendor-onboarding-start",
+    "vendor-onboarding-submitted",
+    "vendor-onboarding",
+    "vendor-hub-not-approved"
+   ],
+   "states": "Step 1 of 5; submitted; approved",
+   "screenshots": [
+    "screenshots/vendor/vendor-onboarding-start-desktop.jpg",
+    "screenshots/vendor/vendor-onboarding-start-phone.jpg",
+    "screenshots/vendor/vendor-onboarding-submitted-desktop.jpg",
+    "screenshots/vendor/vendor-onboarding-submitted-phone.jpg",
+    "screenshots/vendor/vendor-onboarding-desktop.jpg",
+    "screenshots/vendor/vendor-onboarding-phone.jpg",
+    "screenshots/vendor/vendor-hub-not-approved-desktop.jpg",
+    "screenshots/vendor/vendor-hub-not-approved-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Your application is approved"
+    ],
+    "buttons": [
+     "Check application status"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-V02",
+   "role": "vendor",
+   "name": "Vendor overview",
+   "route": "/vendor",
+   "purpose": "Store link/QR, attention cards, metrics, recent requests",
+   "navigation": "Vendor sidebar Overview",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V03",
+   "api": "GET /api/vendor/orders, products",
+   "captures": [
+    "vendor-overview",
+    "vendor-overview-pending"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/vendor/vendor-overview-desktop.jpg",
+    "screenshots/vendor/vendor-overview-phone.jpg",
+    "screenshots/vendor/vendor-overview-pending-desktop.jpg",
+    "screenshots/vendor/vendor-overview-pending-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Welcome back, Bloom & Bow Abuja (demo)",
+     "Your store link",
+     "Recent requests"
+    ],
+    "buttons": [
+     "Copy link",
+     "Download QR code"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-V03",
+   "role": "vendor",
+   "name": "Customise your store",
+   "route": "/vendor/store",
+   "purpose": "Logo, banner, headline, tagline, story, colour",
+   "navigation": "Sidebar My store",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V04",
+   "api": "GET/POST /api/vendor/store",
+   "captures": [
+    "vendor-store"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/vendor/vendor-store-desktop.jpg",
+    "screenshots/vendor/vendor-store-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Customise your store",
+     "Logo and banner",
+     "Headline and tagline",
+     "Our story",
+     "Store colour",
+     "Added automatically"
+    ],
+    "buttons": [
+     "Remove logo",
+     "Remove banner",
+     "Fendora colours",
+     "Save store"
+    ],
+    "inputs": [
+     "Change logo Square image works best",
+     "Change banner Wide photo of your products, at least 1600 × 600",
+     "Headline 49/60 · shown large on your banner",
+     "Tagline 22/120 · keep it true: Fendora handles delivery and payment",
+     "Your story 79/600 · optional · leave a blank line between paragraphs",
+     "Custom #C2185B"
+    ]
+   }
+  },
+  {
+   "id": "S-V04",
+   "role": "vendor",
+   "name": "Products",
+   "route": "/vendor/products",
+   "purpose": "List, edit, pause listings",
+   "navigation": "Sidebar Products",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V07,V08",
+   "api": "GET /api/vendor/products",
+   "captures": [
+    "vendor-products",
+    "vendor-product-edit"
+   ],
+   "states": "Edit panel with reserved-stock warning",
+   "screenshots": [
+    "screenshots/vendor/vendor-products-desktop.jpg",
+    "screenshots/vendor/vendor-products-phone.jpg",
+    "screenshots/vendor/vendor-product-edit-desktop.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Products"
+    ],
+    "buttons": [
+     "Edit",
+     "Pause"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-V05",
+   "role": "vendor",
+   "name": "Add a new product",
+   "route": "/vendor/products/new",
+   "purpose": "Create and publish a listing",
+   "navigation": "Products → Add New Product",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V05,V06",
+   "api": "POST /api/vendor/products",
+   "captures": [
+    "vendor-product-new"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/vendor/vendor-product-new-desktop.jpg",
+    "screenshots/vendor/vendor-product-new-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Add a new product",
+     "Basic information",
+     "Image, price & inventory"
+    ],
+    "buttons": [
+     "Add photos",
+     "Save as draft",
+     "Publish now"
+    ],
+    "inputs": [
+     "Product title",
+     "Category flowers cakes hampers personalised gifts fashion home other",
+     "Description",
+     "file",
+     "Price (NGN)",
+     "Stock quantity",
+     "Original price before discount (optional) Shown crossed out next to your price. "
+    ]
+   }
+  },
+  {
+   "id": "S-V06",
+   "role": "vendor",
+   "name": "Promo codes and flash sales",
+   "route": "/vendor/promotions",
+   "purpose": "Vendor-funded promotions",
+   "navigation": "Sidebar Promotions",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V20",
+   "api": "/api/vendor/promotions",
+   "captures": [
+    "vendor-promotions",
+    "vendor-promotions-flash-sale"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/vendor/vendor-promotions-desktop.jpg",
+    "screenshots/vendor/vendor-promotions-phone.jpg",
+    "screenshots/vendor/vendor-promotions-flash-sale-desktop.jpg",
+    "screenshots/vendor/vendor-promotions-flash-sale-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Promo codes and flash sales",
+     "New flash sale",
+     "New promo code",
+     "Flash sales",
+     "Promo codes"
+    ],
+    "buttons": [
+     "Start flash sale",
+     "Create code",
+     "Pause code"
+    ],
+    "inputs": [
+     "Sale name",
+     "Percent off",
+     "Starts",
+     "Ends",
+     "Adire Silk Scarf ₦25,000",
+     "Lavender Calm Candle Set ₦18,000",
+     "Red Rose Celebration Bouquet ₦35,000",
+     "Code 3 to 20 letters or numbers.",
+     "Discount type Percent off Naira off",
+     "Minimum spend (₦)",
+     "Total uses",
+     "Ends (optional)"
+    ]
+   }
+  },
+  {
+   "id": "S-V07",
+   "role": "vendor",
+   "name": "Orders",
+   "route": "/vendor/orders",
+   "purpose": "Confirm availability, decline, prepare, mark ready, parcel checklist",
+   "navigation": "Sidebar Orders",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V09,V10,V11",
+   "api": "/api/vendor/orders",
+   "captures": [
+    "vendor-orders",
+    "vendor-orders-pending-request",
+    "vendor-parcel-checklist"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/vendor/vendor-orders-desktop.jpg",
+    "screenshots/vendor/vendor-orders-phone.jpg",
+    "screenshots/vendor/vendor-orders-pending-request-desktop.jpg",
+    "screenshots/vendor/vendor-orders-pending-request-phone.jpg",
+    "screenshots/vendor/vendor-parcel-checklist-desktop.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Orders"
+    ],
+    "buttons": [
+     "Start preparation",
+     "Parcel checklist"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-V08",
+   "role": "vendor",
+   "name": "Customer messages",
+   "route": "/vendor/messages",
+   "purpose": "Reply to customers",
+   "navigation": "Sidebar Messages (unread badge)",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V13",
+   "api": "/api/vendor/chat",
+   "captures": [
+    "vendor-messages"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/vendor/vendor-messages-desktop.jpg",
+    "screenshots/vendor/vendor-messages-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Customer messages",
+     "Ngozi"
+    ],
+    "buttons": [
+     "Unread 0",
+     "All 1",
+     "N Ngozi Red Rose Celebration Bouquet Yes, we can add a handwritten card at no extra cost. ",
+     "Report",
+     "Hello! Thanks for your message. How can we help?",
+     "Yes, it is available. Tap “Request to order” and we will confirm stock straight away.",
+     "Sorry, this item is out of stock right now. Tap “Notify me” on the product page and Fendor",
+     "Yes, we can customise it. Add the details in your order request.",
+     "Yes, we can add a gift note and special wrapping.",
+     "Yes, we can deliver on your chosen date. Fendora confirms the delivery fee before you pay.",
+     "The price on the product page is the current price. Delivery and packaging are added at ch",
+     "Let me check and get back to you shortly.",
+     "Please keep payment on Fendora checkout so your order stays protected.",
+     "Thank you for shopping with us!",
+     "Send"
+    ],
+    "inputs": [
+     "Message"
+    ]
+   }
+  },
+  {
+   "id": "S-V09",
+   "role": "vendor",
+   "name": "Customers",
+   "route": "/vendor/customers",
+   "purpose": "Customer activity by request",
+   "navigation": "Sidebar Customers",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V14",
+   "api": "GET /api/vendor/orders",
+   "captures": [
+    "vendor-customers"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/vendor/vendor-customers-desktop.jpg",
+    "screenshots/vendor/vendor-customers-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Customers",
+     "Customer activity by request"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-V10",
+   "role": "vendor",
+   "name": "Sales dashboard",
+   "route": "/vendor/sales",
+   "purpose": "Sales, top products, orders, payout status",
+   "navigation": "Sidebar Sales",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V15",
+   "api": "GET /api/vendor/sales",
+   "captures": [
+    "vendor-sales"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/vendor/vendor-sales-desktop.jpg",
+    "screenshots/vendor/vendor-sales-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Sales dashboard",
+     "Sales over time",
+     "Top products",
+     "Orders",
+     "Payout status"
+    ],
+    "buttons": [
+     "7 days",
+     "30 days",
+     "90 days",
+     "12 months",
+     "All time",
+     "18 Nov: ₦0 from 0 paid orders",
+     "19 Nov: ₦0 from 0 paid orders",
+     "20 Nov: ₦0 from 0 paid orders",
+     "21 Nov: ₦0 from 0 paid orders",
+     "22 Nov: ₦0 from 0 paid orders",
+     "23 Nov: ₦0 from 0 paid orders",
+     "24 Nov: ₦0 from 0 paid orders",
+     "25 Nov: ₦0 from 0 paid orders",
+     "26 Nov: ₦0 from 0 paid orders",
+     "27 Nov: ₦0 from 0 paid orders",
+     "28 Nov: ₦0 from 0 paid orders",
+     "29 Nov: ₦0 from 0 paid orders",
+     "30 Nov: ₦0 from 0 paid orders",
+     "1 Dec: ₦0 from 0 paid orders",
+     "2 Dec: ₦0 from 0 paid orders",
+     "3 Dec: ₦0 from 0 paid orders",
+     "4 Dec: ₦0 from 0 paid orders",
+     "5 Dec: ₦0 from 0 paid orders",
+     "6 Dec: ₦0 from 0 paid orders",
+     "7 Dec: ₦0 from 0 paid orders",
+     "8 Dec: ₦0 from 0 paid orders",
+     "9 Dec: ₦0 from 0 paid orders",
+     "10 Dec: ₦0 from 0 paid orders",
+     "11 Dec: ₦0 from 0 paid orders",
+     "12 Dec: ₦0 from 0 paid orders"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-V11",
+   "role": "vendor",
+   "name": "Sales dashboard (duplicate route)",
+   "route": "/vendor/analytics",
+   "purpose": "Same component as /vendor/sales",
+   "navigation": "Not in sidebar",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V15",
+   "api": "GET /api/vendor/sales",
+   "captures": [
+    "vendor-analytics"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/vendor/vendor-analytics-desktop.jpg",
+    "screenshots/vendor/vendor-analytics-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Sales dashboard",
+     "Sales over time",
+     "Top products",
+     "Orders",
+     "Payout status"
+    ],
+    "buttons": [
+     "7 days",
+     "30 days",
+     "90 days",
+     "12 months",
+     "All time",
+     "18 Nov: ₦0 from 0 paid orders",
+     "19 Nov: ₦0 from 0 paid orders",
+     "20 Nov: ₦0 from 0 paid orders",
+     "21 Nov: ₦0 from 0 paid orders",
+     "22 Nov: ₦0 from 0 paid orders",
+     "23 Nov: ₦0 from 0 paid orders",
+     "24 Nov: ₦0 from 0 paid orders",
+     "25 Nov: ₦0 from 0 paid orders",
+     "26 Nov: ₦0 from 0 paid orders",
+     "27 Nov: ₦0 from 0 paid orders",
+     "28 Nov: ₦0 from 0 paid orders",
+     "29 Nov: ₦0 from 0 paid orders",
+     "30 Nov: ₦0 from 0 paid orders",
+     "1 Dec: ₦0 from 0 paid orders",
+     "2 Dec: ₦0 from 0 paid orders",
+     "3 Dec: ₦0 from 0 paid orders",
+     "4 Dec: ₦0 from 0 paid orders",
+     "5 Dec: ₦0 from 0 paid orders",
+     "6 Dec: ₦0 from 0 paid orders",
+     "7 Dec: ₦0 from 0 paid orders",
+     "8 Dec: ₦0 from 0 paid orders",
+     "9 Dec: ₦0 from 0 paid orders",
+     "10 Dec: ₦0 from 0 paid orders",
+     "11 Dec: ₦0 from 0 paid orders",
+     "12 Dec: ₦0 from 0 paid orders"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-V12",
+   "role": "vendor",
+   "name": "Payments & Revenue",
+   "route": "/vendor/payments",
+   "purpose": "Earnings, fees, hold reasons, statement",
+   "navigation": "Sidebar Payments & Revenue",
+   "permission": "approved vendor",
+   "status": "FLAGGED_OFF",
+   "features": "V16",
+   "api": "GET /api/vendor/payouts/summary",
+   "captures": [
+    "vendor-payments"
+   ],
+   "states": "With ledger off: \"not switched on\" view",
+   "screenshots": [
+    "screenshots/vendor/vendor-payments-desktop.jpg",
+    "screenshots/vendor/vendor-payments-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Payments & Revenue",
+     "Your sales"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-V13",
+   "role": "vendor",
+   "name": "Settings",
+   "route": "/vendor/settings",
+   "purpose": "Taking orders, readiness, pickup area, getting paid",
+   "navigation": "Sidebar Settings",
+   "permission": "approved vendor",
+   "status": "VERIFIED_LOCAL",
+   "features": "V12,V17,V18,V21,V22",
+   "api": "/api/vendor/profile, store-status, payouts/account",
+   "captures": [
+    "vendor-settings"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/vendor/vendor-settings-desktop.jpg",
+    "screenshots/vendor/vendor-settings-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Settings",
+     "Taking orders",
+     "Verified business",
+     "Account security",
+     "Vendor readiness",
+     "Delivery pickup area",
+     "Getting paid",
+     "1. Vendor agreement",
+     "2. Bank account for payouts"
+    ],
+    "buttons": [
+     "Close my store for now",
+     "Save readiness settings",
+     "Save pickup area",
+     "Save bank account"
+    ],
+    "inputs": [
+     "Primary phone",
+     "Backup phone",
+     "Pickup address",
+     "Business verification document Upload a document for Fendora review",
+     "Pickup area",
+     "Bank Choose your bank Access Bank Access Bank (Diamond) Ecobank Nigeria Fidelity",
+     "Account number",
+     "Account name Must be your name or your registered business name."
+    ]
+   }
+  },
+  {
+   "id": "S-A01",
+   "role": "admin",
+   "name": "Operations overview",
+   "route": "/admin",
+   "purpose": "Metrics, priority queues, system health",
+   "navigation": "Admin sidebar Overview",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A01",
+   "api": "/api/admin/…",
+   "captures": [
+    "admin-overview"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-overview-desktop.jpg",
+    "screenshots/admin/admin-overview-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Operations overview",
+     "Priority queues",
+     "System health"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-A02",
+   "role": "admin",
+   "name": "Live activity",
+   "route": "/admin/activity",
+   "purpose": "Delivery board and event feed",
+   "navigation": "Sidebar Live activity",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A02",
+   "api": "GET /api/admin/activity",
+   "captures": [
+    "admin-activity"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-activity-desktop.jpg",
+    "screenshots/admin/admin-activity-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Live activity",
+     "Delivery board",
+     "PAID · WAITING FOR VENDOR 2",
+     "VENDOR PREPARING 1",
+     "READY FOR PICKUP 1",
+     "OUT FOR DELIVERY 1",
+     "DELIVERY FAILED 1",
+     "DELIVERED (LAST 7 DAYS) 1",
+     "Activity feed"
+    ],
+    "buttons": [
+     "Everything",
+     "Orders, Payments & Delivery",
+     "Vendor Products"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-A03",
+   "role": "admin",
+   "name": "Vendor applications",
+   "route": "/admin/vendors",
+   "purpose": "Approve / reject / suspend vendors",
+   "navigation": "Sidebar Vendor applications",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A03",
+   "api": "/api/admin/vendor-applications",
+   "captures": [
+    "admin-vendors",
+    "admin-vendors-pending-application"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-vendors-desktop.jpg",
+    "screenshots/admin/admin-vendors-phone.jpg",
+    "screenshots/admin/admin-vendors-pending-application-desktop.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Vendor applications",
+     "Golden Oven Cakes (demo)",
+     "Bloom & Bow Abuja (demo)"
+    ],
+    "buttons": [
+     "Suspend access"
+    ],
+    "inputs": [
+     "Review note"
+    ]
+   }
+  },
+  {
+   "id": "S-A04",
+   "role": "admin",
+   "name": "Products oversight",
+   "route": "/admin/products",
+   "purpose": "Pause / take down listings",
+   "navigation": "Sidebar Products",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A05",
+   "api": "/api/admin/products",
+   "captures": [
+    "admin-products"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-products-desktop.jpg",
+    "screenshots/admin/admin-products-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Products"
+    ],
+    "buttons": [
+     "All 6",
+     "Live 6",
+     "Paused 0",
+     "Draft 0",
+     "Taken Down 0",
+     "Awaiting Review 0",
+     "Pause",
+     "Take down"
+    ],
+    "inputs": [
+     "Review note"
+    ]
+   }
+  },
+  {
+   "id": "S-A05",
+   "role": "admin",
+   "name": "Orders & finance",
+   "route": "/admin/orders",
+   "purpose": "Order list and order drawer (quote, receipts, fulfilment, refunds, remedies)",
+   "navigation": "Sidebar Orders & finance",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A06,A07,A08,A09,A10",
+   "api": "/api/admin/orders/…",
+   "captures": [
+    "admin-orders",
+    "admin-order-drawer-awaiting-payment",
+    "admin-order-drawer-remedy",
+    "admin-order-drawer-ready",
+    "admin-order-drawer-out",
+    "admin-order-drawer-delivery-failed"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-orders-desktop.jpg",
+    "screenshots/admin/admin-orders-phone.jpg",
+    "screenshots/admin/admin-order-drawer-awaiting-payment-desktop.jpg",
+    "screenshots/admin/admin-order-drawer-remedy-desktop.jpg",
+    "screenshots/admin/admin-order-drawer-ready-desktop.jpg",
+    "screenshots/admin/admin-order-drawer-out-desktop.jpg",
+    "screenshots/admin/admin-order-drawer-delivery-failed-desktop.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Order operations"
+    ],
+    "buttons": [
+     "Open"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-A06",
+   "role": "admin",
+   "name": "Support cases",
+   "route": "/admin/support",
+   "purpose": "Reply, internal note, resolve",
+   "navigation": "Sidebar Customer support",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A11",
+   "api": "/api/admin/support",
+   "captures": [
+    "admin-support"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-support-desktop.jpg",
+    "screenshots/admin/admin-support-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Support cases",
+     "Question about my delivery day"
+    ],
+    "buttons": [
+     "Reply to customer",
+     "Add internal note",
+     "Resolve"
+    ],
+    "inputs": [
+     "Review note"
+    ]
+   }
+  },
+  {
+   "id": "S-A07",
+   "role": "admin",
+   "name": "Ratings & reviews",
+   "route": "/admin/reviews",
+   "purpose": "Moderate reviews",
+   "navigation": "Sidebar Reviews",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A12",
+   "api": "/api/admin/reviews",
+   "captures": [
+    "admin-reviews"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-reviews-desktop.jpg",
+    "screenshots/admin/admin-reviews-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Ratings & reviews",
+     "Live reviews"
+    ],
+    "buttons": [
+     "Live",
+     "Taken Down",
+     "Take down"
+    ],
+    "inputs": [
+     "Moderation note"
+    ]
+   }
+  },
+  {
+   "id": "S-A08",
+   "role": "admin",
+   "name": "Reported conversations",
+   "route": "/admin/messages",
+   "purpose": "Review reported chats",
+   "navigation": "Sidebar Reported chats",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A13",
+   "api": "/api/admin/chat/reports",
+   "captures": [
+    "admin-messages"
+   ],
+   "states": "Empty: no reports",
+   "screenshots": [
+    "screenshots/admin/admin-messages-desktop.jpg",
+    "screenshots/admin/admin-messages-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Reported conversations"
+    ],
+    "buttons": [],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-A09",
+   "role": "admin",
+   "name": "Operations & audit",
+   "route": "/admin/operations",
+   "purpose": "Exceptions, uploads, audit, zones, email, text updates",
+   "navigation": "Sidebar Operations & audit",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A14,A23",
+   "api": "/api/admin/operations…",
+   "captures": [
+    "admin-operations"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-operations-desktop.jpg",
+    "screenshots/admin/admin-operations-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Operations & audit",
+     "Payment exceptions",
+     "Recorded refunds",
+     "Pending secure uploads",
+     "Recent audit events",
+     "Customer text updates",
+     "Delivery coverage",
+     "Email delivery exceptions"
+    ],
+    "buttons": [
+     "Add active zone"
+    ],
+    "inputs": [
+     "Review note",
+     "Zone name",
+     "State",
+     "City"
+    ]
+   }
+  },
+  {
+   "id": "S-A10",
+   "role": "admin",
+   "name": "Logistics control centre",
+   "route": "/admin/logistics",
+   "purpose": "Shipments, providers, invoices, margin, retention",
+   "navigation": "Sidebar bottom (only when LOGISTICS_ENABLED)",
+   "permission": "admin",
+   "status": "FLAGGED_OFF",
+   "features": "A18",
+   "api": "/api/admin/logistics/…",
+   "captures": [
+    "admin-logistics",
+    "admin-logistics-providers-pricing",
+    "admin-logistics-invoices",
+    "admin-logistics-performance-margin",
+    "admin-logistics-data-retention"
+   ],
+   "states": "Returns 404s with flag off",
+   "screenshots": [
+    "screenshots/admin/admin-logistics-desktop.jpg",
+    "screenshots/admin/admin-logistics-phone.jpg",
+    "screenshots/admin/admin-logistics-providers-pricing-desktop.jpg",
+    "screenshots/admin/admin-logistics-invoices-desktop.jpg",
+    "screenshots/admin/admin-logistics-performance-margin-desktop.jpg",
+    "screenshots/admin/admin-logistics-data-retention-desktop.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Logistics control centre"
+    ],
+    "buttons": [
+     "Shipments",
+     "Providers & pricing",
+     "Invoices",
+     "Performance & margin",
+     "Data retention",
+     "ACTIVE 0",
+     "PENDING QUOTES 0",
+     "AWAITING PICKUP 0",
+     "IN DELIVERY 0",
+     "EXCEPTIONS 0",
+     "HIGH VALUE 0",
+     "VERIFIED 0",
+     "Open shipment",
+     "Active",
+     "Pending quotes",
+     "Awaiting pickup",
+     "In delivery",
+     "Exceptions",
+     "High value",
+     "Verified",
+     "All"
+    ],
+    "inputs": [
+     "Order ID",
+     "Provider"
+    ]
+   }
+  },
+  {
+   "id": "S-A11",
+   "role": "admin",
+   "name": "Vendor payouts",
+   "route": "/admin/payouts",
+   "purpose": "Earnings ledger and payouts",
+   "navigation": "Sidebar bottom Vendor payouts",
+   "permission": "admin (+ approver list for approvals)",
+   "status": "FLAGGED_OFF",
+   "features": "A17",
+   "api": "/api/admin/payouts/…",
+   "captures": [
+    "admin-payouts",
+    "admin-payouts-earnings",
+    "admin-payouts-payouts",
+    "admin-payouts-reconciliation",
+    "admin-payouts-agreement"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-payouts-desktop.jpg",
+    "screenshots/admin/admin-payouts-phone.jpg",
+    "screenshots/admin/admin-payouts-earnings-desktop.jpg",
+    "screenshots/admin/admin-payouts-payouts-desktop.jpg",
+    "screenshots/admin/admin-payouts-reconciliation-desktop.jpg",
+    "screenshots/admin/admin-payouts-agreement-desktop.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Vendor payouts"
+    ],
+    "buttons": [
+     "Overview",
+     "Earnings",
+     "Payouts",
+     "Bank accounts",
+     "Reconciliation",
+     "Agreement"
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "id": "S-A12",
+   "role": "admin",
+   "name": "Packaging and delivery prices",
+   "route": "/admin/pricing",
+   "purpose": "Set rates, add packaging",
+   "navigation": "Sidebar bottom",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A15",
+   "api": "/api/admin/standard-prices",
+   "captures": [
+    "admin-pricing"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-pricing-desktop.jpg",
+    "screenshots/admin/admin-pricing-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Packaging and delivery prices",
+     "Packaging",
+     "Delivery areas"
+    ],
+    "buttons": [
+     "Save rate",
+     "Add option"
+    ],
+    "inputs": [
+     "Gift wrap",
+     "No packaging",
+     "Premium gift box",
+     "New packaging option",
+     "Price (NGN)",
+     "Maitama · Abuja, FCT",
+     "Wuse · Abuja, FCT"
+    ]
+   }
+  },
+  {
+   "id": "S-A13",
+   "role": "admin",
+   "name": "Promo codes and flash sales (platform)",
+   "route": "/admin/promotions",
+   "purpose": "Fendora-funded promotions",
+   "navigation": "Sidebar bottom",
+   "permission": "admin",
+   "status": "VERIFIED_LOCAL",
+   "features": "A16",
+   "api": "/api/admin/promotions",
+   "captures": [
+    "admin-promotions"
+   ],
+   "states": "",
+   "screenshots": [
+    "screenshots/admin/admin-promotions-desktop.jpg",
+    "screenshots/admin/admin-promotions-phone.jpg"
+   ],
+   "observed_ui": {
+    "headings": [
+     "Promo codes and flash sales",
+     "New flash sale",
+     "New promo code",
+     "Flash sales",
+     "Promo codes"
+    ],
+    "buttons": [
+     "Start flash sale",
+     "Create code",
+     "Pause code"
+    ],
+    "inputs": [
+     "Sale name",
+     "Percent off",
+     "Starts",
+     "Ends",
+     "Adire Silk Scarf · Bloom & Bow Abuja (demo) ₦25,000",
+     "Lavender Calm Candle Set · Bloom & Bow Abuja (demo) ₦18,000",
+     "Red Rose Celebration Bouquet · Bloom & Bow Abuja (demo) ₦35,000",
+     "Abuja Family Hamper · Golden Oven Cakes (demo) ₦65,000",
+     "Chocolate Celebration Cake · Golden Oven Cakes (demo) ₦28,000",
+     "Personalised Name Mug · Golden Oven Cakes (demo) ₦9,000",
+     "Code 3 to 20 letters or numbers.",
+     "Discount type Percent off Naira off",
+     "Minimum spend (₦)",
+     "Total uses",
+     "Ends (optional)"
+    ]
+   }
+  }
+ ]
+}

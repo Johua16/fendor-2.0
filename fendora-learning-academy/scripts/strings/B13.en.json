@@ -1,0 +1,10 @@
+{
+ "lesson": "B13",
+ "language": "en",
+ "strings": {
+  "B13.T1": "Pick a date range",
+  "B13.T2": "Sales = product price × quantity on verified payments",
+  "B13.T3": "Restock your best sellers",
+  "B13.T4": "Improve listings that don't sell"
+ }
+}

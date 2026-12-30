@@ -1,0 +1,12 @@
+{
+ "lesson": "C04",
+ "language": "en",
+ "strings": {
+  "C04.T1": "Open any order",
+  "C04.T2": "State + version",
+  "C04.T3": "Who moves each step",
+  "C04.T4": "Customers normally calculate their own quote",
+  "C04.T5": "Replacing a quote means the customer accepts again",
+  "C04.T6": "Next: payments"
+ }
+}

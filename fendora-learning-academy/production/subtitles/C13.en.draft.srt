@@ -1,0 +1,109 @@
+1
+00:00:00,000 --> 00:00:10,669
+Every verified customer payment creates a
+vendor earning: the sale,
+
+2
+00:00:10,669 --> 00:00:13,854
+minus Fendora's fee.
+
+3
+00:00:13,854 --> 00:00:25,000
+The payouts centre is where those earnings
+become payments to vendors.
+
+4
+00:00:25,000 --> 00:00:32,032
+Earnings move from Awaiting delivery
+check, to Delivery verified,
+
+5
+00:00:32,032 --> 00:00:34,088
+to Payout eligible.
+
+6
+00:00:34,088 --> 00:00:42,526
+An earning only becomes eligible when
+delivery is verified by a second person,
+
+7
+00:00:42,526 --> 00:00:47,936
+the twenty-four-hour settlement period has
+passed,
+
+8
+00:00:47,936 --> 00:00:55,509
+the vendor has accepted the agreement,
+their bank account is verified,
+
+9
+00:00:55,509 --> 00:00:59,944
+and no refund, dispute or review is open.
+
+10
+00:00:59,944 --> 00:01:02,000
+Each hold says why.
+
+11
+00:01:02,000 --> 00:01:14,796
+A payout is created by one person and
+approved by another; only named approvers
+
+12
+00:01:14,796 --> 00:01:16,739
+can approve.
+
+13
+00:01:16,739 --> 00:01:30,021
+Then the transfer is made from Fendora's
+business account to the vendor's verified
+
+14
+00:01:30,021 --> 00:01:31,317
+account,
+
+15
+00:01:31,317 --> 00:01:37,310
+and recorded with its bank reference.
+
+16
+00:01:37,310 --> 00:01:48,000
+Reconciliation checks that every recorded
+payout matches the bank.
+
+17
+00:01:48,000 --> 00:01:54,866
+If a refund happens after the vendor was
+paid,
+
+18
+00:01:54,866 --> 00:02:06,507
+allocate who bears it; any amount owed is
+taken from the vendor's next payout,
+
+19
+00:02:06,507 --> 00:02:09,045
+and they see why.
+
+20
+00:02:09,045 --> 00:02:18,000
+If a transfer fails, check the bank
+details before retrying.
+
+21
+00:02:18,000 --> 00:02:22,203
+Two phrases to get right with vendors:
+payout is due twenty-four hours after
+
+22
+00:02:22,203 --> 00:02:23,403
+verified delivery,
+
+23
+00:02:23,403 --> 00:02:27,993
+and Fendora is not an escrow service; we
+receive payments into our business account
+
+24
+00:02:27,993 --> 00:02:30,000
+and pay vendors after fulfilment checks.

@@ -1,0 +1,14 @@
+{
+  "_note": "Copy for a new delivery partner (e.g. Gocaby, GIG Logistics). Rates are CARRIER rates for staff lessons only, never customer prices.",
+  "id": "", "name": "", "logoPermission": false, "status": "in development",
+  "exclusive": null, "tripType": "", "bookingChannels": [], "apiAvailable": null,
+  "hours": { "days": "", "open": "", "close": "", "bookingCutoff": "" },
+  "limits": { "maxWeightKg": null, "maxDeclaredValueKobo": null, "aboveLimit": "" },
+  "waiting": { "freeMinutes": null, "blockMinutes": null, "blockFeeKobo": null },
+  "cancellationAfterDispatchPercent": null,
+  "invoicing": { "frequency": "", "paymentTermCalendarDays": null },
+  "incidents": { "claimWithinHours": null, "reportWithinBusinessDays": null },
+  "evidence": [],
+  "carrierRatesKobo": {},
+  "openQuestions": []
+}

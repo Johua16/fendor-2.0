@@ -1,0 +1,18 @@
+{
+  "_note": "From the founder's summary of the signed agreement (countersigned 16 Dec 2026). Staff lessons only (C14, C15). Carrier rates are not customer prices.",
+  "id": "jam-forte", "name": "JAM-Forte Logistics Co. Ltd", "logoPermission": false, "status": "contract signed; onboarding from 17 Dec 2026",
+  "exclusive": false, "tripType": "Direct vendor-to-recipient trips",
+  "bookingChannels": ["Designated WhatsApp group", "JAM-Forte app"], "apiAvailable": null,
+  "bookingRule": "Each booking needs JAM-Forte acceptance and rate confirmation",
+  "hours": { "days": "Monday to Saturday", "open": "08:00", "close": "18:00", "bookingCutoff": "17:00" },
+  "limits": { "maxWeightKg": 25, "maxDeclaredValueKobo": 10000000, "aboveLimit": "Express written acceptance; may need extra charges or insurance" },
+  "waiting": { "freeMinutes": 15, "blockMinutes": 10, "blockFeeKobo": 50000 },
+  "cancellationAfterDispatchPercent": 50,
+  "invoicing": { "frequency": "daily", "paymentTermCalendarDays": 3 },
+  "incidents": { "claimWithinHours": 48, "reportWithinBusinessDays": 7 },
+  "evidence": ["Rider identification at pickup", "Pickup evidence", "Authorised handover", "Proof of delivery"],
+  "carrierRatesKobo": { "1A": 170000, "1B": 300000, "2": 400000, "3": 600000, "4": 700000 },
+  "extraCharges": "Invoiced to Fendora; no approved pass-through to customers or vendors",
+  "promises": { "guaranteedDeliveryTimes": false, "unlimitedCompensation": false },
+  "openQuestions": ["Approved pickup origins", "Definitive zone boundaries", "API availability"]
+}

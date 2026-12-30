@@ -1,0 +1,49 @@
+lesson,programme,title,minutes,release_status,production_wave,features,screens,blockers,cross_role,replaces_v1
+A01,A. Fendora for Customers,"Welcome to Fendora: gifts home, confirmed before you pay",3,Ready to produce,1,"C06, C12, C18, C19","/, /shop",,yes,A00
+A02,A. Fendora for Customers,Create your account and verify your email,2,Ready after live check,1,"C02, C03, C04","/signup, /verify-email, /login, /forgot-password, /reset-password",Confirm verification email arrives on the live sender before filming the inbox shot (use a mocked inbox),,A01
+A03,A. Fendora for Customers,"Find the right gift: shop, search and vendor stores",2,Ready to produce,3,"C05, C06, C08, C09, C10, C11","/, /shop, /stores, /store/[slug]",,,"A02, A03"
+A04,A. Fendora for Customers,"Read a product page, ask the vendor and save for later",2,Ready to produce,3,"C12, C14, C15, C16","/product/[slug], /messages, /saved","Product page must not show ""reviewed before publication"" in shot: crop or use fixed build",,"A04, A11"
+A05,A. Fendora for Customers,Prepare it as a gift and send your availability request,2.5,Ready to produce,1,"C13, C17, C18, C19","/product/[slug], /cart, /orders/new, /orders/[id]",,yes,A05
+A06,A. Fendora for Customers,"While the vendor checks: recipient, delivery and surprise options",2.5,Ready to produce,1,"C20, C21, C22",/orders/[id]/delivery,,,"A06, A16"
+A07,A. Fendora for Customers,"Your quote: packaging, delivery and promo codes",2.5,Ready to produce,1,"C23, C37",/orders/[id]/checkout,Price graphics must use the editable demo price card,yes,A07
+A08,A. Fendora for Customers,Pay securely with Paystack,2,Ready after live check,1,C24,/orders/[id]/checkout → Paystack → /orders/[id],"Confirm public checkout is on (live customer check, no payment). Film Paystack only in test mode on a preview",,A08
+A09,A. Fendora for Customers,"Follow your order: statuses, notifications and delivery updates",2,Ready to produce,1,"C19, C30, C32, C41","/orders, /orders/[id], /notifications",,yes,A09
+A10,A. Fendora for Customers,After delivery: rate and review your gift,1,Ready to produce,3,C36,/orders/[id],,,A10
+A11,A. Fendora for Customers,"Change of plan: cancelling, returns and refunds",2,Ready to produce,2,"C28, C29, C35","/orders/[id], /orders/[id]/remedy",,yes,A12
+A12,A. Fendora for Customers,When something goes wrong,2,Ready to produce,2,"C19, C24, C29","/orders/[id], /orders/[id]/checkout",,,A13
+A13,A. Fendora for Customers,Getting help and staying safe,1.5,Ready to produce,2,"C33, C34, C35","/support, /help, /policies, /messages",,,A14
+A14,A. Fendora for Customers,Fendora on your phone,1,Ready to produce,3,"C38, C39, C40",/ (phone),,,A17
+A15,A. Fendora for Customers,Customer quick answers,3,Ready to produce,3,various,various,,,A15
+A16,A. Fendora for Customers,Delivery day: rider handover and your recipient code,2,Awaiting release,4,C31,/orders/[id],"Logistics on, but 0 live shipments; zone mapping and terms v2 pending; first verified live shipment needed",yes,new
+B01,B. Fendora for Vendors,Selling on Fendora: who does what,2.5,Ready to produce,1,"V01, V16","/welcome, /vendor",,yes,B00
+B02,B. Fendora for Vendors,Apply to become a vendor,2,Ready to produce,1,"V01, V02","/signup, /vendor/onboarding",,,B01
+B03,B. Fendora for Vendors,Your vendor workspace and settings,2,Ready to produce,3,"V03, V21, V22, V27","/vendor, /vendor/settings",,,"B02, B13"
+B04,B. Fendora for Vendors,Make your store yours,1.5,Ready to produce,3,"V04, C11","/vendor/store, /store/[slug]",,,B03
+B05,B. Fendora for Vendors,Create a listing customers can trust,3,Ready to produce,1,"V05, V06",/vendor/products/new,"Say ""listed by an approved Fendora vendor"", never ""reviewed before publication""",,B04
+B06,B. Fendora for Vendors,"Manage listings: edit, pause, stock and take-downs",1.5,Ready to produce,3,"V07, V08",/vendor/products,,,B05
+B07,B. Fendora for Vendors,Answer availability requests within 60 minutes,2,Ready to produce,1,V09,/vendor/orders,,yes,B06
+B08,B. Fendora for Vendors,From paid order to ready for collection,1.5,Ready to produce,1,V10,/vendor/orders,,yes,B07
+B09,B. Fendora for Vendors,Gift preparation and packaging standards,1.5,Ready to produce,2,operational guidance,/vendor/orders,"Operational guidance: say clearly these are Fendora standards, not system checks",,B08
+B10,B. Fendora for Vendors,"Parcel checklist, pickup and rider handover",2.5,Awaiting release,4,"V11, V12","/vendor/orders (Parcel checklist), /vendor/settings (Delivery pickup area)",Logistics on but 0 live shipments; pickup origins unconfirmed; JAM-Forte terms v2 not published,yes,B16
+B11,B. Fendora for Vendors,Talk to customers safely,1.5,Ready to produce,2,V13,/vendor/messages,,yes,B09
+B12,B. Fendora for Vendors,Promo codes and flash sales,1.5,Ready to produce,3,V20,/vendor/promotions,,,B10
+B13,B. Fendora for Vendors,Read your sales dashboard,1,Ready to produce,3,V15,/vendor/sales,,,B11
+B14,B. Fendora for Vendors,"Getting paid: earnings, commission and payouts",3,Awaiting release,4,"V16, V17, V18","/vendor/payments, /vendor/settings","Paying vendors is off; release window set to 48 h (must be 24 h); provider arrangement unconfirmed. Setup part (agreement, bank) is live",yes,B12
+B15,B. Fendora for Vendors,Vendor troubleshooting and quick answers,3.5,Ready to produce,2,various,various,,,"B14, B15"
+B16,B. Fendora for Vendors,Staying in good standing,1,Ready to produce,3,"V21, V26, A05","/vendor/settings, /vendor/products",,,B17
+C01,C. Fendora for Administrators,The operations console and safe operation,3,Ready to produce,1,"A01, A19",/admin,,,"C00, C17"
+C02,C. Fendora for Administrators,Vendor applications and vendor accounts,2,Ready to produce,2,"A03, A04, A14, A17","/admin/vendors, /admin/operations, /admin/payouts",,yes,C01
+C03,C. Fendora for Administrators,Product oversight: pause and take down,1.5,Ready to produce,3,A05,/admin/products,,yes,C02
+C04,C. Fendora for Administrators,Orders and finance: reading an order,2,Ready to produce,1,"A06, A07",/admin/orders,,,C03
+C05,C. Fendora for Administrators,"Payments: verification, exceptions and financial holds",2.5,Ready to produce,1,"A07, A14, C24","/admin/orders, /admin/operations",,yes,"C04, C07"
+C06,C. Fendora for Administrators,"Fulfilment: dispatch, delivery, failure and verification",2,Ready to produce,2,"A08, A02","/admin/orders, /admin/operations, /admin/activity",,yes,C05
+C07,C. Fendora for Administrators,"Cancellations, returns and refunds",2,Ready to produce,2,"A09, A10",/admin/orders,Never show the real Paystack dashboard; use a mock,yes,C06
+C08,C. Fendora for Administrators,Live activity and the delivery board,1,Ready to produce,3,A02,/admin/activity,,,C08
+C09,C. Fendora for Administrators,Customer support cases,1,Ready to produce,2,A11,/admin/support,,yes,C09
+C10,C. Fendora for Administrators,Moderating reviews and reported chats,1,Ready to produce,3,"A12, A13","/admin/reviews, /admin/messages",,,C10
+C11,C. Fendora for Administrators,Prices and promotions,1.5,Ready to produce,3,"A15, A16","/admin/pricing, /admin/operations, /admin/promotions",All prices on screen labelled demo,,"C11, C12"
+C12,C. Fendora for Administrators,"Operations and audit: uploads, email and health",1,Ready to produce,3,"A14, A22, A23","/admin/operations, /admin",,,C13
+C13,C. Fendora for Administrators,Vendor payouts centre,2.5,Awaiting release,4,A17,/admin/payouts,Paying vendors off; release window 48 h must become 24 h; provider arrangement unconfirmed; first verified payout needed,yes,C14
+C14,C. Fendora for Administrators,"Logistics control centre: partners, bookings and handover",3,Awaiting release,4,A18,/admin/logistics,"Logistics on, 0 live shipments; zone mapping 0; terms v2 + rate card agreed status pending",yes,C15
+C15,C. Fendora for Administrators,"Logistics finance: charges, incidents and invoices",2,Awaiting release,4,A18,"/admin/logistics (Invoices, Performance & margin)",Same as C14; payment term in system 7 days vs signed 3 days; incident deadlines not modelled; no approved pass-through policy,,new
+C16,C. Fendora for Administrators,Admin troubleshooting playbook,3.5,Ready to produce,2,various,various,,,C16

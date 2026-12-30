@@ -1,0 +1,13 @@
+sequenceDiagram
+  actor C as Customer
+  actor A as Admin
+  actor A2 as Second admin
+  participant F as Fendora
+  participant P as Paystack Dashboard
+  C->>F: Request review (cancel before dispatch / return) + reason
+  F-->>C: Received; fulfilment blocked
+  A->>F: Approve (refund limit = accepted total) or Reject
+  A->>P: Refund money (outside Fendora)
+  A2->>F: Record refund (reference, amount, checks)
+  A->>F: Close remedy (stock inspected, restock qty)
+  F-->>C: Order refunded and closed
