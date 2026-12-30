@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { apiRoute } from '../cloudflare/routes.ts';
 import { fallbackFor, shellFor } from '../cloudflare/shells.ts';
-import { finish, officialRedirect, renderSafely, shellResponse, type Fetches } from '../cloudflare/fast.ts';
+import { finish, isPrefetch, officialRedirect, renderSafely, shellResponse, type Fetches } from '../cloudflare/fast.ts';
 import { SHELL_ID } from '../src/lib/shell-id.ts';
 
 const id = 'c6ab33d0-9d9a-48e4-a9f4-f7bb805e5b99', at = (path: string) => new URL(`https://fendoraworld.com${path}`);
@@ -46,6 +46,8 @@ test('a static copy carries the visitor\'s own order id, security headers and no
   assert.equal(response!.headers.get('X-Robots-Tag'), 'noindex, nofollow');
   assert.match(response!.headers.get('Cache-Control')!, /no-store/);
   assert.equal(await shellResponse(new Request(url, { method: 'POST' }), url, assets(''), pages), null);
+  assert.equal(isPrefetch(new Request(url, { headers: { rsc: '1', 'next-router-prefetch': '1' } })), true);
+  assert.equal(isPrefetch(new Request(url, { headers: { rsc: '1' } })), false);
   assert.equal(finish(new Response(''), at('/shop')).headers.get('X-Robots-Tag'), null);
 });
 

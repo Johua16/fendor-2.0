@@ -3,7 +3,7 @@ import { runWithCloudflareRequestContext } from '../.open-next/cloudflare/init.j
 import shells from '../.open-next/shells.json';
 import { edgeCachePolicy, isScannerProbe } from './edge';
 import { directApi } from './api';
-import { finish, officialRedirect, RENDER_HEADER, renderSafely, shellResponse } from './fast';
+import { finish, isPrefetch, officialRedirect, RENDER_HEADER, renderSafely, shellResponse } from './fast';
 
 const pages = new Set<string>(shells.pages);
 
@@ -34,6 +34,9 @@ async function answer(request: Request, url: URL, env: Bindings, ctx: ExecutionC
   if (request.method !== 'GET' || request.headers.has(RENDER_HEADER) || url.pathname.startsWith('/api/')) return openNextWorker.fetch(request, env, ctx);
   const shell = await shellResponse(request, url, env.ASSETS, pages);
   if (shell) return shell;
+  // Browsers load links on the screen in advance. For pages only Next.js can make, that would start it dozens of
+  // times per visit: answer "nothing to load in advance", and the page is fetched when the link is clicked.
+  if (isPrefetch(request)) return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
   if (request.headers.has('rsc') || url.search || !/^\/(?:product|store)\/[\w-]+$/.test(url.pathname)) return renderSafely(request, url, env.WORKER_SELF_REFERENCE, env.ASSETS);
 
   const cache = (caches as unknown as { default: Cache }).default;

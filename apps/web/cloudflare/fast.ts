@@ -40,6 +40,7 @@ export async function shellResponse(request: Request, url: URL, assets: Fetches,
   const shell = request.method === 'GET' ? shellFor(url, request.headers, pages) : null;
   return shell && serve(shell, url, assets);
 }
+export const isPrefetch = (request: Request) => request.headers.has('rsc') && request.headers.has('next-router-prefetch');
 /** Marks the Worker's call to itself, so that call goes straight to Next.js. A visitor sending it gains nothing. */
 export const RENDER_HEADER = 'x-fendora-render';
 /**
