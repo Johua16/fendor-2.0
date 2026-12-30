@@ -9,9 +9,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
-    "build:cloudflare": "opennextjs-cloudflare build",
+    "build:cloudflare": "opennextjs-cloudflare build && node scripts/worker-shells.mjs",
     "preview:cloudflare": "wrangler dev",
-    "deploy:cloudflare:pilot": "opennextjs-cloudflare build && wrangler deploy",
+    "deploy:cloudflare:pilot": "npm run build:cloudflare && wrangler deploy",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "node --test ../../server/test/*.test.ts test/*.test.ts",

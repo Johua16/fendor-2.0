@@ -1,5 +1,6 @@
 import type { NextConfig } from 'next';
 import { fileURLToPath } from 'node:url';
+import { HSTS_HEADER, SECURITY_HEADERS } from './src/lib/security-headers.ts';
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const cloudflarePackaging = process.env.NEXT_PRIVATE_STANDALONE === 'true';
@@ -22,13 +23,8 @@ const config: NextConfig = {
   }),
   async headers() {
     return [{ source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }, { key: 'Service-Worker-Allowed', value: '/' }] }, { source: '/:path*', headers: [
-      { key: 'X-Content-Type-Options', value: 'nosniff' },
-      { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-      { key: 'X-Frame-Options', value: 'DENY' },
-      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self)' },
-      // Report-only first: browsers log violations without blocking anything. Enforce after a quiet week.
-      { key: 'Content-Security-Policy-Report-Only', value: "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'" },
-      ...(process.env.NODE_ENV === 'production' ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' }] : [])
+      ...SECURITY_HEADERS,
+      ...(process.env.NODE_ENV === 'production' ? [HSTS_HEADER] : [])
     ] }];
   }
 };
