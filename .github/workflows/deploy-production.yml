@@ -39,8 +39,11 @@ jobs:
         run: |
           node -e "
             const s=require('fs').readFileSync('wrangler.jsonc','utf8');
-            const bad=/\"(PUBLIC_CHECKOUT_ENABLED|ALLOW_SANDBOX_PAYMENTS)\"\s*:\s*\"true\"/.test(s);
-            if(bad){console.error('Checkout or sandbox payments enabled in wrangler.jsonc: needs explicit founder approval.');process.exit(1)}"
+            // Public checkout was opened by the founder on 2026-12-01 (production vars only).
+            // Sandbox payments must never be on, and previews must keep checkout off.
+            if(/\"ALLOW_SANDBOX_PAYMENTS\"\s*:\s*\"true\"/.test(s)){console.error('ALLOW_SANDBOX_PAYMENTS must stay false.');process.exit(1)}
+            const previews=s.slice(s.indexOf('\"previews\"'));
+            if(/\"PUBLIC_CHECKOUT_ENABLED\"\s*:\s*\"true\"/.test(previews)){console.error('Preview deployments must keep PUBLIC_CHECKOUT_ENABLED=false.');process.exit(1)}"
       - run: npm ci
       - run: npm run typecheck
       - run: node --test test/domain-cutover.test.ts test/online-payments.test.ts test/ops-status.test.ts
