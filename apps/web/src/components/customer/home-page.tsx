@@ -9,6 +9,7 @@ import { flyToCart } from '../../lib/client/motion';
 import { CatalogueProduct, listProducts, MarketplaceApiError } from '../../lib/client/marketplace';
 import { Icon, type IconName } from '../ui/icon';
 import { ProductPhoto } from '../ui/product-photo';
+import { VerifiedBadge } from '../ui/verified-badge';
 import styles from './home-page.module.css';
 import { HeroShowcase } from './hero-showcase';
 import { storeHref } from '../../lib/store-slug';
@@ -92,7 +93,7 @@ export function ProductCard({ product, compact = false, grid = false, onAdd }: {
   const visual = product.imagePath ? <ProductPhoto className={styles.productImage} src={product.imagePath} hoverSrc={product.hoverImagePath} sizes="(max-width: 720px) 55vw, 25vw" alt={product.name} /> : <ProductArt type={product.art} tint={product.tint} />;
   return <article className={`${styles.productCard} ${compact ? styles.compactCard : ''}`} data-reveal={grid ? '' : undefined}>
     {grid && product.id ? <ViewTransition name={productMorphName(product.id)} share="morph" default="none">{visual}</ViewTransition> : visual}
-    <div className={styles.vendorLine}><span className={styles.verifiedDot}><Icon name="check" size={12} /></span>{product.storeSlug ? <Link href={storeHref(product.storeSlug)}>{product.vendor}</Link> : product.vendor}</div>
+    <div className={styles.vendorLine}>{product.storeSlug ? <><Link href={storeHref(product.storeSlug)}>{product.vendor}</Link><VerifiedBadge size="xs" /></> : product.vendor}</div>
     {/* The name link stretches over the whole card, so a tap anywhere opens the product. */}
     <h3><Link className={styles.productLink} href={productHref(product)}>{product.name}</Link></h3>
     <div className={styles.priceRow}><strong data-price="">{product.price}</strong>{product.old && <del>{product.old}</del>}</div>
