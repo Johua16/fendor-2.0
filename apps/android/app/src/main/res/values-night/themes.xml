@@ -1,0 +1,8 @@
+<resources>
+    <!-- A dark parent tells web pages that the phone is in dark mode. -->
+    <style name="Theme.Fendora" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/surface</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

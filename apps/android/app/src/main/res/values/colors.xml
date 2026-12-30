@@ -1,7 +1,7 @@
 <resources>
     <color name="brand">#FE5A01</color>
-    <color name="splash_background">#FE5A01</color>
-    <!-- Page background in light and dark, from apps/web/src/styles/palette.css -->
-    <color name="surface_light">#FFF8F6</color>
-    <color name="surface_dark">#191616</color>
+    <!-- Same values as apps/web/src/styles/palette.css, light here and dark in values-night. -->
+    <color name="surface">#FFF8F6</color>
+    <color name="ink">#19120F</color>
+    <color name="ink_soft">#807571</color>
 </resources>
