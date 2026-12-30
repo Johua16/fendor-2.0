@@ -28,8 +28,10 @@ async function serve(shell: Shell, url: URL, assets: Fetches, status = 200) {
     Vary: 'rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch',
     'x-fendora-shell': '1',
   });
-  if (shell.rsc) { headers.set('x-nextjs-prerender', '1'); headers.set('x-nextjs-stale-time', '300'); }
-  if (shell.file.includes('.segments/')) headers.set('x-nextjs-postponed', '2');
+  const segment = shell.file.includes('.segments/');
+  if (shell.rsc && !shell.file.startsWith('shop')) headers.set('x-nextjs-prerender', '1');
+  if (shell.rsc && !segment && !shell.file.startsWith('shop')) headers.set('x-nextjs-stale-time', '300');
+  if (segment) headers.set('x-nextjs-postponed', '2');
   if (status !== 200) headers.set('Retry-After', '30');
   return finish(new Response(shell.from && shell.to ? (await file.text()).replaceAll(shell.from, shell.to) : file.body, { status, headers }), url);
 }

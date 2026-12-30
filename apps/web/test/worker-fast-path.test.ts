@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { apiRoute } from '../cloudflare/routes.ts';
 import { fallbackFor, shellFor } from '../cloudflare/shells.ts';
 import { finish, officialRedirect, renderSafely, shellResponse, type Fetches } from '../cloudflare/fast.ts';
@@ -66,5 +66,10 @@ test('other hosts still go to the official address', () => {
   assert.equal(response?.status, 308);
   assert.equal(response?.headers.get('Location'), 'https://fendoraworld.com/shop?category=cakes');
   assert.equal(officialRedirect(at('/shop')), null);
-  assert.equal(existsSync('cloudflare/next-server.ts'), true);
+});
+
+test('API routes run with the production safety rules', () => {
+  const config = readFileSync('wrangler.jsonc', 'utf8');
+  assert.match(config, /^  "define": \{ "process\.env\.NODE_ENV": "\\"production\\"" \},$/m);
+  assert.match(config, /^  "alias": \{ "next\/server": "\.\/cloudflare\/next-server\.ts" \},$/m);
 });
