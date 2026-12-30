@@ -4,6 +4,10 @@
   "main": "cloudflare/worker.ts",
   "compatibility_date": "2026-11-27",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // API routes run outside Next.js in the Worker (cloudflare/api.ts).
+  "alias": { "next/server": "./cloudflare/next-server.ts" },
+  // Payment, HTTPS and cookie safety rules read NODE_ENV: always the production ones, as in the Next.js build.
+  "define": { "process.env.NODE_ENV": "\"production\"" },
   "workers_dev": false,
   "preview_urls": true,
   // Production: the official domain is served by this Worker as Cloudflare
